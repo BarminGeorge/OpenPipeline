@@ -32,9 +32,10 @@ python install.py --target ..\my-project
 1. `make setup` — включить git-хук против прямого push в default branch.
 2. Заполнить раздел «Проект» в `AGENTS.md`.
 3. Дополнить `Makefile` целью `check` своими fmt/lint/test.
-4. Создать метки (см. ниже).
-5. Для GitHub Project — создать поля `Status`, `Priority`, `Size`, `Area`, `Agent`, `Branch`; Project остаётся зеркалом, очередь — метки.
-6. Проверить: `make check`.
+4. Поправить `OWNER/REPO` в `.github/ISSUE_TEMPLATE/config.yml`.
+5. Создать метки (см. ниже).
+6. Для GitHub Project — создать поля `Status`, `Priority`, `Size`, `Area`, `Agent`, `Branch`; Project остаётся зеркалом, очередь — метки.
+7. Проверить: `make check`.
 
 ## `pipeline.config.json`
 

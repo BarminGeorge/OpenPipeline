@@ -1,7 +1,6 @@
 #!/bin/sh
 # Blocks direct pushes to the default branch. Use a branch + pull request.
-# Override with PIPELINE_DEFAULT_BRANCH=... if the branch is not main.
-protected="${PIPELINE_DEFAULT_BRANCH:-main}"
+protected="${PIPELINE_DEFAULT_BRANCH:-$(python agents/config.py default_branch 2>/dev/null || echo main)}"
 while read -r local_ref local_sha remote_ref remote_sha; do
     case "$remote_ref" in
         "refs/heads/$protected")
