@@ -1,0 +1,99 @@
+name: Epic
+description: Результат, который раскладывается на несколько задач
+title: "epic: "
+labels: ["kind:epic", "state:triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Эпик — один видимый результат над задачами. Он не получает `agent-ok`,
+        не идёт в очередь автора и не имеет своего PR. Дети заполняют `Epic`.
+        После merge всех детей человек прогоняет `Visual proof` и закрывает эпик.
+        Правила — `.opencode/skills/task-authoring/SKILL.md`, приёмка — `.opencode/skills/visual-proof/SKILL.md`.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: Один результат эпика, который человек проверит.
+      placeholder: "Пример: экран настроек работает целиком."
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Документы, issue и ссылки. Что нужно понять перед разбивкой.
+      placeholder: "docs/design/settings.md, src/settings/"
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Что человек увидит на финальной приёмке.
+      placeholder: |
+        - [ ] Все настройки сохраняются
+        - [ ] Ошибки видны пользователю
+    validations:
+      required: true
+
+  - type: textarea
+    id: visual_proof
+    attributes:
+      label: Visual proof
+      description: Как показать финальный результат (HTML/скриншот/артефакт).
+      placeholder: |
+        visual
+        python tools/proof.py --issue <эпик> --shot final=$env:TEMP\final.png
+        $env:TEMP\proof\<эпик>.html: экран настроек целиком.
+    validations:
+      required: true
+
+  - type: textarea
+    id: subtasks
+    attributes:
+      label: Subtasks
+      description: Задачи эпика. Обновляй после создания.
+      placeholder: |
+        - [ ] #12 - экран настроек
+        - [ ] #13 - сохранение и миграция
+
+  - type: textarea
+    id: non_goals
+    attributes:
+      label: Non-goals
+      description: Что в эпик не входит.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - docs
+        - infra
+        - ui
+        - api
+        - data
+    validations:
+      required: true
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - P0
+        - P1
+        - P2
+        - P3
+    validations:
+      required: true
+
+  - type: textarea
+    id: agent_notes
+    attributes:
+      label: Agent notes
+      description: Риски и ссылки для декомпозиции.

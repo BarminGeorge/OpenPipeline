@@ -1,0 +1,20 @@
+{
+  "project": "Your project",
+  "default_branch": "main",
+  "human": "your-github-login",
+  "temp_slug": "agent-pipeline",
+  "areas": ["docs", "infra", "ui", "api", "data"],
+  "protected_paths": [
+    "agents/config.py",
+    "agents/common.py",
+    "agents/task.py",
+    "agents/pr_guard.py",
+    "agents/check_docs.py",
+    "tools/proof.py",
+    "Makefile",
+    "pipeline.config.json"
+  ],
+  "protected_prefixes": [".github/workflows/"],
+  "build_artifacts": ["target/", "dist/", "build/", "node_modules/", "out/"],
+  "visual_proof_required_for": ["src/", "app/", "lib/", "assets/", "public/"]
+}

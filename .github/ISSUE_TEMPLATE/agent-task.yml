@@ -1,0 +1,154 @@
+name: Agent task
+description: Задача для агента или человека
+title: "task: "
+labels: ["state:triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issue — это контракт: что сделать, где границы, как проверить и что показать.
+        После проверки человек ставит `agent-ok` и `state:ready`.
+        Dropdown-поля не создают метки: запусти `make task-promote N=<N>`.
+        Если задача входит в эпик, создай эпик (`epic.yml`) и заполни `Epic`.
+        Роли: `agents/roles/author.md`, пайплайн: `docs/rules/agent-pipeline.md`.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: Результат, который виден после merge.
+      placeholder: "Пример: на главном экране появляется переключатель темы."
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Ссылки на docs, issue, PR и целевые файлы. Не пересказывай дизайн.
+      placeholder: "docs/design/ui.md, src/ui/theme.ts, issue #12"
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Пути (файлы/папки), которые можно менять. Только они. Только пути, не проза.
+      placeholder: |
+        src/ui/theme.ts
+        tests/ui/
+    validations:
+      required: true
+
+  - type: textarea
+    id: non_goals
+    attributes:
+      label: Non-goals
+      description: Что в эту задачу не входит.
+      placeholder: "Не менять API, не трогать миграции."
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Проверяемые утверждения. Не проза, а пункты `- [ ] ...`.
+      placeholder: |
+        - [ ] Тема переключается без перезагрузки
+        - [ ] Настройка переживает перезапуск
+    validations:
+      required: true
+
+  - type: textarea
+    id: visual_proof
+    attributes:
+      label: Visual proof
+      description: |
+        Один из режимов: `visual` — HTML-пруф, `none - <причина>` — показать нечего,
+        `covered by epic #N` — приёмка на эпике. Для `visual` собери HTML
+        (`tools/proof.py`), укажи путь и что видно. Файлы — в $TEMP, не в репозитории.
+      placeholder: |
+        visual
+        python tools/proof.py --issue 42 --shot before=$env:TEMP\before.png --shot after=$env:TEMP\after.png
+        $env:TEMP\proof\42.html: тема переключается и сохраняется.
+    validations:
+      required: true
+
+  - type: input
+    id: epic
+    attributes:
+      label: Epic
+      description: Номер родительского эпика. У прямой задачи и эпика пусто.
+      placeholder: "#10"
+
+  - type: textarea
+    id: verify
+    attributes:
+      label: Verify
+      description: Команды, которые реально запускаются. Не проза.
+      placeholder: |
+        make check
+        make proof N=42
+    validations:
+      required: true
+
+  - type: input
+    id: depends_on
+    attributes:
+      label: Depends on
+      description: Номера issue, которые должны быть закрыты (через запятую).
+      placeholder: "#12, #15"
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - docs
+        - infra
+        - ui
+        - api
+        - data
+    validations:
+      required: true
+
+  - type: dropdown
+    id: size
+    attributes:
+      label: Size
+      description: S — один файл/экран, M — до трёх файлов. Если больше — разбей.
+      options:
+        - S
+        - M
+    validations:
+      required: true
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - P0
+        - P1
+        - P2
+        - P3
+    validations:
+      required: true
+
+  - type: dropdown
+    id: autonomy
+    attributes:
+      label: Autonomy
+      description: Кто может взять задачу.
+      options:
+        - agent-ok
+        - needs-human
+    validations:
+      required: true
+
+  - type: textarea
+    id: agent_notes
+    attributes:
+      label: Agent notes
+      description: Ссылки, ограничения, env-переменные, что нельзя ломать.
+      placeholder: "В UI нужен детерминированный скриншот; API не трогать."

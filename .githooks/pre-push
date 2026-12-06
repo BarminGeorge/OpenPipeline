@@ -1,0 +1,13 @@
+#!/bin/sh
+# Blocks direct pushes to the default branch. Use a branch + pull request.
+# Override with PIPELINE_DEFAULT_BRANCH=... if the branch is not main.
+protected="${PIPELINE_DEFAULT_BRANCH:-main}"
+while read -r local_ref local_sha remote_ref remote_sha; do
+    case "$remote_ref" in
+        "refs/heads/$protected")
+            echo "error: direct push to $remote_ref is forbidden; use a branch and a PR" >&2
+            exit 1
+            ;;
+    esac
+done
+exit 0
