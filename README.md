@@ -18,7 +18,7 @@
 ## Установка
 
 ```powershell
-git clone https://github.com/OWNER/agent-pipeline-template.git
+git clone https://github.com/BarminGeorge/agent-pipeline-template.git
 cd agent-pipeline-template
 python install.py --target ..\my-project
 ```
