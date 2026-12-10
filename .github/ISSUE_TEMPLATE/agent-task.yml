@@ -10,7 +10,7 @@ body:
         работать без уточнений: что сделать, где границы, как проверить.
 
         После заполнения человек или агент-триаж ставит `state:ready`:
-        `agents/pipeline promote <N>` переносит Size/Area в Project и выдаёт задачу агенту.
+        `agents/pipeline promote <N>` переносит Area в Project и выдаёт задачу агенту.
         Агенты берут любую `state:ready` задачу; если её нельзя отдавать агенту,
         человек ставит `needs-human`.
 
@@ -105,17 +105,6 @@ body:
         - data
         - docs
         - infra
-    validations:
-      required: true
-
-  - type: dropdown
-    id: size
-    attributes:
-      label: Size
-      description: S — один файл/экран, M — до трёх файлов. Если нужно больше — это эпик.
-      options:
-        - S
-        - M
     validations:
       required: true
 

@@ -253,19 +253,18 @@ cmd_ready() {
     [[ "$T_STATE" == state:ready ]] || continue
     [[ -z "$T_CLAIM" ]] || continue
     [[ -z "$T_BLOCKED_BY" ]] || continue
-    local p=9 s=9
+    local p=9
     case "$T_PRIORITY" in P0) p=0 ;; P1) p=1 ;; P2) p=2 ;; P3) p=3 ;; esac
-    case "$T_SIZE" in S) s=0 ;; M) s=1 ;; L) s=2 ;; esac
-    printf '%s\t%s\t%s\n' "$p" "$s" "$T_NUMBER" >>"$index"
+    printf '%s\t%s\n' "$p" "$T_NUMBER" >>"$index"
     printf '%s' "$obj" >"$td/$T_NUMBER.json"
   done < <(jq -c '.[]' <<<"$data")
 
   if [[ "$json" == 1 ]]; then
     : >"$td/out"
-    while IFS=$'\t' read -r _p _s number; do
+    while IFS=$'\t' read -r _p number; do
       load_task "$(cat "$td/$number.json")"
       task_json | jq -c . >>"$td/out"
-    done < <(sort -t$'\t' -k1,1n -k2,2n -k3,3n "$index")
+    done < <(sort -t$'\t' -k1,1n -k2,2n "$index")
     if [[ -s "$td/out" ]]; then jq -s '.' "$td/out"; else echo '[]'; fi
     rm -rf "$td"; return 0
   fi
@@ -274,10 +273,10 @@ cmd_ready() {
     echo "Нет готовых задач. Проверь state:triage, state:ready и blocked-by."
     rm -rf "$td"; return 0
   fi
-  while IFS=$'\t' read -r _p _s number; do
+  while IFS=$'\t' read -r _p number; do
     load_task "$(cat "$td/$number.json")"
     render_task
-  done < <(sort -t$'\t' -k1,1n -k2,2n -k3,3n "$index")
+  done < <(sort -t$'\t' -k1,1n -k2,2n "$index")
   rm -rf "$td"
 }
 
@@ -296,8 +295,9 @@ cmd_show() {
   load_task "$obj"
   if [[ "$json" == 1 ]]; then task_json; return 0; fi
   printf '#%s %s\n%s\n' "$T_NUMBER" "$T_TITLE" "$T_URL"
-  printf 'state=%s priority=%s size=%s area=%s autonomy=%s\n' \
-    "$T_STATE" "${T_PRIORITY:--}" "$T_SIZE" "$T_AREA" "${T_AUTONOMY:--}"
+  printf 'state=%s priority=%s area=%s autonomy=%s\n' \
+    "$T_STATE" "${T_PRIORITY:--}" "$T_AREA" "${T_AUTONOMY:--}"
+  [[ "$T_IS_EPIC" == 1 ]] && printf 'size=%s\n' "$T_SIZE"
   printf 'states=%s assignees=%s\n' "$(lines_of "$T_STATES" | paste -sd, - || true)" "$(lines_of "$T_ASSIGNEES" | paste -sd, - || true)"
   printf 'branch=%s\n' "$T_BRANCH"
   local pair name value
@@ -892,10 +892,9 @@ cmd_children() {
     [[ -z "$obj" ]] && continue
     load_task "$obj"
     [[ "$T_EPIC" == "$number" ]] || continue
-    local p=9 s=9
+    local p=9
     case "$T_PRIORITY" in P0) p=0 ;; P1) p=1 ;; P2) p=2 ;; P3) p=3 ;; esac
-    case "$T_SIZE" in S) s=0 ;; M) s=1 ;; L) s=2 ;; esac
-    printf '%s\t%s\t%s\n' "$p" "$s" "$T_NUMBER" >>"$index"
+    printf '%s\t%s\n' "$p" "$T_NUMBER" >>"$index"
     printf '%s' "$obj" >"$td/$T_NUMBER.json"
   done < <(jq -c '.[]' <<<"$issues")
   if [[ ! -s "$index" ]]; then
@@ -904,14 +903,14 @@ cmd_children() {
   fi
   if [[ "$json" == 1 ]]; then
     : >"$td/out"
-    while IFS=$'\t' read -r _p _s n; do
+    while IFS=$'\t' read -r _p n; do
       load_task "$(cat "$td/$n.json")"; task_json | jq -c . >>"$td/out"
-    done < <(sort -t$'\t' -k1,1n -k2,2n -k3,3n "$index")
+    done < <(sort -t$'\t' -k1,1n -k2,2n "$index")
     jq -s '.' "$td/out"; rm -rf "$td"; return 0
   fi
-  while IFS=$'\t' read -r _p _s n; do
+  while IFS=$'\t' read -r _p n; do
     load_task "$(cat "$td/$n.json")"; render_task
-  done < <(sort -t$'\t' -k1,1n -k2,2n -k3,3n "$index")
+  done < <(sort -t$'\t' -k1,1n -k2,2n "$index")
   rm -rf "$td"
 }
 
@@ -923,12 +922,11 @@ epic_children_numbers() {
       | jq -c '.[]' | while IFS= read -r obj; do
           load_task "$obj"
           [[ "$T_EPIC" == "$epic" ]] || continue
-          local p=9 s=9
+          local p=9
           case "$T_PRIORITY" in P0) p=0 ;; P1) p=1 ;; P2) p=2 ;; P3) p=3 ;; esac
-          case "$T_SIZE" in S) s=0 ;; M) s=1 ;; L) s=2 ;; esac
-          printf '%s\t%s\t%s\n' "$p" "$s" "$T_NUMBER"
+          printf '%s\t%s\n' "$p" "$T_NUMBER"
         done
-  done | sort -t$'\t' -k1,1n -k2,2n -k3,3n | cut -f3
+  done | sort -t$'\t' -k1,1n -k2,2n | cut -f2
 }
 
 cmd_project_sync() {
@@ -957,11 +955,14 @@ cmd_project_sync() {
     fi
     rows=$((rows + 1))
     if [[ "$apply" != 1 ]]; then
-      printf '  #%s [%s] %s size=%s area=%s priority=%s %s\n' "$T_NUMBER" \
+      local size_part=""
+      [[ -n "$T_SIZE" ]] && size_part=" size=$T_SIZE"
+      printf '  #%s [%s] %s%s area=%s priority=%s %s\n' "$T_NUMBER" \
         "$( [[ "$T_IS_EPIC" == 1 ]] && echo epic || echo task )" "$status" \
-        "$T_SIZE" "$T_AREA" "${T_PRIORITY:--}" "$T_TITLE"
+        "$size_part" "$T_AREA" "${T_PRIORITY:--}" "$T_TITLE"
     else
-      local -a sync_args=(--status "$status" --size "$T_SIZE" --area "$T_AREA" --ensure)
+      local -a sync_args=(--status "$status" --area "$T_AREA" --ensure)
+      [[ -n "$T_SIZE" ]] && sync_args+=(--size "$T_SIZE")
       if [[ "$T_IS_EPIC" == 1 ]]; then
         [[ -n "$T_PRIORITY" ]] && sync_args+=(--priority "$T_PRIORITY")
       else

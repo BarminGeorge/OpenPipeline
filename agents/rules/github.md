@@ -37,7 +37,7 @@
 
 - Агент берёт любую `state:ready` задачу. Отдельной метки «можно агенту» нет: исключение помечается `needs-human`.
 - **Захват — метка `claim:<роль>`, без комментариев.** Задача сохраняет `state:ready`; claim показывает, кто именно на ней сидит. `agents/pipeline release <N>` снимает claim.
-- `Area`, `Size` и `Priority` — не метки. Это dropdown в issue и поля Project.
+- `Area`, `Priority` и `Size` — не метки: dropdown в issue и поля Project. `Size` есть только у эпика.
 - `Priority` ставится только эпику. Порядок работы задаёт Project (поле `Wave`), а не приоритет отдельной задачи.
 - Метка вне `.github/labels.json` — ошибка: `agents/pipeline labels --check` падает, `agents/pipeline labels --apply` удаляет лишнее.
 
@@ -60,7 +60,7 @@ Workflow `claims.yml` раз в час запускает `agents/pipeline stale
 | поле | тип | кто заполняет |
 |---|---|---|
 | `Status` | select | код: `promote`, `claim`, `stage`, `release`, `done` |
-| `Size` | select S/M/L | `promote` / `project-sync` из тела issue |
+| `Size` | select S/M/L | `promote` / `project-sync` из тела эпика; у задач нет |
 | `Area` | select | `promote` / `project-sync` из тела issue |
 | `Priority` | select P0–P3 | только эпики, из тела issue |
 | `Wave` | number | `agents/pipeline roadmap --sync`: волна из native blocked-by |

@@ -187,7 +187,8 @@ load_task "$TASK_JSON"
 assert_eq "12" "$T_NUMBER" "task number"
 assert_eq "state:ready" "$T_STATE" "task state"
 assert_eq "author" "$T_CLAIM" "task claim"
-assert_eq "L" "$T_SIZE" "task size label wins"
+assert_eq "" "$T_SIZE" "task has no size"
+assert_eq "null" "$(task_json | jq -r '.size')" "task size json null"
 assert_eq "ui" "$T_AREA" "task area label wins"
 assert_eq "" "$T_PRIORITY" "task has no priority"
 assert_eq "10" "$T_EPIC" "task parent"
@@ -204,6 +205,8 @@ EPIC_JSON=$(jq -n --arg body "$BODY" '{
 }')
 load_task "$EPIC_JSON"
 assert_eq "P1" "$T_PRIORITY" "epic priority from body"
+assert_eq "S" "$T_SIZE" "epic size from body"
+assert_eq "S" "$(task_json | jq -r '.size')" "epic size json"
 assert_eq "1" "$T_IS_EPIC" "epic flag"
 
 assert_eq "your-github-login" "$(agents/pipeline config human)" "config human"

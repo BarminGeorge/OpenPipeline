@@ -569,12 +569,13 @@ load_task() {
   T_NOTES=$(section "$T_BODY" "Agent notes" "Заметки агента")
 
   T_PRIORITY=""
+  T_SIZE=""
   if [[ "$T_IS_EPIC" == 1 ]]; then
     T_PRIORITY=$(label_value "$T_LABELS" priority: || true)
     [[ -z "$T_PRIORITY" ]] && T_PRIORITY=$(choice_from_sections "$T_BODY" "$(printf '%s\n' "${PRIORITIES[@]}")" P3 "Priority" "Приоритет")
+    T_SIZE=$(label_value "$T_LABELS" size: || true)
+    [[ -z "$T_SIZE" ]] && T_SIZE=$(choice_from_sections "$T_BODY" "$(printf '%s\n' "${SIZES[@]}")" M "Size" "Размер")
   fi
-  T_SIZE=$(label_value "$T_LABELS" size: || true)
-  [[ -z "$T_SIZE" ]] && T_SIZE=$(choice_from_sections "$T_BODY" "$(printf '%s\n' "${SIZES[@]}")" M "Size" "Размер")
   T_AREA=$(label_value "$T_LABELS" area: || true)
   [[ -z "$T_AREA" ]] && T_AREA=$(choice_from_sections "$T_BODY" "$AREAS" "?" "Area" "Область")
   T_BRANCH=$(suggest_branch "$T_NUMBER" "$T_TITLE")
@@ -605,9 +606,10 @@ load_verdict() {
 }
 
 render_task() {
-  local rank="" line
+  local rank="" tag="$T_AREA"
   [[ -n "$T_PRIORITY" ]] && rank="$T_PRIORITY/"
-  printf '#%s  %s%s/%s  %s\n' "$T_NUMBER" "$rank" "$T_SIZE" "$T_AREA" "$T_TITLE"
+  [[ -n "$T_SIZE" ]] && tag="${T_SIZE}/${T_AREA}"
+  printf '#%s  %s%s  %s\n' "$T_NUMBER" "$rank" "$tag" "$T_TITLE"
   printf '  state: %s  autonomy: %s\n' "$(lines_of "$T_STATES" | paste -sd, - | sed 's/,/, /g')" "${T_AUTONOMY:-}"
   [[ -n "$T_VERIFY" ]] && printf '  verify: %s\n' "$(lines_of "$T_VERIFY" | head -1)"
   [[ -n "$T_DEPENDS" ]] && printf '  depends on: %s\n' "$(lines_of "$T_DEPENDS" | sed 's/^/#/' | paste -sd, - | sed 's/,/, /g')"
@@ -658,7 +660,7 @@ task_json() {
       needs_human: $needs_human, is_epic: $is_epic, blocked_by: $blocked_by,
       assignees: $assignees,
       priority: (if $priority == "" then null else $priority end),
-      size: $size, area: $area, autonomy: $autonomy, state: $state,
+      size: (if $size == "" then null else $size end), area: $area, autonomy: $autonomy, state: $state,
       goal: $goal, context: $context, scope: $scope, scope_paths: $scope_paths,
       non_goals: $non_goals, acceptance: $acceptance, visual_proof: $visual_proof,
       verify: $verify, depends_on: $depends_on,
