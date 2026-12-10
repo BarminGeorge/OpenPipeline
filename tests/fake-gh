@@ -38,6 +38,14 @@ case "$cmd" in
       edit) printf 'issue edit %s\n' "$*" >>"$DIR/actions" ;;
       comment) printf 'issue comment %s\n' "$*" >>"$DIR/actions" ;;
       close) printf 'issue close %s\n' "$*" >>"$DIR/actions" ;;
+      create)
+        printf 'issue create\n' >>"$DIR/actions"
+        jq -n '{number:700, title:"chain test", body:"", url:"https://x/700",
+          state:"OPEN", updatedAt:"2026-01-01T00:00:00Z",
+          labels:[{name:"state:ready"},{name:"claim:author"}], assignees:[],
+          blockedBy:{nodes:[]}, parent:null, comments:[]}' >"$DIR/issue-700.json"
+        printf 'https://x/700\n'
+        ;;
     esac
     ;;
   pr)
@@ -58,7 +66,35 @@ case "$cmd" in
     esac
     ;;
   repo) emit "$DIR/repo.json" ;;
-  api) emit "$DIR/api.json" ;;
+  api)
+    args="$*"
+    case "$args" in
+      *"/hooks"*)
+        method="GET"
+        case "$args" in *"-X POST"*|*"--method POST"*) method="POST" ;; esac
+        case "$args" in *"-X PATCH"*|*"--method PATCH"*) method="PATCH" ;; esac
+        if [[ "$method" == "GET" ]]; then
+          if [[ -f "$DIR/hooks.json" ]]; then emit "$DIR/hooks.json"; else printf '[]\n'; fi
+          exit 0
+        fi
+        if [[ "$method" == "PATCH" ]]; then
+          hook=$(printf '%s\n' "$args" | sed -nE 's#.*repos/[^ ]+/hooks/([0-9]+).*#\1#p')
+          printf 'hook patch %s\n' "$hook" >>"$DIR/actions"
+          printf '{}\n'
+          exit 0
+        fi
+        url=$(printf '%s\n' "$args" | sed -nE 's#.*config\[url\]=([^ ]+).*#\1#p')
+        printf 'hook create\n' >>"$DIR/actions"
+        jq -n --arg url "$url" '[{id:501, active:true, config:{url:$url}, events:["issues"]}]' >"$DIR/hooks.json"
+        if [[ -n "$JQ" ]]; then
+          printf '{"id":501}\n' | jq -r "$JQ"
+        else
+          printf '{"id":501}\n'
+        fi
+        ;;
+      *) emit "$DIR/api.json" ;;
+    esac
+    ;;
   project) printf '{}\n' ;;
   *) : ;;
 esac

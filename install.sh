@@ -5,7 +5,9 @@
 #   bash install.sh --target ../my-project
 #   bash install.sh --target ../my-project --project "My app" --human octocat
 #   bash install.sh --target ../my-project --git-rules project
-#   bash install.sh --target ../my-project --non-interactive --force
+#   bash install.sh --target ../my-project --orca
+#   bash install.sh --target ../my-project --no-orca
+#   bash install.sh --target ../my-project --non-interactive --force --orca --webhook-url URL
 
 set -o pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -100,11 +102,21 @@ write_config() {
   printf 'write %s\n' "$path"
 }
 
+setup_orca() {
+  local non_interactive="$1" webhook="$2"
+  local pipeline="$TARGET/agents/pipeline"
+  [[ -f "$pipeline" ]] || return 0
+  local -a args=(orca setup)
+  [[ -n "$webhook" ]] && args+=(--webhook-url "$webhook")
+  [[ "$non_interactive" == 1 ]] && args+=(--no-input)
+  (cd "$TARGET" && bash "$pipeline" "${args[@]}")
+}
+
 main() {
   command -v jq >/dev/null 2>&1 || die "нужен jq (https://jqlang.github.io/jq/)"
   local target=""
   PROJECT=""; HUMAN=""; BRANCH=""; TEMP_SLUG="" git_rules="default"
-  local force=0 non_interactive=0
+  local force=0 non_interactive=0 orca_mode="" webhook_url=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --target) target="$2"; shift 2 ;;
@@ -113,10 +125,13 @@ main() {
       --branch) BRANCH="$2"; shift 2 ;;
       --temp-slug) TEMP_SLUG="$2"; shift 2 ;;
       --git-rules) git_rules="$2"; shift 2 ;;
+      --orca) orca_mode=on; shift ;;
+      --no-orca) orca_mode=off; shift ;;
+      --webhook-url) webhook_url="$2"; shift 2 ;;
       --force) force=1; shift ;;
       --non-interactive) non_interactive=1; shift ;;
       -h|--help)
-        sed -n '2,10p' "$ROOT/install.sh" | sed 's/^# \{0,1\}//'
+        sed -n '2,11p' "$ROOT/install.sh" | sed 's/^# \{0,1\}//'
         return 0 ;;
       *) die "unknown option: $1" ;;
     esac
@@ -154,13 +169,28 @@ main() {
   fi
   write_config "$force"
 
+  if [[ "$orca_mode" != off ]]; then
+    local run_orca=0
+    if [[ "$orca_mode" == on ]]; then
+      run_orca=1
+    elif [[ "$non_interactive" != 1 ]] \
+        && (cd "$TARGET" && bash "$TARGET/agents/pipeline" orca check >/dev/null 2>&1); then
+      run_orca=1
+    fi
+    if [[ "$run_orca" == 1 ]]; then
+      setup_orca "$non_interactive" "$webhook_url" || true
+    else
+      printf 'Orca: пропущено — настрой вручную по agents/harness/orca.md.\n'
+    fi
+  fi
+
   printf '\nДальше:\n'
   printf '  cd %s\n' "$TARGET"
   printf '  # добавь свои инструкции для агентов под свой harness\n'
   printf '  # свои git-правила: agents/rules/git.project.md (--git-rules project)\n'
   printf '  # настрой harness по agents/harness/README.md\n'
-  printf '  agents/pipeline check-docs\n'
   printf '  agents/pipeline labels --apply\n'
+  printf '  agents/pipeline check-docs\n'
 }
 
 main "$@"

@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Offline orca stub for tests. State lives in $FAKE_ORCA_DIR.
+set -o pipefail
+
+DIR="${FAKE_ORCA_DIR:?}"
+VERSION="${FAKE_ORCA_VERSION:-1.4.304}"
+BOTS="${FAKE_ORCA_BOTS:-}"
+STATE="$DIR/automations.json"
+ACTIONS="$DIR/actions"
+: >"$ACTIONS.tmp"
+[[ -f "$STATE" ]] || printf '[]\n' >"$STATE"
+[[ -f "$BOTS" ]] || BOTS=""
+
+value() {
+  local key="$1"; shift
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      "$key") printf '%s' "$2"; return 0 ;;
+      "$key"=*) printf '%s' "${1#*=}"; return 0 ;;
+    esac
+    shift
+  done
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  --version) printf '%s\n' "$VERSION" ;;
+  status) printf '{"ok":true,"result":{"app":{"running":true},"runtime":{"reachable":true}}}\n' ;;
+  bot)
+    sub="${1:-}"; shift || true
+    [[ "$sub" == list ]] || exit 0
+    if [[ -n "$BOTS" ]]; then
+      cat "$BOTS"
+    else
+      printf '{"ok":true,"result":{"bots":[{"name":"pipeline"}]}}\n'
+    fi
+    ;;
+  webhooks)
+    printf '{"ok":true,"result":{"hooks":[]}}\n'
+    ;;
+  automations)
+    sub="${1:-}"; shift || true
+    case "$sub" in
+      list)
+        jq -n --argjson a "$(cat "$STATE")" '{ok:true,result:{automations:$a}}'
+        ;;
+      create)
+        name=$(value --name "$@")
+        prompt=$(value --prompt "$@")
+        on=$(value --on "$@")
+        trigger=$(value --trigger "$@")
+        precheck=$(value --precheck "$@")
+        id="auto-$(( $(jq 'length' "$STATE") + 1 ))"
+        jq --arg id "$id" --arg name "$name" --arg prompt "$prompt" \
+          --arg on "$on" --arg trigger "$trigger" --arg precheck "$precheck" \
+          '. + [{id:$id, name:$name, prompt:$prompt, on:$on, trigger:$trigger, precheck:$precheck}]' \
+          "$STATE" >"$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+        printf 'automation create %s\n' "$name" >>"$ACTIONS.tmp"
+        jq -n --arg id "$id" '{ok:true,result:{automation:{id:$id}}}'
+        ;;
+      edit)
+        id="${1:-}"; shift || true
+        prompt=$(value --prompt "$@")
+        on=$(value --on "$@")
+        trigger=$(value --trigger "$@")
+        precheck=$(value --precheck "$@")
+        jq --arg id "$id" --arg prompt "$prompt" --arg on "$on" \
+          --arg trigger "$trigger" --arg precheck "$precheck" \
+          'map(if .id == $id then .prompt = $prompt | .on = $on | .trigger = $trigger | .precheck = $precheck else . end)' \
+          "$STATE" >"$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+        printf 'automation edit %s\n' "$id" >>"$ACTIONS.tmp"
+        printf '{"ok":true,"result":{"automation":{"id":"%s"}}}\n' "$id"
+        ;;
+      remove)
+        id="${1:-}"
+        jq --arg id "$id" 'map(select(.id != $id))' "$STATE" >"$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+        printf 'automation remove %s\n' "$id" >>"$ACTIONS.tmp"
+        printf '{"ok":true,"result":{"removed":true,"id":"%s"}}\n' "$id"
+        ;;
+    esac
+    ;;
+esac
+cat "$ACTIONS.tmp" >>"$ACTIONS"
+rm -f "$ACTIONS.tmp"

@@ -408,6 +408,81 @@ if [[ "$ACTIONS" == *"issue edit 32"* || "$ACTIONS" == *"issue edit 33"* \
 else ok; fi
 assert_eq "2" "$(grep -c 'issue edit 31 ' "$SFIX/actions")" "sweep apply one pass per task"
 
+# ---------------------------------------------------------------------------
+# orca setup (issue #4)
+# ---------------------------------------------------------------------------
+
+ODIR="$SMOKE/orca"
+mkdir -p "$ODIR"
+printf '[]\n' >"$ODIR/automations.json"
+printf '[]\n' >"$SFIX/hooks.json"
+cp tests/fake-orca "$SMOKE/bin/orca"
+chmod +x "$SMOKE/bin/orca"
+WEBHOOK="https://orca.example/hooks/test-secret"
+
+run_orca() {
+  FAKE_GH_DIR="$SFIX" FAKE_ORCA_DIR="$ODIR" PATH="$SMOKE/bin:$PATH" agents/pipeline "$@"
+}
+
+out=$(run_orca orca check)
+assert_contains "$out" "orca: ok 1.4.304" "orca check"
+
+out=$(run_orca orca setup --bot pipeline --webhook-url "$WEBHOOK" --skip-test)
+assert_contains "$out" "pipeline: router" "orca setup router"
+assert_contains "$out" "pipeline: sweep" "orca setup sweep"
+assert_contains "$out" "webhook:         создан hook 501" "orca setup hook"
+if [[ "$out" == *"test-secret"* ]]; then bad "orca setup leaks webhook url"; else ok; fi
+
+ROUTER=$(jq -r '.[] | select(.name=="pipeline: router") | .on' "$ODIR/automations.json")
+assert_contains "$ROUTER" "headers.x-github-event = issues" "orca router filter event"
+assert_contains "$ROUTER" "body.action in labeled,closed" "orca router filter action"
+assert_contains "$ROUTER" "pick=body.action,body.label.name" "orca router pick"
+SWEEP=$(jq -c '.[] | select(.name=="pipeline: sweep")' "$ODIR/automations.json")
+assert_eq "*/5 * * * *" "$(jq -r '.trigger' <<<"$SWEEP")" "orca sweep schedule"
+assert_eq "bash agents/pipeline sweep --check" "$(jq -r '.precheck' <<<"$SWEEP")" "orca sweep precheck"
+assert_eq "bash agents/pipeline sweep --apply" "$(jq -r '.prompt' <<<"$SWEEP")" "orca sweep prompt"
+assert_eq "2" "$(jq 'length' "$ODIR/automations.json")" "orca automations count"
+assert_eq "1" "$(grep -c 'automation create pipeline: router' "$ODIR/actions")" "orca router created once"
+assert_eq "1" "$(grep -c 'hook create' "$SFIX/actions")" "orca hook created once"
+
+out=$(run_orca orca setup --bot pipeline --webhook-url "$WEBHOOK" --skip-test)
+if [[ "$out" == *"test-secret"* ]]; then bad "orca setup leaks webhook url on update"; else ok; fi
+assert_eq "2" "$(jq 'length' "$ODIR/automations.json")" "orca setup idempotent"
+assert_eq "1" "$(grep -c 'automation create pipeline: router' "$ODIR/actions")" "orca router no duplicate"
+assert_contains "$(cat "$SFIX/actions")" "hook patch 501" "orca hook updated"
+assert_eq "1" "$(grep -c 'hook create' "$SFIX/actions")" "orca hook no duplicate"
+
+out=$(run_orca orca setup --bot pipeline --webhook-url "$WEBHOOK")
+assert_contains "$out" "цепочка:         claim:author на #700" "orca chain test"
+assert_contains "$(cat "$SFIX/actions")" "issue close 700" "orca chain test closes issue"
+
+EMPTY_ORCA="$SMOKE/orca-empty"; mkdir -p "$EMPTY_ORCA"; printf '[]\n' >"$EMPTY_ORCA/automations.json"
+if FAKE_GH_DIR="$SFIX" FAKE_ORCA_DIR="$EMPTY_ORCA" \
+    PATH="$SMOKE/bin:$PATH" agents/pipeline orca setup --no-input \
+    >"$SMOKE/orca-url.out" 2>&1; then
+  bad "orca setup should stop without a webhook url"
+else ok; fi
+assert_contains "$(cat "$SMOKE/orca-url.out")" "Webhook URL не передан" "orca setup url step"
+assert_eq "0" "$(jq 'length' "$EMPTY_ORCA/automations.json")" "orca setup no half config without url"
+printf '{"ok":true,"result":{"bots":[]}}\n' >"$EMPTY_ORCA/bots.json"
+if FAKE_GH_DIR="$SFIX" FAKE_ORCA_DIR="$EMPTY_ORCA" FAKE_ORCA_BOTS="$EMPTY_ORCA/bots.json" \
+    PATH="$SMOKE/bin:$PATH" agents/pipeline orca setup --no-input --webhook-url "$WEBHOOK" \
+    >"$SMOKE/orca-missing.out" 2>&1; then
+  bad "orca setup should stop without a bot"
+else ok; fi
+assert_contains "$(cat "$SMOKE/orca-missing.out")" "Новый бот" "orca setup bot step"
+assert_eq "0" "$(jq 'length' "$EMPTY_ORCA/automations.json")" "orca setup no half config"
+
+if FAKE_GH_DIR="$SFIX" FAKE_ORCA_DIR="$ODIR" FAKE_ORCA_VERSION=1.4.100 \
+    PATH="$SMOKE/bin:$PATH" agents/pipeline orca check >"$SMOKE/orca-old.out" 2>&1; then
+  bad "orca check should reject an old version"
+else ok; fi
+assert_contains "$(cat "$SMOKE/orca-old.out")" "старше" "orca old version"
+
+INST="$SMOKE/install"
+bash install.sh --target "$INST" --non-interactive --force >"$SMOKE/install.out" 2>&1
+assert_contains "$(cat "$SMOKE/install.out")" "Orca: пропущено" "install skips orca without --orca"
+
 rm -rf "$SMOKE"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
