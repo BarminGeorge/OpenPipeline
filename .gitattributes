@@ -5,6 +5,7 @@ agents/lib.sh text eol=lf
 install.sh text eol=lf
 tests/*.sh text eol=lf
 tests/fake-gh text eol=lf
+tests/fake-orca text eol=lf
 *.md text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf

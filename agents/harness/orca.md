@@ -1,40 +1,58 @@
 # Orca
 
-Orca Bots умеют запускать автоматизацию по GitHub-событию, включая метки. Это удобный вариант: один бот на роль, триггер — `state:*`.
+Orca запускает роли OpenPipeline тремя способами: webhook на события GitHub, расписание для `sweep` и ручной запуск через CLI. Все три работают на локальной Orca; удалённые paired host не поддерживаются.
 
-## Триггеры
+## Почему webhook, а не `github.labeled`
 
-В настройках автоматизации бота выбери GitHub-событие «метка»:
+Orca не запускает автоматизацию `github.labeled`, если метку поставил тот же аккаунт, под которым работает бот. Пайплайн ставит `state:*` сам через `gh`, поэтому событие не приходит.
 
-- author: `state:ready`
-- reviewer: `state:review`
-- fixer: `state:fix`
-- finalizer: `state:epic-final`
-- planner: `state:rework`
-- escalator: `state:escalated`
+Рабочая схема — webhook. GitHub отправляет сырой вызов на URL автоматизации, Orca не смотрит на автора события. Один webhook на `issues` заменяет все триггеры по меткам.
 
-Для merge и epic-watch проще не LLM-бот, а команда:
+## Установка
 
-```bash
-agents/pipeline merge --pr <PR>
-agents/pipeline epic-watch --issue <N>
-```
+1. Создай бота вручную: Orca → Новый бот. Укажи имя `pipeline`, назначение «OpenPipeline worker: роли пайплайна по меткам GitHub», проект и агент `opencode`. CLI не создаёт ботов.
+2. Запусти установку:
 
-## Промпт бота
+   ```bash
+   bash install.sh --target ../my-project --orca
+   ```
+
+   В готовом проекте ту же настройку делает `agents/pipeline orca setup`.
+3. Когда setup попросит, нажми Copy URL на карточке автоматизации `pipeline: router` в Orca и Enter. URL — секрет: команда не печатает его и не коммитит.
+
+`install.sh` включает Orca по умолчанию, если CLI найден. `--no-orca` выключает настройку. С `--non-interactive` Orca настраивается только по явному `--orca`; тогда передай `--webhook-url` или запусти setup отдельно.
+
+`agents/pipeline orca check` проверяет CLI, версию не ниже `1.4.304`, запуск приложения и доступ к Orca Cloud. Если проверка не проходит, установка печатает одну строку и не меняет настройки.
+
+## Автоматизации
+
+### `pipeline: router`
+
+Webhook-автоматизация ловит `issues` с действиями `labeled` и `closed`. Фильтры:
 
 ```text
-Ты воркер OpenPipeline. Получил событие по issue #<N>.
-Прочитай agents/<role>/role.md, agents/rules/agent-pipeline.md,
-agents/rules/events.md и скиллы роли.
-Сделай один переход, поставь следующий state:* и заверши сессию.
-Не ищи работу сам и не запускай другие роли.
+headers.x-github-event = issues
+body.action in labeled,closed
 ```
 
-`SOUL.md` бота может быть коротким: роль, проект, где читать правила. `MEMORY.md` Orca ведёт сам.
+`pick` передаёт в промпт `body.action`, `body.label.name`, `body.issue.number`, `body.issue.title` и `body.repository.full_name`. Промпт выбирает ровно одну роль по метке и проверяет репозиторий:
 
-## Sweep после простоя
+```text
+state:ready -> author
+state:review -> reviewer
+state:fix -> fixer
+state:approved -> merge
+state:epic-final -> finalizer
+state:rework -> planner
+state:escalated -> escalator
+closed -> epic-watch
+```
 
-Webhook не переигрывает старые события. Пока Orca выключена, задачи в `state:*` ждут без запуска. Периодический `agents/pipeline sweep` догоняет текущее состояние:
+Бот работает под аккаунтом человека. GitHub webhook добавляется через `gh api` на `issues`; повторный setup обновляет тот же hook, а не создаёт второй.
+
+### `pipeline: sweep`
+
+Webhook не переигрывает старые события. Пока Orca выключена, задачи в `state:*` ждут без запуска. Расписание догоняет текущее состояние:
 
 ```bash
 orca automations create \
@@ -52,10 +70,16 @@ orca automations create \
 
 Это schedule-автоматизация, а не webhook: она работает, даже если приложение было закрыто. Пропущенные запуски Orca выполняет по `missedRunPolicy`.
 
-## CLI
+## Проверка цепочки
 
-Если запускаешь вручную:
+`orca setup` создаёт тестовый issue с `state:ready` и ждёт `claim:*`. После появления claim команда снимает тестовые метки и закрывает issue. Проверку можно направить на свой issue (`--test-issue <N>`) или пропустить (`--skip-test`).
+
+Тест запускает настоящую роль: author может начать работу. Для проверки инфраструктуры этого достаточно, для спокойного вечера используй `--skip-test`.
+
+## Ручной запуск
 
 ```bash
 orca run --prompt "Ты author в OpenPipeline. issue: #12. Прочитай agents/author/role.md и сделай переход."
 ```
+
+`SOUL.md` бота может быть коротким: роль, проект, где читать правила. `MEMORY.md` Orca ведёт сам.
