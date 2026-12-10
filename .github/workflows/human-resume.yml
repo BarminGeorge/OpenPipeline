@@ -48,7 +48,7 @@ jobs:
                 core.notice(`/resume ignored: ${payload.comment.user.login} is not ${human}`);
                 return;
               }
-              if (!/(?:\/resume\b|\/rework\b|review:\s*changes\b)/im.test(payload.comment.body || '')) return;
+              if (!/(?:\/resume\b|\/rework\b|review:\s*changes\b|^\s*direction:\s*(?:ok|changes)\b)/im.test(payload.comment.body || '')) return;
               number = payload.issue.number;
               isPr = Boolean(payload.issue.pull_request);
               fromComment = true;
@@ -157,14 +157,22 @@ jobs:
               core.info(`resumed PR #${n}`);
             }
 
-            // Для явного сигнала (review, /resume, review: changes) нужен
-            // активный needs-human, иначе это случайный повтор и трогать уже
-            // взятую задачу нельзя. Для события unlabeled само снятие метки и
-            // есть сигнал: primary восстанавливаем безусловно, связанные —
-            // только если у них ещё стоит needs-human.
+            // Для явного сигнала (review, /resume, review: changes, direction)
+            // нужен активный needs-human, иначе это случайный повтор и трогать
+            // уже взятую задачу нельзя. Для события unlabeled само снятие
+            // метки и есть сигнал: primary восстанавливаем безусловно,
+            // связанные — только если у них ещё стоит needs-human.
             if (fromComment) {
+              let waiting = false;
               const current = await stateOf(number);
-              if (!(current.state === 'open' && current.labels.includes('needs-human'))) {
+              if (current.state === 'open' && current.labels.includes('needs-human')) waiting = true;
+              if (!waiting) {
+                for (const n of linkedIssues) {
+                  const s = await stateOf(n);
+                  if (s.state === 'open' && s.labels.includes('needs-human')) { waiting = true; break; }
+                }
+              }
+              if (!waiting) {
                 core.notice('/resume: нет активного needs-human, ничего не меняю');
                 return;
               }

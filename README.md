@@ -25,12 +25,13 @@ flowchart LR
 4. `merge bot` мержит `none` и подзадачи эпика; `visual` и финальный PR смотрит человек.
 5. Когда все дети закрыты, `epic-watch` ставит `state:epic-final`, finalizer собирает PR и пруф.
 6. После трёх раундов `review: changes` reviewer ставит `state:escalated`, escalator объясняет человеку, что осталось.
+7. У `Visual`-задачи человек сначала утверждает направление (`direction: ok`), затем автор реализует; без этого `stage review` не пройдёт.
 
 Состояние живёт в метках GitHub. Детали — [agents/rules/events.md](agents/rules/events.md), роли — [agents/README.md](agents/README.md).
 
 ## Установка
 
-Нужны Bash 4+, Git, GitHub CLI (`gh`) и `jq`. Python не нужен.
+Нужны Bash 4+, Git, GitHub CLI (`gh`) и `jq`; для вложения скриншотов — `gh` с `--attach`. Python не нужен.
 
 ```bash
 git clone https://github.com/BarminGeorge/OpenPipeline.git

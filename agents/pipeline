@@ -486,6 +486,7 @@ cmd_show() {
   [[ "$T_IS_EPIC" == 1 ]] && printf 'size=%s\n' "$T_SIZE"
   printf 'states=%s assignees=%s\n' "$(lines_of "$T_STATES" | paste -sd, - || true)" "$(lines_of "$T_ASSIGNEES" | paste -sd, - || true)"
   printf 'branch=%s\n' "$T_BRANCH"
+  [[ -n "$T_DIRECTION" ]] && printf 'direction=%s rounds=%s\n' "$T_DIRECTION" "$T_DIRECTION_ROUNDS"
   local pair name value
   for pair in "Goal:goal" "Context:context" "Scope:scope" "Non-goals:non_goals" \
               "Acceptance:acceptance" "Visual proof:visual_proof" "Verify:verify" "Agent notes:notes"; do
@@ -608,16 +609,7 @@ cmd_review() {
     esac
   done
   [[ -n "$number" ]] || die "review: нужен номер issue"
-  local obj; obj=$(gh_issue_view "$number") || die "issue #$number не найден"
-  load_task "$obj"
-  local args=(issue edit "$number" --add-label state:review)
-  local l
-  for l in state:ready state:fix state:triage "${CLAIM_LABELS[@]}"; do
-    grep -Fxq "$l" <<<"$T_LABELS" && args+=(--remove-label "$l")
-  done
-  gh "${args[@]}" "${REPO_ARGS[@]}" || die "не удалось обновить #$number"
-  sync_project "$number" --status Review --clear-agent --clear-branch
-  printf '#%s: state:review, Project=Review\n' "$number"
+  cmd_stage "$number" review
 }
 
 cmd_stage() {
@@ -663,6 +655,13 @@ cmd_stage() {
   fi
   if [[ "$stage" == escalated && "$force" != 1 && "$T_VERDICT_ROUNDS" -lt 3 ]]; then
     die "state:escalated ставится после трёх раундов review: changes."
+  fi
+  if [[ "$stage" == review && "$force" != 1 ]]; then
+    local issue_type
+    issue_type=$(gh issue view "$number" --json issueType --jq '.issueType.name // ""' 2>/dev/null || true)
+    if [[ "${issue_type,,}" == visual && "$T_DIRECTION" != ok ]]; then
+      die "Visual #$number: направление не утверждено (последний direction: ${T_DIRECTION:-нет}). Опубликуй черновик и дождись «direction: ok» от человека. Обойти: --force."
+    fi
   fi
   if [[ "$from" != "*" && "$force" != 1 ]] && ! grep -Fxq "$T_STATE" <<<"$(tr ' ' '\n' <<<"$from")"; then
     die "Переход $T_STATE -> $to запрещён. Сначала проверь метку или используй --force."
@@ -1588,7 +1587,7 @@ cmd_proof() {
     if [[ "$pair" == *=* ]]; then value="${pair#*=}"; else value="$pair"; fi
     case "$value" in
       http://*|https://*) shot_urls+=("$value") ;;
-      *) warn "proof: локальный скриншот $value не встраивается в markdown. Прикрепи картинку к PR и передай URL." ;;
+      *) shot_urls+=("$value"); warn "proof: локальный скриншот $value — приложи его к комментарию через --attach." ;;
     esac
   done
 
@@ -1598,7 +1597,7 @@ cmd_proof() {
     if [[ "$pair" == *=* ]]; then label="${pair%%=*}"; value="${pair#*=}"; else label="Видео"; value="$pair"; fi
     case "$value" in
       http://*|https://*) video_urls+=("$value"); video_labels+=("$label") ;;
-      *) warn "proof: локальное видео $value не встраивается в markdown. Прикрепи видео к PR и передай URL." ;;
+      *) video_urls+=("$value"); video_labels+=("$label"); warn "proof: локальное видео $value — приложи его к комментарию через --attach." ;;
     esac
   done
 
@@ -1949,12 +1948,15 @@ cmd_pr_guard() {
     return 1
   fi
   local issue
-  issue=$(gh issue view "$issue_number" --json body,labels,state,title 2>/dev/null) \
+  issue=$(gh issue view "$issue_number" --json body,labels,state,title,comments 2>/dev/null) \
     || { echo "::error::Не удалось прочитать issue #$issue_number"; return 1; }
   local labels is_epic
   labels=$(jq -r '.labels[]?.name' <<<"$issue")
   is_epic=0; grep -Fxq kind:epic <<<"$labels" && is_epic=1
-  local issue_body; issue_body=$(jq -r '.body // ""' <<<"$issue")
+  local issue_body issue_type
+  issue_body=$(jq -r '.body // ""' <<<"$issue")
+  issue_type=$(gh issue view "$issue_number" --json issueType --jq '.issueType.name // ""' 2>/dev/null || true)
+  load_verdict "$(jq -c '.comments // []' <<<"$issue")"
 
   if [[ "$is_epic" == 1 ]]; then
     warnings+=("PR эпика: проверены ветка, поля, защищённые пути, ассеты и секреты; Scope детей проверяется в их PR.")
@@ -1976,6 +1978,9 @@ cmd_pr_guard() {
     failures+=("Issue #$issue_number не в работе: нет state:ready/claimed/review (сейчас $(sort <<<"$labels" | paste -sd, -)).")
   fi
   grep -Fxq needs-human <<<"$labels" && warnings+=("Issue #$issue_number помечен needs-human.")
+  if [[ "${issue_type,,}" == visual && "$T_DIRECTION" != ok ]]; then
+    warnings+=("Visual #$issue_number: направление не утверждено (последний direction: ${T_DIRECTION:-нет}); stage review заблокирован.")
+  fi
 
   local scope=""
   [[ "$is_epic" != 1 ]] && scope=$(parse_scope <<<"$(section "$issue_body" scope)")

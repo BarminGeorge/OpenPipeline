@@ -543,6 +543,7 @@ load_task() {
   T_EPIC=$(jq -r '.parent.number // empty' <<<"$obj")
   T_COMMENTS_JSON=$(jq -c '.comments // []' <<<"$obj")
   T_BODY=$(jq -r '.body // ""' <<<"$obj")
+  T_ISSUE_TYPE=$(jq -r '.issueType.name // ""' <<<"$obj")
 
   T_STATES=$(grep '^state:' <<<"$T_LABELS" || true)
   local state_count
@@ -584,10 +585,12 @@ load_task() {
 }
 
 load_verdict() {
-  local obj="$1" body lowered
+  local obj="$1" body lowered rest line
   T_VERDICT_REVIEW=""
   T_VERDICT_FIXES=0
   T_VERDICT_ROUNDS=0
+  T_DIRECTION=""
+  T_DIRECTION_ROUNDS=0
   while IFS= read -r body; do
     lowered=$(printf '%s' "$body" | tr '[:upper:]' '[:lower:]' \
       | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
@@ -603,6 +606,20 @@ load_verdict() {
         ;;
     esac
   done < <(jq -r '.[].body // ""' <<<"$obj")
+  # direction: — отдельной строкой; человек может ответить текстом выше.
+  while IFS= read -r line; do
+    case "$line" in
+      direction:*)
+        rest="${line#direction:}"
+        rest="${rest#"${rest%%[![:space:]]*}"}"
+        case "$rest" in
+          ok*) T_DIRECTION=ok ;;
+          change*) T_DIRECTION=changes ;;
+          draft*) T_DIRECTION=draft; T_DIRECTION_ROUNDS=$((T_DIRECTION_ROUNDS + 1)) ;;
+        esac
+        ;;
+    esac
+  done < <(jq -r '.[].body // ""' <<<"$obj" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//')
 }
 
 render_task() {
@@ -616,6 +633,7 @@ render_task() {
   [[ -n "$T_EPIC" ]] && printf '  epic: #%s\n' "$T_EPIC"
   [[ -n "$T_CLAIM" ]] && printf '  claim: %s\n' "$T_CLAIM"
   [[ "$T_NEEDS_HUMAN" == 1 ]] && printf '  waiting: human (needs-human)\n'
+  [[ -n "$T_DIRECTION" ]] && printf '  direction: %s (раундов: %s)\n' "$T_DIRECTION" "$T_DIRECTION_ROUNDS"
   [[ "$T_STATE_CONFLICT" == 1 ]] && printf '  warning: несколько state-меток: %s\n' "$(lines_of "$T_STATES" | paste -sd, - | sed 's/,/, /g')"
 }
 
@@ -653,6 +671,8 @@ task_json() {
     --arg review "$T_VERDICT_REVIEW" \
     --argjson fixes "$T_VERDICT_FIXES" \
     --argjson rounds "$T_VERDICT_ROUNDS" \
+    --arg direction "$T_DIRECTION" \
+    --argjson direction_rounds "$T_DIRECTION_ROUNDS" \
     --arg suggested_branch "$T_BRANCH" \
     '{
       number: $number, title: $title, url: $url, state_value: $state_value,
@@ -667,6 +687,8 @@ task_json() {
       epic: (if $epic == "" then null else ($epic | tonumber) end),
       notes: $notes, comments: $comments, claim: (if $claim == "" then null else $claim end),
       verdict: { review: (if $review == "" then null else $review end), fixes: $fixes, rounds: $rounds },
+      direction: (if $direction == "" then null else $direction end),
+      direction_rounds: $direction_rounds,
       suggested_branch: $suggested_branch
     }'
 }

@@ -21,6 +21,10 @@ description: Собирает визуальную приёмку проекта
 
 Пруф готов, если человек отвечает «да/нет» на каждый пункт `Acceptance criteria`.
 
+## Кто проверяет
+
+Агент проверяет механику: состав, состояния (hover, focus, disabled, empty, error, loading), ширины, обрезку, токены, reduced-motion. Человек проверяет направление и вкус: «так/не так», композицию, бренд. «Красиво» агент не подтверждает: у `Visual`-задачи направление утверждается заранее протоколом `direction:`.
+
 ## Правила
 
 - Goal и Acceptance criteria — отрендеренным текстом, не raw.
@@ -47,15 +51,30 @@ description: Собирает визуальную приёмку проекта
 
 ## Сборка
 
+`gh` с `--attach` загружает локальный файл в комментарий и переписывает ссылку в теле на URL. Локальный путь в теле — относительно файла пруфа.
+
 ```bash
 # Архитектура: mermaid-схема
 agents/pipeline proof --issue 10 --base origin/main --mermaid arch=docs/architecture.mmd
 
-# UI: прикрепи скриншот к PR и передай URL
-agents/pipeline proof --issue 42 --base origin/main --shot after=https://github.com/.../image.png
+# UI: скриншот рядом с пруфом; gh загрузит его в комментарий
+mkdir -p "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof"
+cp after.png "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/"
+agents/pipeline proof --issue 42 --base origin/main --shot after=after.png \
+  --out "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/42.md"
+gh pr comment <PR> --body-file "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/42.md" \
+  --attach "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/after.png"
 
 # UI с движением: видео или GIF вместо набора скриншотов
-agents/pipeline proof --issue 42 --base origin/main --video after=https://github.com/.../demo.mp4
+mkdir -p "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof"
+cp demo.mp4 "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/"
+agents/pipeline proof --issue 42 --base origin/main --video after=demo.mp4 \
+  --out "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/42.md"
+gh pr comment <PR> --body-file "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/42.md" \
+  --attach "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/demo.mp4"
+
+# Внешний URL: превью или готовое вложение
+agents/pipeline proof --issue 42 --base origin/main --shot after=https://github.com/.../image.png
 
 # Общий пруф с логом Verify и diff
 agents/pipeline proof --issue 42 --base origin/main --verify "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/verify.txt"
@@ -69,3 +88,4 @@ gh pr comment <PR> --body-file "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/<N>.md"
 - Автор собирает и публикует пруф; `fixer` пересобирает его под новый diff; `finalizer` собирает пруф эпика.
 - `reviewer` пруф не проверяет: это доказательство для человека. `none` на запрещённых путях ловит `PR guard`.
 - Человек смотрит пруф у `visual`-задач и финального PR эпика; подзадачу мержит merge bot.
+- У `Visual`-задачи направление утверждается раньше пруфа: `direction:` в issue, плейбук `visual`.

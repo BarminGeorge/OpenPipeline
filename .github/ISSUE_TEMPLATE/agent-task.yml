@@ -23,7 +23,9 @@ body:
 
         Тип issue форма не выставляет: после создания поставь его сам —
         `gh issue edit <N> --type <Type>` или в панели issue. Тип выбирает
-        плейбук автора: `Feature`, `Bug`, `Refactor`, `Docs`, `Test`, `Perf`, `Chore`.
+        плейбук автора: `Feature`, `Visual`, `Bug`, `Refactor`, `Docs`, `Test`,
+        `Perf`, `Chore`. `Visual` — направление утверждает человек до
+        реализации: автор публикует черновик, человек отвечает `direction: ok`.
 
   - type: textarea
     id: goal
