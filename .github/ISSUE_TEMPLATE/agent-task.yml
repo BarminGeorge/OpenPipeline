@@ -21,6 +21,10 @@ body:
         Порядок автора — `agents/author/role.md`, оркестрация — `agents/rules/agent-pipeline.md`.
         В задаче опиши результат и приёмку, не пересказывай пайплайн.
 
+        Тип issue форма не выставляет: после создания поставь его сам —
+        `gh issue edit <N> --type <Type>` или в панели issue. Тип выбирает
+        плейбук автора: `Feature`, `Bug`, `Refactor`, `Docs`, `Test`, `Perf`, `Chore`.
+
   - type: textarea
     id: goal
     attributes:

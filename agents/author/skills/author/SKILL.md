@@ -13,6 +13,29 @@ description: Процедура автора: взять issue, задать б�
 
 Ребёнок эпика: PR в ветку эпика, не в `main`; нет ветки — создай от свежего `main` и запушь.
 
+## Тип issue
+
+Тип issue выбирает плейбук и префикс заголовка PR. GitHub хранит типы на аккаунте (Settings → Planning → Issue types); шаблон не фиксирует имена, но ждёт их в нижнем регистре.
+
+Прочитай тип до первой правки:
+
+```bash
+gh issue view <N> --json issueType --jq '.issueType.name // "Task"'
+```
+
+Имя типа совпало с плейбуком в `playbooks/` — прочитай его и работай по нему. Иначе — общий порядок ниже.
+
+| Type | Заголовок PR | Плейбук |
+|---|---|---|
+| `Feature` | `feat(...)` | [feature.md](playbooks/feature.md) |
+| `Bug` | `fix(...)` | [bug.md](playbooks/bug.md) |
+| `Refactor` | `refactor(...)` | [refactor.md](playbooks/refactor.md) |
+| `Docs` | `docs(...)` | [docs.md](playbooks/docs.md) |
+| `Test` | `test(...)` | [test.md](playbooks/test.md) |
+| `Perf` | `perf(...)` | [perf.md](playbooks/perf.md) |
+| `Chore` | `build(...)`, `ci(...)`, `chore(...)` | [chore.md](playbooks/chore.md) |
+| `Task` | любой | плейбука нет, общий порядок ниже |
+
 ## Вопросы
 
 Только блокирующие, комментарием к issue:
@@ -28,6 +51,7 @@ impact: <что изменится в Scope/Acceptance/Visual proof>
 
 ## Реализация
 
+- Плейбук типа прочитан до первой правки; общие шаги ниже его не отменяют.
 - Тесты из `Acceptance criteria` первыми: новый тест падает до кода, старые не ослабляй. UI — детерминированный скриншот.
 - Меняй пути из `Scope`. Нужен ещё файл — не стоп: добавь пути и причину в `## Изменения Scope` PR, issue не правь. Защищённый путь — стоп, нужен `scope:override`.
 - `Verify` по ходу. Claim продлевает активность в PR и issue; отдельный heartbeat не нужен.

@@ -126,6 +126,7 @@ visual — markdown-пруф финального состояния (скрин
 
 - Заголовок: `<area>: <видимый результат>`, например `ui: легенда слоёв`. Эпик: `[EPIC] <результат>`, метка `kind:epic`.
 - Новая задача — `state:triage`; эпик тоже. В очередь берут любую `state:ready`, поэтому `agent-ok` не нужен; исключение — `needs-human`.
+- Тип issue задаёт плейбук автора: `Feature`, `Bug`, `Refactor`, `Docs`, `Test`, `Perf`, `Chore`. Planner ставит его сам: `gh issue edit <N> --type <Type>`. Выбор: docs → `Docs`, bug → `Bug`, новое поведение → `Feature`, перестройка без изменения поведения → `Refactor`, инфраструктура → `Chore`, замер → `Perf`, покрытие → `Test`.
 - `needs-human` — если нужно решение продукта или дизайна.
 - `Priority` — только эпику: порядок задаёт Project (`Wave`).
 - Project: `Status`, `Area`, `Priority`; `Agent` — если назначен. У эпика ещё `Size`. Эти поля живут в теле и Project, не в метках.
@@ -140,6 +141,7 @@ visual — markdown-пруф финального состояния (скрин
 - Native parent и blocked-by выставлены.
 - `Verify` и сборка пруфа воспроизводятся по командам из issue.
 - В `Agent notes` есть ссылка на роль и правила.
+- Тип issue выставлен (`gh issue edit <N> --type <Type>`).
 - Нет внешних ассетов, сети, секретов и дубля issue.
 
 ## Публикация
@@ -148,7 +150,9 @@ visual — markdown-пруф финального состояния (скрин
 
 ```bash
 gh issue create --title "ui: ..." --body-file "$env:TEMP\{{TEMP_SLUG}}\task.md" --label state:triage
+gh issue edit <N> --type Feature
 gh issue create --title "[EPIC] ..." --body-file "$env:TEMP\{{TEMP_SLUG}}\epic.md" --label state:triage --label kind:epic
+gh issue edit <N> --type Feature
 gh issue edit <ребёнок> --parent <эпик>
 gh issue edit <ребёнок> --add-blocked-by <блокер>,<блокер>
 ```
