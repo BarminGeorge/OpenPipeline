@@ -14,7 +14,7 @@
 
 - Роль на сессию задаёт событие GitHub: метка `state:*` на issue/PR. Прочитай `agents/<role>/role.md`, `agents/rules/agent-pipeline.md` и скиллы из `agents/<role>/skills/` и `agents/shared/skills/`, сделай один переход, поставь следующий `state:*` и заверши сессию.
 - Не ищи работу сам и не запускай другие роли: переходы делают события и метки. Следующий бот запустится по метке. Harness-примеры — `agents/harness/`.
-- Без события запрос человека — это задача `planner`. Две разные задачи, каждую человек запускает отдельно: skill `roadmap` — карта проекта и пустые эпики; skill `plan-epic` — grilling и задачи одного эпика из готовой карты. Planner не строит карту попутно с планированием эпика. Планирование создаёт issues, но не пишет код, не коммитит и не пушит; исполнение идёт через `state:ready` → author/reviewer/fixer, а человек получает задачу assignee. Вопрос или объяснение — отвечай сразу.
+- Без события запрос человека — это задача `planner`. Две разные задачи, каждую человек запускает отдельно: skill `roadmap` — карта на GitHub: пустые эпики, Project и milestone MVP; skill `plan-epic` — grilling, подробный контракт одного эпика и его задачи. Planner не строит карту попутно с планированием эпика. Планирование создаёт issues, но не пишет код, не коммитит и не пушит; исполнение идёт через `state:ready` → author/reviewer/fixer, а человек получает задачу assignee. Вопрос или объяснение — отвечай сразу.
 - Отклонённый финальный PR эпика не закрывается: оставь review в PR и поставь эпику `state:rework` — planner переделает в том же PR.
 - Роли: [agents/README.md](agents/README.md)
 - Эпики и задачи: [agents/planner/skills/task-authoring/SKILL.md](agents/planner/skills/task-authoring/SKILL.md)

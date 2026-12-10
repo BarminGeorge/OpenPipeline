@@ -38,7 +38,7 @@
 - Агент берёт любую `state:ready` задачу. Отдельной метки «можно агенту» нет: исключение помечается `needs-human`.
 - **Захват — метка `claim:<роль>`, без комментариев.** Задача сохраняет `state:ready`; claim показывает, кто именно на ней сидит. `python agents/task.py release <N>` снимает claim.
 - `Area`, `Size` и `Priority` — не метки. Это dropdown в issue и поля Project.
-- `Priority` ставится только эпику. Порядок работы задаёт `agents/roadmap.md`, а не приоритет отдельной задачи.
+- `Priority` ставится только эпику. Порядок работы задаёт Project (поле `Wave`), а не приоритет отдельной задачи.
 - Метка вне `.github/labels.json` — ошибка: `python agents/labels.py --check` падает, `python agents/labels.py --apply` удаляет лишнее.
 
 ## Захват и TTL
@@ -63,6 +63,7 @@ Workflow `claims.yml` раз в час запускает `python agents/task.py
 | `Size` | select S/M/L | `promote` / `project-sync` из тела issue |
 | `Area` | select | `promote` / `project-sync` из тела issue |
 | `Priority` | select P0–P3 | только эпики, из тела issue |
+| `Wave` | number | `roadmap.py --sync`: волна из native blocked-by |
 | `Agent` | select | `claim` |
 | `Branch` | текст | `claim`, очищается при `release` |
 
@@ -78,7 +79,7 @@ Workflow `claims.yml` раз в час запускает `python agents/task.py
 - Подзадача эпика — native parent: `gh issue edit <N> --parent <эпик>`. `task-children` и roadmap читают `parent`.
 - Отдельной метки `state:blocked` нет: GitHub показывает блокировку сам.
 
-Project — отображение, а не источник истины: всё восстанавливается из issues.
+Project — отображение задач и карта проекта. Состав эпиков, `Scope`, `Size`, `Priority` и blocked-by восстанавливаются из issues; `Wave` пересчитывает `roadmap.py --sync`; текст плана (граница MVP, риски, post-MVP) — README Project, а граница MVP ещё и milestone `MVP`.
 
 ## Команды
 
@@ -89,18 +90,24 @@ python agents/task.py project-sync     # dry-run: что попадёт в Proje
 python agents/task.py project-sync --apply
 python agents/task.py stale            # dry-run: протухшие claim:*
 python agents/task.py stale --apply
-python agents/roadmap.py --update      # блок статуса в agents/roadmap.md
+python agents/roadmap.py               # текущая карта из issues
+python agents/roadmap.py --sync        # добавить эпики и выставить Wave/Size/Area/Priority
+python agents/roadmap.py --check       # открытые эпики на месте в Project
 ```
 
 ## Настройка с нуля
 
 1. `python agents/labels.py --apply` — метки из `.github/labels.json`.
-2. Создать Project и поля `Status`, `Priority`, `Size`, `Area`, `Agent`, `Branch`.
+2. Создать Project и поля `Status`, `Priority`, `Size`, `Area`, `Wave`, `Agent`, `Branch`; milestone `MVP`.
+   ```powershell
+   gh project field-create <N> --owner <login> --name Wave --data-type NUMBER
+   gh api repos/{owner}/{repo}/milestones -f title=MVP   # если milestone ещё нет
+   ```
 3. Записать `owner`, `repo`, `number`, `id` и id полей с опциями в `.github/project.json` (образец — `.github/project.json.example`):
    ```powershell
    gh project field-list <N> --owner <login> --format json
    ```
 4. `python agents/task.py project-sync --apply` — добавить открытые issues и выставить поля.
-5. `python agents/labels.py --check` и `python agents/roadmap.py --update` — проверить.
+5. `python agents/roadmap.py --sync` — добавить эпики и выставить поля; затем `python agents/labels.py --check` и `python agents/roadmap.py --check` — проверить.
 
 Чего в Project нет намеренно: `Verify`, связи и прочие копии полей issue. Они дублируют тело задачи и устаревают; источник — issue.

@@ -470,6 +470,7 @@ def project_set(
     *,
     option: str | None = None,
     text: str | None = None,
+    number: int | None = None,
     clear: bool = False,
 ) -> None:
     field = meta["fields"].get(field_name)
@@ -492,6 +493,8 @@ def project_set(
         cmd += ["--single-select-option-id", option_id]
     if text is not None:
         cmd += ["--text", text]
+    if number is not None:
+        cmd += ["--number", str(number)]
     if clear:
         cmd += ["--clear"]
     gh(cmd)
@@ -524,6 +527,7 @@ def sync_project(
     size: str | None = None,
     area: str | None = None,
     priority: str | None = None,
+    wave: int | None = None,
     clear_priority: bool = False,
     ensure: bool = False,
     clear_agent: bool = False,
@@ -548,6 +552,8 @@ def sync_project(
             project_set(meta, item_id, "Priority", option=priority)
         elif clear_priority:
             project_set(meta, item_id, "Priority", clear=True)
+        if wave is not None:
+            project_set(meta, item_id, "Wave", number=wave)
         if agent:
             options = meta["fields"].get("Agent", {}).get("options", {})
             key = next((name for name in options if name.lower() == agent.lower()), None)

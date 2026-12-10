@@ -19,7 +19,7 @@ flowchart LR
     H -->|"state:rework"| P
 ```
 
-1. `planner` превращает запрос в карту проекта и задачи GitHub.
+1. `planner` отдельно строит карту на GitHub (эпики, Project, milestone `MVP`) и отдельно расписывает эпик на задачи.
 2. Роли делают переход и ставят следующий `state:*`: `ready → review → fix/approved`.
 3. Следующий бот запускается по метке, а не по команде диспетчера.
 4. `merge bot` мержит `none` и подзадачи эпика; `visual` и финальный PR смотрит человек.
@@ -46,7 +46,7 @@ python install.py --target ../my-project
 2. Заполнить раздел «Проект» в `AGENTS.md`: команды запуска, тестов и проверок.
 3. Настроить триггеры по [agents/rules/events.md](agents/rules/events.md) и [agents/harness/README.md](agents/harness/README.md).
 4. `python agents/labels.py --apply` — создать метки из `.github/labels.json`.
-5. По желанию подключить GitHub Project по `.github/project.json.example`.
+5. Подключить GitHub Project по `.github/project.json.example` — на нём живёт дорожная карта; нужны поле `Wave` и milestone `MVP`.
 6. Проверить: `python -m compileall -q agents`, `python agents/check_docs.py`, затем `python agents/labels.py --check`.
 
 ## Что в проекте
@@ -62,7 +62,6 @@ agents/
   shared/       skills/ (visual-proof, pr-review, pr-fix)
   rules/        пайплайн, события, git, GitHub и стиль текста
   harness/      примеры запуска: Orca, Claude Code, Codex, OpenCode, Actions
-  roadmap.md    карта MVP
   *.py          task.py, merge.py, epic_watch.py, pr_guard.py, proof.py, ...
 .github/        формы задачи/эпика/бага, PR-шаблон, метки, workflows
 AGENTS.md       универсальная точка входа для любого harness
@@ -103,7 +102,7 @@ python agents/task.py stage 12 escalated
 - `python agents/task.py stage <N> <stage>` — сменить состояние.
 - `python agents/merge.py --issue <issue>` или `python agents/merge.py --pr <PR>` — merge bot.
 - `python agents/epic_watch.py --issue <issue>` — проверить, закрыт ли эпик.
-- `python agents/proof.py --issue <N>`, `python agents/roadmap.py --update`, `python agents/labels.py --check`.
+- `python agents/proof.py --issue <N>`, `python agents/roadmap.py --sync`, `python agents/labels.py --check`.
 - Полный список — `python agents/task.py --help`.
 
 ## Настройки

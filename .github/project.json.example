@@ -24,6 +24,9 @@
         "P3": "xxxxxxxx"
       }
     },
+    "Wave": {
+      "id": "PVTF_xxx_wave"
+    },
     "Size": {
       "id": "PVTSSF_xxx_size",
       "options": {

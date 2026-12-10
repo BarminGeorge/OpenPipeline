@@ -13,7 +13,6 @@ agents/
   shared/     skills/ visual-proof, pr-review, pr-fix
   rules/      пайплайн, события, git, GitHub и стиль
   harness/    примеры запуска: Orca, Claude Code, Codex, OpenCode, Actions
-  roadmap.md  карта MVP
   *.py        task.py, merge.py, epic_watch.py, pr_guard.py, ...
 ```
 

@@ -7,7 +7,6 @@
 - [git.md](git.md) — ветки, conventional commits, PR и релизы.
 - [github.md](github.md) — заголовки, метки, Project, зависимости и подзадачи.
 - [writing.md](writing.md) — как писать задачи, PR и отчёты.
-- [roadmap.md](../roadmap.md) — карта MVP: граница, волны и фронт работ.
 
 ## Роли
 
@@ -20,7 +19,7 @@
 
 ## Скиллы
 
-- [roadmap](../planner/skills/roadmap/SKILL.md) — отдельная задача «карта»: карта проекта и пустые эпики.
+- [roadmap](../planner/skills/roadmap/SKILL.md) — отдельная задача «карта»: эпики в Project, волны и milestone MVP.
 - [plan-epic](../planner/skills/plan-epic/SKILL.md) — отдельная задача «эпик»: grilling и задачи одного эпика.
 - [grilling](../planner/skills/grilling/SKILL.md) — интервью с человеком до планирования.
 - [task-authoring](../planner/skills/task-authoring/SKILL.md) — эпики и задачи в GitHub Issues.

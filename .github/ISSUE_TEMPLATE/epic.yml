@@ -14,8 +14,9 @@ body:
 
         Правила — `agents/planner/skills/task-authoring/SKILL.md`, приёмка — `agents/shared/skills/visual-proof/SKILL.md`.
 
-        Эпик — строка дорожной карты: `Scope` и `Size` нужны `python agents/roadmap.py --update`,
-        чтобы видеть фронт работ и объём.
+        Эпик — строка дорожной карты на GitHub: `Scope` и `Size` нужны Project и
+        `python agents/roadmap.py --sync`, чтобы видеть фронт работ и объём.
+        Волна — поле `Wave`, граница MVP — milestone `MVP`.
 
   - type: textarea
     id: goal

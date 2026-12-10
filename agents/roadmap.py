@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Render the roadmap status block from epics and their children.
+"""Print and sync the roadmap that lives on GitHub.
 
-The roadmap is one file: the plan (MVP boundary, constraints, risks) is written
-by hand, and the status block between ``<!-- roadmap:begin -->`` and
-``<!-- roadmap:end -->`` is generated from GitHub issues. Status is derived from
-the data, not stored in a separate field:
+Epics are issues labeled ``kind:epic``; the roadmap view is the Project. Waves
+come from native ``blockedBy`` relations and are written to the Project field
+``Wave``. The MVP boundary is the ``MVP`` milestone, and the plan text (MVP
+boundary, constraints, risks) lives in the Project README. No roadmap file is
+stored in the repository.
+
+Status is derived from the data, not stored in a separate field:
 
 - ``план``       — the epic has no children yet;
 - ``расписан``   — children exist and none is closed or claimed;
@@ -12,14 +15,13 @@ the data, not stored in a separate field:
 - ``приёмка``    — all children are closed, the epic itself is open;
 - ``готов``      — the epic is closed.
 
-Waves come from native ``blockedBy`` relations only. Scope conflicts are reported but do not
-order the epics: two epics touching the same paths cannot run in parallel, the direction is
-chosen by the planner.
+Scope conflicts are reported but do not order the epics: two epics touching the
+same paths cannot run in parallel, the direction is chosen by the planner.
 
 Usage:
-    python agents/roadmap.py                 # print the block
-    python agents/roadmap.py --update        # rewrite the block in agents/roadmap.md
-    python agents/roadmap.py --check         # fail when the block is stale
+    python agents/roadmap.py           # print the current roadmap
+    python agents/roadmap.py --sync    # add epics to Project and set Wave
+    python agents/roadmap.py --check   # fail when an open epic is not in Project
 """
 
 from __future__ import annotations
@@ -36,31 +38,45 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from agents.common import (  # noqa: E402
-    AREAS,
-    PRIORITIES,
-    PRIORITY_ORDER,
-    SIZES,
-    claim_label,
-    choice_from_sections,
-    label_value,
-    labels_of,
-    parse_scope,
-    parse_sections,
-    paths_overlap,
-    section,
-    state_of,
-)
+try:
+    from agents.common import (  # noqa: E402
+        AREAS,
+        PRIORITIES,
+        PRIORITY_ORDER,
+        SIZES,
+        claim_label,
+        choice_from_sections,
+        label_value,
+        labels_of,
+        parse_scope,
+        parse_sections,
+        paths_overlap,
+        section,
+        state_of,
+    )
+except ImportError:  # when run as ``python agents/roadmap.py``
+    from common import (  # noqa: E402
+        AREAS,
+        PRIORITIES,
+        PRIORITY_ORDER,
+        SIZES,
+        claim_label,
+        choice_from_sections,
+        label_value,
+        labels_of,
+        parse_scope,
+        parse_sections,
+        paths_overlap,
+        section,
+        state_of,
+    )
 
-MARK_BEGIN = "<!-- roadmap:begin -->"
-MARK_END = "<!-- roadmap:end -->"
-DEFAULT_PATH = ROOT / "agents" / "roadmap.md"
 # Epic size in agent sessions; used for the critical path only.
 POINTS = {"S": 1, "M": 2, "L": 3}
 ACTIVE_STATES = ("state:review",)
 
 
-def gh_json(args: list[str]) -> list[dict]:
+def gh_json(args: list[str]) -> object:
     proc = subprocess.run(
         ["gh", *args],
         text=True,
@@ -71,11 +87,11 @@ def gh_json(args: list[str]) -> list[dict]:
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()
         raise RuntimeError(f"gh {' '.join(args)} failed: {detail}")
-    return json.loads(proc.stdout or "[]")
+    return json.loads(proc.stdout or "{}")
 
 
 def fetch_issues() -> list[dict]:
-    return gh_json(
+    data = gh_json(
         [
             "issue",
             "list",
@@ -84,9 +100,10 @@ def fetch_issues() -> list[dict]:
             "--limit",
             "1000",
             "--json",
-            "number,title,body,state,labels,url,parent,blockedBy",
+            "number,title,body,state,labels,url,parent,blockedBy,milestone",
         ]
     )
+    return data if isinstance(data, list) else []
 
 
 def blocked_numbers(issue: dict) -> list[int]:
@@ -132,6 +149,7 @@ def collect(issues: list[dict]) -> tuple[list[dict], dict[int, list[dict]]]:
                     ),
                     "area": label_value(labels, "area:")
                     or choice_from_sections(sections, ("Area", "Область"), AREAS, "?"),
+                    "milestone": (issue.get("milestone") or {}).get("title") or "",
                     "demo": one_line(section(sections, "Demo", "Демо"))
                     or one_line(section(sections, "Goal", "Цель")),
                     "scope": parse_scope(section(sections, "Scope", "Границы")),
@@ -324,8 +342,8 @@ def render(epics: list[dict], children: dict[int, list[dict]], today: str | None
     lines.append("")
     lines.append("### Эпики")
     lines.append("")
-    lines.append("| эпик | демо | Size | зависит от | волна | статус | задачи |")
-    lines.append("|---|---|---|---|---|---|---|")
+    lines.append("| эпик | демо | milestone | Size | зависит от | волна | статус | задачи |")
+    lines.append("|---|---|---|---|---|---|---|---|")
     open_epics = sorted(
         (epic for epic in epics if not epic["closed"]),
         key=lambda epic: (
@@ -344,10 +362,11 @@ def render(epics: list[dict], children: dict[int, list[dict]], today: str | None
         wave = str(waves[epic["number"]]) if epic["number"] in waves else "—"
         tasks = f"{done}/{len(kids)}" if kids else "—"
         lines.append(
-            "| {epic} {title} | {demo} | {size} | {deps} | {wave} | {status} | {tasks} |".format(
+            "| {epic} {title} | {demo} | {milestone} | {size} | {deps} | {wave} | {status} | {tasks} |".format(
                 epic=link(epic),
                 title=cell(epic["title"]),
                 demo=short(epic["demo"]) or "—",
+                milestone=cell(epic.get("milestone") or "—"),
                 size=epic["size"],
                 deps=deps,
                 wave=wave,
@@ -356,34 +375,106 @@ def render(epics: list[dict], children: dict[int, list[dict]], today: str | None
             )
         )
     if not epics:
-        lines.append("| — | эпиков пока нет | — | — | — | — | — |")
+        lines.append("| — | эпиков пока нет | — | — | — | — | — | — |")
     return "\n".join(lines)
 
 
-def extract_block(text: str, path: Path) -> str:
-    start = text.find(MARK_BEGIN)
-    end = text.find(MARK_END)
-    if start < 0 or end < 0 or end < start:
-        raise SystemExit(f"roadmap: нет маркеров {MARK_BEGIN} / {MARK_END} в {path}")
-    return text[start + len(MARK_BEGIN) : end]
+def project_numbers(meta: dict) -> set[int]:
+    data = gh_json(
+        [
+            "project",
+            "item-list",
+            str(meta["number"]),
+            "--owner",
+            meta["owner"],
+            "--format",
+            "json",
+            "--limit",
+            "1000",
+        ]
+    )
+    numbers: set[int] = set()
+    for item in (data or {}).get("items", []):
+        number = (item.get("content") or {}).get("number")
+        if number:
+            numbers.add(number)
+    return numbers
 
 
-def replace_block(text: str, block: str) -> str:
-    start = text.find(MARK_BEGIN)
-    end = text.find(MARK_END)
-    if start < 0 or end < 0 or end < start:
-        raise SystemExit("roadmap: нет маркеров, блок некуда вставлять")
-    return f"{text[: start + len(MARK_BEGIN)]}\n\n{block.strip()}\n\n{text[end:]}"
+def sync(epics: list[dict], *, apply: bool = True) -> int:
+    from agents import task
+
+    meta = task.project_meta()
+    if not meta:
+        print(
+            "roadmap: нет .github/project.json — настрой Project по agents/rules/github.md",
+            file=sys.stderr,
+        )
+        return 1
+    if "Wave" not in (meta.get("fields") or {}):
+        print(
+            "roadmap: в Project нет поля Wave. Создай: "
+            "gh project field-create <N> --owner <login> --name Wave --data-type NUMBER",
+            file=sys.stderr,
+        )
+        return 1
+
+    waves = assign_waves(epics)
+    open_epics = sorted(
+        (epic for epic in epics if not epic["closed"]),
+        key=lambda epic: (
+            waves.get(epic["number"], 0),
+            PRIORITY_ORDER.get(epic["priority"], 9),
+            epic["number"],
+        ),
+    )
+    if not open_epics:
+        print("roadmap: открытых эпиков нет")
+        return 0
+
+    for epic in open_epics:
+        wave = waves.get(epic["number"])
+        if apply:
+            task.sync_project(
+                epic["number"],
+                ensure=True,
+                size=epic["size"],
+                area=epic["area"],
+                priority=epic["priority"],
+                wave=wave,
+            )
+        print(f"  #{epic['number']} wave={wave} {epic['title']}")
+    if apply:
+        print(f"Project синхронизирован: {len(open_epics)} эпиков")
+    else:
+        print(f"Dry-run: {len(open_epics)} эпиков")
+    return 0
 
 
-def normalize(block: str) -> str:
-    """Ignore the timestamp: `--check` must not fail just because a day passed."""
-    lines = [
-        line
-        for line in block.splitlines()
-        if not line.strip().lower().startswith("обновлено:")
+def check(epics: list[dict]) -> int:
+    from agents import task
+
+    meta = task.project_meta()
+    if not meta:
+        print("roadmap: нет .github/project.json", file=sys.stderr)
+        return 1
+    if "Wave" not in (meta.get("fields") or {}):
+        print("roadmap: в Project нет поля Wave", file=sys.stderr)
+        return 1
+    present = project_numbers(meta)
+    missing = [
+        epic["number"] for epic in epics if not epic["closed"] and epic["number"] not in present
     ]
-    return "\n".join(lines).strip()
+    if missing:
+        print(
+            "roadmap: эпиков нет в Project: "
+            + ", ".join(f"#{number}" for number in missing)
+            + ". Обнови: python agents/roadmap.py --sync",
+            file=sys.stderr,
+        )
+        return 1
+    print("roadmap: все открытые эпики в Project")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -394,33 +485,20 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group()
-    action.add_argument("--update", action="store_true", help="переписать блок в файле")
-    action.add_argument("--check", action="store_true", help="упасть, если блок устарел")
-    parser.add_argument("--path", default=str(DEFAULT_PATH), help="путь к карте")
+    action.add_argument(
+        "--sync", action="store_true", help="добавить эпики в Project и выставить Wave"
+    )
+    action.add_argument(
+        "--check", action="store_true", help="упасть, если открытого эпика нет в Project"
+    )
     args = parser.parse_args(argv)
 
     epics, children = collect(fetch_issues())
-    block = render(epics, children)
-    path = Path(args.path)
-
+    if args.sync:
+        return sync(epics)
     if args.check:
-        if not path.exists():
-            print(f"roadmap: нет файла {path}")
-            return 1
-        current = extract_block(path.read_text(encoding="utf-8"), path)
-        if normalize(current) != normalize(block):
-            print("roadmap: блок статуса устарел. Обнови: python agents/roadmap.py --update")
-            return 1
-        print("roadmap: статус актуален")
-        return 0
-
-    if args.update:
-        text = path.read_text(encoding="utf-8")
-        path.write_text(replace_block(text, block), encoding="utf-8", newline="\n")
-        print(f"roadmap: обновлён {path}")
-        return 0
-
-    print(block)
+        return check(epics)
+    print(render(epics, children))
     return 0
 
 

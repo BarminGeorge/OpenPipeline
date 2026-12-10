@@ -196,7 +196,7 @@ class RenderTest(unittest.TestCase):
         self.assertIn("Обновлено: 2026-01-01", block)
         self.assertIn("**Сейчас:** [#1]", block)
         self.assertIn("**Заблокировано:**", block)
-        self.assertIn("| эпик | демо | Size |", block)
+        self.assertIn("| эпик | демо | milestone |", block)
 
     def test_status_and_progress_columns(self) -> None:
         block = self.render()
@@ -205,34 +205,6 @@ class RenderTest(unittest.TestCase):
 
     def test_empty_repo_renders_hint(self) -> None:
         self.assertIn("эпиков пока нет", roadmap.render([], {}, today="2026-01-01"))
-
-
-class BlockTest(unittest.TestCase):
-    DOC = (
-        "# Карта\n\n"
-        f"{roadmap.MARK_BEGIN}\n\nстарое\n\n{roadmap.MARK_END}\n\n## Дальше\n"
-    )
-
-    def test_replace_keeps_outside_text(self) -> None:
-        result = roadmap.replace_block(self.DOC, "новое")
-        self.assertTrue(result.startswith("# Карта\n"))
-        self.assertTrue(result.endswith("## Дальше\n"))
-        self.assertIn("новое", result)
-        self.assertNotIn("старое", result)
-
-    def test_replace_is_idempotent(self) -> None:
-        once = roadmap.replace_block(self.DOC, "блок")
-        twice = roadmap.replace_block(once, "блок")
-        self.assertEqual(once, twice)
-
-    def test_extract_returns_inner_block(self) -> None:
-        self.assertEqual(roadmap.extract_block(self.DOC, Path("x")).strip(), "старое")
-
-    def test_check_ignores_timestamp(self) -> None:
-        self.assertEqual(
-            roadmap.normalize("Обновлено: 2026-01-01\n\n| a |"),
-            roadmap.normalize("Обновлено: 2026-12-31\n\n| a |"),
-        )
 
 
 if __name__ == "__main__":
