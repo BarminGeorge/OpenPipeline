@@ -1339,13 +1339,14 @@ cmd_check_docs() {
 
 cmd_proof() {
   local issue="" base="origin/main" out="" root="" verify=""
-  local -a shots=() assets=() mermaids=()
+  local -a shots=() assets=() mermaids=() videos=()
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --issue) issue="$2"; shift 2 ;;
       --base) base="$2"; shift 2 ;;
       --out) out="$2"; shift 2 ;;
       --shot) shots+=("$2"); shift 2 ;;
+      --video) videos+=("$2"); shift 2 ;;
       --asset) assets+=("$2"); shift 2 ;;
       --mermaid) mermaids+=("$2"); shift 2 ;;
       --verify) verify="$2"; shift 2 ;;
@@ -1400,6 +1401,16 @@ cmd_proof() {
     case "$value" in
       http://*|https://*) shot_urls+=("$value") ;;
       *) warn "proof: локальный скриншот $value не встраивается в markdown. Прикрепи картинку к PR и передай URL." ;;
+    esac
+  done
+
+  local -a video_urls=() video_labels=()
+  for pair in "${videos[@]:-}"; do
+    [[ -z "$pair" ]] && continue
+    if [[ "$pair" == *=* ]]; then label="${pair%%=*}"; value="${pair#*=}"; else label="Видео"; value="$pair"; fi
+    case "$value" in
+      http://*|https://*) video_urls+=("$value"); video_labels+=("$label") ;;
+      *) warn "proof: локальное видео $value не встраивается в markdown. Прикрепи видео к PR и передай URL." ;;
     esac
   done
 
@@ -1466,6 +1477,15 @@ cmd_proof() {
       for shot in "${shot_urls[@]}"; do
         printf '![%s](%s)\n\n' "$(basename "${shot%%\?*}" | sed 's/\.[^.]*$//')" "$shot"
       done
+    fi
+
+    if ((${#video_urls[@]})); then
+      printf '## Видео\n\n'
+      local i
+      for i in "${!video_urls[@]}"; do
+        printf -- '- [%s](%s)\n' "${video_labels[$i]}" "${video_urls[$i]}"
+      done
+      printf '\n'
     fi
 
     if [[ -n "$(printf '%s' "$verify_text" | tr -d '[:space:]')" ]]; then

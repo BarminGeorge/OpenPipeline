@@ -285,6 +285,10 @@ out=$(run_pipeline proof --issue 12 --out "$SMOKE/proof.md")
 assert_eq "$SMOKE/proof.md" "$out" "smoke proof path"
 assert_contains "$(cat "$SMOKE/proof.md")" "Visual proof #12" "smoke proof content"
 
+out=$(run_pipeline proof --issue 12 --out "$SMOKE/proof-video.md" --video after=https://example.com/demo.mp4)
+assert_contains "$(cat "$SMOKE/proof-video.md")" "## Видео" "smoke proof video section"
+assert_contains "$(cat "$SMOKE/proof-video.md")" "https://example.com/demo.mp4" "smoke proof video url"
+
 out=$(run_pipeline merge --pr 34)
 assert_contains "$out" "merge — approved" "smoke merge decision"
 assert_contains "$(cat "$FIX/actions")" "pr merge 34" "smoke merge action"
