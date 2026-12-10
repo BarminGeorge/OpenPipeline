@@ -115,7 +115,7 @@
 - `agents/reviewer/skills/review/SKILL.md` — как ревьюить PR проекта (использует `pr-review`).
 - `agents/fixer/skills/fix/SKILL.md` — как фиксить замечания (использует `pr-fix`).
 - `agents/shared/skills/pr-review/SKILL.md` и `agents/shared/skills/pr-fix/SKILL.md` — diff, inline-треды, реакции и закрытие обсуждений.
-- `agents/rules/git.md` — ветки, conventional commits, теги и релизы.
+- `agents/rules/git.md` — единственная точка входа к git-правилам: `git.default.md` или `git.project.md`.
 - `.github/ISSUE_TEMPLATE/agent-task.yml` — форма задачи.
 - `.github/ISSUE_TEMPLATE/epic.yml` — форма эпика.
 - `.github/pull_request_template.md` — шаблон PR.

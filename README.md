@@ -38,6 +38,8 @@ cd OpenPipeline
 python install.py --target ../my-project
 ```
 
+Свои git-правила: добавь `--git-rules project` — установщик создаст `agents/rules/git.project.md` из дефолта и направит на него `agents/rules/git.md`.
+
 Установщик спрашивает имя проекта, GitHub-логин человека, основную ветку и временную папку. Затем копирует `agents/`, `.github/`, корневые файлы и создаёт `pipeline.config.json`. Существующие файлы не перезаписываются без `--force`. Тесты, README шаблона и сам установщик в проект не копируются.
 
 После установки:
@@ -116,7 +118,7 @@ python agents/task.py stage 12 escalated
 - `reviewed_assets` — префиксы путей, куда генератор может добавлять новые бинарные файлы.
 - `build_artifacts` — артефакты сборки, которые PR guard не пускает в diff.
 
-Git-конвенции: дефолт — `agents/rules/git.md`, проектные отличия — `agents/rules/git.override.md`. При конфликте побеждает override.
+Git-конвенции: `agents/rules/git.md` — единственная точка входа. Установщик ставит ссылку на `git.default.md` (правила шаблона) или на `git.project.md` (свои правила).
 
 ## Улучшения шаблона
 

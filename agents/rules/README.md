@@ -4,7 +4,7 @@
 
 - [agent-pipeline.md](agent-pipeline.md) — этапы, роли, claim-протокол, эпики и Definition of Done.
 - [events.md](events.md) — состояния, переходы, триггеры и лимиты.
-- [git.md](git.md) — дефолтные ветки, conventional commits, PR и релизы; отличия проекта — [git.override.md](git.override.md).
+- [git.md](git.md) — единственная точка входа: указывает на `git.default.md` (шаблон) или `git.project.md` (проект).
 - [github.md](github.md) — заголовки, метки, Project, зависимости и подзадачи.
 - [writing.md](writing.md) — как писать задачи, PR и отчёты.
 
