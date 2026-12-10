@@ -59,8 +59,25 @@ agents/pipeline stage <эпик> rework
 | `state:escalated` | escalator | объяснение человеку, `needs-human` |
 | issue closed | epic-watch | `agents/pipeline epic-watch --issue <N>` |
 | `needs-human` | notifier | уведомление человеку |
+| расписание `*/5` | sweep | перезапуск текущих `state:*` без claim |
 
 Настройка триггеров — в harness: Orca Bots, GitHub Actions или свой watcher. Примеры — `agents/harness/`.
+
+## Sweep после простоя
+
+Webhook и `github.labeled` видят только новое событие. Пока Orca выключена, события по уже стоящим `state:*` не приходят. `agents/pipeline sweep` догоняет текущее состояние GitHub.
+
+- `agents/pipeline sweep` — dry-run: перечисляет задачи в `state:ready`, `state:review`, `state:fix`, `state:approved`, `state:epic-final`, `state:rework` и `state:escalated` без claim.
+- `agents/pipeline sweep --check` — молчит и возвращает 0, если работа есть, и 1, если её нет. Команда подходит для precheck расписания.
+- `agents/pipeline sweep --apply` — снимает и заново ставит `state:*`. Harness получает событие `labeled` и запускает роль.
+- `agents/pipeline sweep --json` — список задач с номером, состоянием, ролью, действием и причиной пропуска.
+- `--min-age <минуты>` (по умолчанию 5) пропускает задачи со свежим `updatedAt`. Это защищает от петли: после `--apply` метка обновляет issue, и следующий проход ждёт.
+
+Sweep пропускает `needs-human`, задачи с claim и `state:ready` с открытыми blocked-by. Эпики не идут в очередь, кроме `state:epic-final` и `state:rework`.
+
+Эпик, у которого все дети закрыты и нет открытого финального PR, получает `agents/pipeline epic-watch --epic <N>`. `epic-watch` сам проверяет состояние и не ставит второй `state:epic-final`.
+
+В Orca sweep запускается расписанием каждые 5 минут: precheck `bash agents/pipeline sweep --check`, промпт `bash agents/pipeline sweep --apply`. Расписание переживает выключение Orca: при следующем запуске оно видит текущее состояние. Настройка — `agents/harness/orca.md`.
 
 ## Обязательные правила
 
