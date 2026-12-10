@@ -92,6 +92,10 @@ pipeline.config.json
 - `reviewed_assets` — префиксы путей, куда генератор может добавлять новые бинарные файлы.
 - `build_artifacts` — артефакты сборки, которые PR guard не пускает в diff.
 
+## Улучшения шаблона
+
+Шаблон — MIT: форкай и меняй под свой проект. Если улучшаешь сам пайплайн (`agents/`, workflows, `opencode.jsonc`, `Makefile`, `install.py`), отправь изменение PR в этот репозиторий — см. [CONTRIBUTING.md](CONTRIBUTING.md). Так им воспользуются все проекты.
+
 ## Лицензия
 
-[MIT](LICENSE).
+[MIT](LICENSE). PR с улучшениями пайплайна приветствуются.
