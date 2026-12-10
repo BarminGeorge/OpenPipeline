@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Install the agent pipeline template into an existing project.
 
-Copies the pipeline files, substitutes a few placeholders and writes
-``pipeline.config.json``. Existing files are kept unless ``--force`` is used.
+Copies ``agents/``, ``.github/`` and the root entry points, substitutes a few
+placeholders and writes ``pipeline.config.json``. Tests, the template README and
+the installer itself stay in the template repository and are not copied.
 
 Usage:
     python install.py --target ../my-project
     python install.py --target ../my-project --project "My app" --human octocat
+    python install.py --target ../my-project --non-interactive --force
 """
 
 from __future__ import annotations
@@ -23,15 +25,13 @@ PAYLOAD = [
     "Makefile",
     "opencode.jsonc",
     "agents",
-    "docs",
-    ".opencode",
     ".github",
-    "tools",
     ".githooks",
 ]
 TEXT_SUFFIXES = {"", ".md", ".py", ".yml", ".yaml", ".json", ".jsonc", ".toml", ".sh", ".ps1"}
 SKIP_DIRS = {"__pycache__", ".git", "node_modules", ".venv", "target", "dist", "build", "out"}
-EXCLUDE_FILES = {"install.py", "pipeline.config.json", "README.md", ".gitignore"}
+# Only root-level files can collide here; the payload itself never contains them.
+EXCLUDE_FILES = {"install.py", "pipeline.config.json", "README.md", "LICENSE", ".gitignore"}
 
 DEFAULTS = {
     "project": "My project",
@@ -172,6 +172,7 @@ def main(argv: list[str]) -> int:
     print(f"  cd {target}")
     print("  make setup")
     print("  # заполни раздел «Проект» в AGENTS.md и свои проверки в Makefile")
+    print("  # выбери модель в opencode.jsonc")
     print("  make check")
     return 0
 

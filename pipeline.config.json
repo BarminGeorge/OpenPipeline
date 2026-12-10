@@ -10,8 +10,9 @@
     "agents/task.py",
     "agents/pr_guard.py",
     "agents/check_docs.py",
-    "tools/proof.py",
-    "tools/labels.py",
+    "agents/proof.py",
+    "agents/labels.py",
+    "agents/roadmap.py",
     "Makefile",
     "pipeline.config.json"
   ],

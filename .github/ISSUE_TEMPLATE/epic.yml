@@ -12,7 +12,7 @@ body:
         префиксу `[EPIC]`; `Priority` ставится только эпику — порядок работы
         задаёт карта, а не задачи.
 
-        Правила — `.opencode/skills/task-authoring/SKILL.md`, приёмка — `.opencode/skills/visual-proof/SKILL.md`.
+        Правила — `agents/skills/task-authoring/SKILL.md`, приёмка — `agents/skills/visual-proof/SKILL.md`.
 
         Эпик — строка дорожной карты: `Scope` и `Size` нужны `make roadmap`,
         чтобы видеть фронт работ и объём.
@@ -22,7 +22,7 @@ body:
     attributes:
       label: Goal
       description: Один видимый результат, который человек проверит после всех подзадач.
-      placeholder: "Например: на карте видна смена эпох с разными ландшафтами."
+      placeholder: "Например: пользователь может войти и увидеть свои проекты."
     validations:
       required: true
 
@@ -31,7 +31,7 @@ body:
     attributes:
       label: Context
       description: Документы, issue и ключевые файлы. Как устроено сейчас и какой разрыв закрываем.
-      placeholder: "docs/design/ui.md §2, src/..."
+      placeholder: "README.md, docs/architecture.md, src/..."
     validations:
       required: true
 
@@ -42,7 +42,7 @@ body:
       description: Модули и папки, которые эпик трогает. Грубо, для карты — не контракт PR guard.
       placeholder: |
         src/app/
-        src/game/
+        src/core/
 
   - type: textarea
     id: acceptance
@@ -50,8 +50,8 @@ body:
       label: Acceptance criteria
       description: Что человек увидит на финальном состоянии и что не должно сломаться.
       placeholder: |
-        - [ ] Переключение эпохи меняет ландшафт на экране
-        - [ ] Старые запуски и тесты не сломаны
+        - [ ] Основной сценарий проходит в интерфейсе
+        - [ ] Существующие тесты не сломаны
     validations:
       required: true
 
@@ -62,7 +62,7 @@ body:
       description: Markdown-пруф финального состояния для GitHub (mermaid для схем) и команда сборки.
       placeholder: |
         visual
-        python tools/proof.py --issue <эпик> --base origin/main --mermaid arch=docs/design/architecture/layers.mmd
+        python agents/proof.py --issue <эпик> --base origin/main --mermaid arch=docs/architecture.mmd
         $env:TEMP\{{TEMP_SLUG}}\proof\<эпик>.md: постится комментарием к финальному PR.
     validations:
       required: true

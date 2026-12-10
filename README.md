@@ -1,89 +1,97 @@
 # Agent pipeline template
 
-Переносимый пайплайн для проектов с агентами: роли, диспетчер эпиков, GitHub Issues как контракт, claim-протокол, PR guard, визуальная приёмка и Python-инструменты. Без привязки к конкретному стеку.
+Переносимый пайплайн для проектов с ИИ-агентами: роли, скиллы, GitHub Issues как контракт, claim-протокол, PR guard и визуальная приёмка. Без привязки к стеку и провайдеру модели.
 
-## Что внутри
+## Как это работает
 
-- `agents/roles/` — `planner`, `dispatcher`, `author`, `reviewer`, `fixer`.
-- `.opencode/agent/` — обёртки ролей для OpenCode (`mode: all`/`primary`).
-- `.opencode/skills/` — `plan-change`, `roadmap`, `grilling`, `task-authoring`, `execute-tasks`, `dispatch`, `author`, `review`, `fix`, `pr-review`, `pr-fix`, `visual-proof`.
-- `docs/rules/` — пайплайн, git, GitHub-настройки и стиль текста.
-- `agents/task.py` — очередь, claim/TTL, review/done, `children` эпика, таблица эпика, Project sync, assignee-человек.
-- `agents/pr_guard.py` — проверка `Closes #N`, Scope, защищённых путей, ассетов и секретов.
-- `agents/check_docs.py` — проверка относительных ссылок в Markdown.
-- `tools/proof.py` — самодостаточный markdown-пруф из issue и diff.
-- `tools/labels.py` — метки из `.github/labels.json` (`--check` / `--apply`).
-- `tools/roadmap.py` — блок статуса эпиков в `docs/roadmap.md`.
-- `.github/` — формы задачи/эпика/бага, PR-шаблон, `labels.json`, `project.json.example`, workflows: CI, PR guard, claims, human-resume, notify-human, delete-branch.
-- `pipeline.config.json` — единственное место с настройками проекта.
+```mermaid
+flowchart TD
+    H(["Человек: цель проекта"]) --> P["planner<br/>grilling → roadmap → задачи"]
+    P -->|"эпик + задачи<br/>state:ready"| GH[("GitHub Issues<br/>контракт и очередь")]
+    GH --> D["dispatcher<br/>claim:dispatcher"]
+    D -->|"author"| A["author<br/>ветка + PR"]
+    A -->|"PR: Closes #N"| R{"reviewer<br/>claim:reviewer"}
+    R -->|"review: changes"| F["fixer<br/>claim:fixer"]
+    F -->|"исправления"| R
+    R -->|"review: approve"| CI{"CI + PR guard"}
+    CI -->|"red"| A
+    CI -->|"green"| D
+    D -->|"все дети готовы"| E["финальный PR эпика"]
+    E -->|"needs-human"| H
+    H -->|"merge"| M[("default branch")]
+```
+
+1. `planner` превращает запрос в карту проекта и задачи GitHub.
+2. `dispatcher` ведёт эпик: берёт детей из очереди, запускает роли и обновляет таблицу эпика.
+3. `author` делает задачу до PR, `reviewer` проверяет, `fixer` разбирает замечания.
+4. Финальный PR эпика смотрит человек: смотрит визуальный пруф и мержит.
+5. Отклонённый PR переделывается в той же ветке командой `/rework <эпик>`.
+
+Состояние живёт в метках GitHub: `state:triage → state:ready → state:review`, работа — в `claim:<роль>`. Протухшие claim снимает workflow `claims.yml`. Подробности — [agents/rules/agent-pipeline.md](agents/rules/agent-pipeline.md).
 
 ## Установка
 
-```powershell
+Нужны Python 3.10+, Git, GitHub CLI (`gh`) и `make`.
+
+```bash
 git clone https://github.com/BarminGeorge/agent-pipeline-template.git
 cd agent-pipeline-template
-python install.py --target ..\my-project
+python install.py --target ../my-project
 ```
 
-Установщик спрашивает имя проекта, GitHub-логин человека, ветку и временную папку, копирует файлы, не перезаписывая существующие без `--force`, подставляет `{{PROJECT}}`, `{{HUMAN}}`, `{{DEFAULT_BRANCH}}`, `{{TEMP_SLUG}}` и создаёт `pipeline.config.json`.
-
-Ручной вариант: скопируй `AGENTS.md`, `Makefile`, `opencode.jsonc`, `agents/`, `docs/rules/`, `.opencode/`, `.github/`, `tools/`, `.githooks/` в проект и заполни `pipeline.config.json`.
+Установщик спрашивает имя проекта, GitHub-логин человека, основную ветку и временную папку. Затем копирует `agents/`, `.github/`, корневые файлы и создаёт `pipeline.config.json`. Существующие файлы не перезаписываются без `--force`. Тесты, README шаблона и сам установщик в проект не копируются.
 
 После установки:
 
-1. `make setup` — включить git-хук против прямого push в default branch.
-2. Заполнить раздел «Проект» в `AGENTS.md`.
-3. Дополнить `Makefile` целью `check` своими fmt/lint/test.
-4. Поправить `OWNER/REPO` в `.github/ISSUE_TEMPLATE/config.yml`.
-5. `make labels-sync` — создать метки из `.github/labels.json`.
-6. Для GitHub Project — создать поля `Status`, `Priority`, `Size`, `Area`, `Agent`, `Branch`, скопировать `.github/project.json.example` в `.github/project.json` и заполнить id. Project — зеркало, очередь — метки.
-7. Проверить: `make check`, `make roadmap`.
+1. `make setup` — включить git-хук против прямого push в основную ветку.
+2. Заполнить раздел «Проект» в `AGENTS.md` и добавить свои fmt/lint/test в `Makefile`.
+3. Выбрать модель в `opencode.jsonc` (по умолчанию модель не задана).
+4. `make labels-sync` — создать метки из `.github/labels.json`.
+5. По желанию подключить GitHub Project по `.github/project.json.example`.
+6. Проверить: `make check` и `make roadmap`.
 
-## `pipeline.config.json`
+## Что в проекте
 
-```json
-{
-  "project": "My project",
-  "default_branch": "main",
-  "human": "my-github-login",
-  "temp_slug": "agent-pipeline",
-  "areas": ["docs", "infra", "ui", "api", "data"],
-  "protected_paths": ["agents/config.py", "agents/common.py", "agents/task.py", "agents/pr_guard.py", "agents/check_docs.py", "tools/proof.py", "tools/labels.py", "Makefile", "pipeline.config.json"],
-  "protected_prefixes": [".github/workflows/"],
-  "build_artifacts": ["target/", "dist/", "build/", "node_modules/", "out/"],
-  "visual_proof_required_for": ["src/", "app/", "lib/", "assets/", "public/"],
-  "reviewed_assets": []
-}
+```text
+agents/
+  roles/        planner, dispatcher, author, reviewer, fixer
+  skills/       plan-change, roadmap, grilling, task-authoring, execute-tasks,
+                dispatch, author, review, fix, pr-review, pr-fix, visual-proof
+  rules/        пайплайн, git, GitHub и стиль текста
+  commands/     /rework
+  roadmap.md    карта MVP
+  *.py          task.py, pr_guard.py, check_docs.py, proof.py, labels.py, roadmap.py
+.github/        формы задачи/эпика/бага, PR-шаблон, метки, workflows
+opencode.jsonc  агенты, скиллы и команда /rework
+AGENTS.md       точка входа для агента
+Makefile        команды задач и проверок
+pipeline.config.json
 ```
 
-- `human` — GitHub-логин, которому назначается задача/PR при handoff.
-- `visual_proof_required_for` — пути, где `Visual proof: none` запрещён (код и ассеты).
-- `reviewed_assets` — префиксы путей, куда генератор проекта может добавлять новые бинарные файлы (например, `assets/generated/`); остальные новые ассеты PR guard блокирует.
-- `build_artifacts` — префиксы артефактов сборки, которые PR guard не пускает в diff.
-- `protected_paths` — файлы пайплайна; их правка требует `scope:override`.
+Тесты лежат в `tests/` этого репозитория и проверяют скрипты. При инициализации проекта они не копируются.
 
-## Метки
+## Роли и запуск
 
-Метки заводятся из `.github/labels.json` (`make labels-sync`), руками не создаются:
+Роль задаёт первое сообщение человека: `роль: <planner|dispatcher|author|reviewer|fixer>`. Её также можно выбрать агентом в OpenCode. Агенты описаны в `opencode.jsonc`, их system-промпт — `agents/roles/<роль>.md`.
 
-- `state:triage`, `state:ready`, `state:review`
-- `claim:dispatcher`, `claim:author`, `claim:reviewer`, `claim:fixer`
-- `kind:epic`, `needs-human`, `scope:override`
-
-`Area`, `Size` и `Priority` — dropdown в форме issue и поля Project, не метки. TTL claim: dispatcher 24 ч, остальные 12 ч; протухшие снимает `claims.yml`.
-
-## Запуск
-
-- Планирование: `plan-change` → `planner` → (при первом запуске `roadmap`) → эпик + задачи.
-- Исполнение: `execute-tasks` → `dispatcher` на номер эпика; он ведёт таблицу детей и запускает `author`, `reviewer`, `fixer`.
-- Отклонённый финальный PR эпика: `/rework <эпик>` — переделка в том же PR.
+- Планирование: `plan-change` → `planner` → `roadmap` → эпик и задачи.
+- Исполнение: `execute-tasks` → `dispatcher` на номер эпика.
 - Человек получает задачу через assignee: `make task-human N=<N>`; PR — `make pr-human N=<N>`.
-- Проверки: `make check`. Пруф: `make proof N=<N>`. Карта: `make roadmap`.
+- Отклонённый финальный PR эпика: `/rework <эпик>`.
 
-## Модель
+Полезные команды: `make check`, `make proof N=<N>`, `make roadmap`, `make labels-check`. Полный список — `make help`.
 
-`opencode.jsonc` задаёт `opencode-go/deepseek-v4.1-flash` для проекта и субагентов. Без `#variant` включается дефолтный режим размышлений. Поменяй модель под свой провайдер.
+## Настройки
+
+`pipeline.config.json` — единственное место с настройками проекта:
+
+- `human` — GitHub-логин, которому назначается задача или PR при передаче человеку.
+- `areas` — значения `Area` в формах и Project.
+- `protected_paths` и `protected_prefixes` — файлы пайплайна; их правка требует `scope:override`.
+- `visual_proof_required_for` — пути, где `Visual proof: none` запрещён.
+- `reviewed_assets` — префиксы путей, куда генератор может добавлять новые бинарные файлы.
+- `build_artifacts` — артефакты сборки, которые PR guard не пускает в diff.
 
 ## Лицензия
 
-MIT — добавь `LICENSE`, если публикуешь.
+[MIT](LICENSE).

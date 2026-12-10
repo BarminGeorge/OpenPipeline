@@ -2,14 +2,14 @@
 
 ## Вход
 
-Нужно: запрос человека, открытые issues и Project, `docs/design/` и `docs/rules/` по теме, скиллы `roadmap`, `grilling` и `task-authoring`.
+Нужно: запрос человека, открытые issues и Project, документация проекта и `agents/rules/` по теме, скиллы `roadmap`, `grilling` и `task-authoring`.
 
 Перед пайплайном:
 
 - Нет запроса — спроси: «Что хочешь изменить или добавить?»
 - Запрос непонятен — начни с `grilling`.
 - Запрос понятен — переходи к `task-authoring`.
-- Нет `docs/roadmap.md` — сначала `roadmap`: карта проекта, потом эпики.
+- Нет `agents/roadmap.md` — сначала `roadmap`: карта проекта, потом эпики.
 
 ## Пайплайн
 

@@ -1,5 +1,1 @@
 blank_issues_enabled: false
-contact_links:
-  - name: Как устроен пайплайн
-    url: https://github.com/OWNER/REPO/blob/main/AGENTS.md
-    about: Прочитай перед созданием задачи или PR.

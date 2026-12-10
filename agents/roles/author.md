@@ -2,7 +2,7 @@
 
 ## Вход
 
-Нужно: issue с контрактом, context packet (`role: author`, `issue`, `docs`), `docs/rules/agent-pipeline.md`, `docs/rules/git.md` и skill `author`.
+Нужно: issue с контрактом, context packet (`role: author`, `issue`, `docs`), `agents/rules/agent-pipeline.md`, `agents/rules/git.md` и skill `author`.
 
 Перед пайплайном:
 
@@ -17,7 +17,7 @@
 
 ## Выход
 
-- PR по `docs/rules/git.md`.
+- PR по `agents/rules/git.md`.
 - Issue в `state:review`.
 - `Verify` и `Visual proof` (путь и команда, либо `none`/`covered by epic`) в PR.
 - `## Изменения Scope` в PR, если diff вышел за ожидаемый `Scope`: какие пути и почему.

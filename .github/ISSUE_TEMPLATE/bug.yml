@@ -15,7 +15,7 @@ body:
     id: steps
     attributes:
       label: Как воспроизвести
-      description: Команды, сид, координаты клетки, переменные окружения, входные данные и шаг.
+      description: Команды, переменные окружения, входные данные и шаг.
       placeholder: |
         make run
     validations:

@@ -1,0 +1,40 @@
+---
+name: author
+description: Author procedure — claim an issue, ask blocking questions, implement test-first in scope, run Verify, build Visual proof, open a PR. Use by the author role.
+---
+
+# Author
+
+Контракт issue — `.github/ISSUE_TEMPLATE/agent-task.yml`; PR и коммиты — `agents/rules/git.md`; визуальная приёмка — skill `visual-proof`.
+
+## Claim
+
+`make task-claim N=<N> AGENT=<agent> ROLE=author`; ветка `<N>/<slug>`. Захват — метка `claim:author`; снять: `make task-release N=<N>`.
+
+## Вопросы
+
+Задавай только блокирующие, в комментарии к issue:
+
+```text
+question: <что непонятно>
+options: <A> / <B>
+default: <что сделаю без ответа>
+impact: <что изменится в Scope/Acceptance/Visual proof>
+```
+
+Нет ответа: есть безопасное допущение — зафиксируй `decision: ...` и продолжай; нет — `make task-human N=<N> NOTE="..."`.
+
+## Реализация
+
+- Тесты из `Acceptance criteria` первыми; новый тест сначала падает; тесты не ослабляются под реализацию. UI — детерминированный скриншот.
+- Меняй ожидаемые пути из `Scope`. Если по ходу нужен ещё файл — это не стоп: добавь его в `## Изменения Scope` PR (пути и причина), issue не правь. Защищённый путь — стоп, нужен `scope:override`.
+- `Verify` по ходу; heartbeat не нужен — активность в PR и issue продлевает claim.
+- Скриншоты — в `$env:TEMP\{{TEMP_SLUG}}\...`, не в репозиторий; секреты и внешние ассеты не коммить.
+
+## Visual proof
+
+Собери по skill `visual-proof` (`make proof N=<N>` или `python agents/proof.py ...`) и опубликуй markdown-пруф комментарием к PR. Правила `none`/`covered by epic` — в `visual-proof`, не дублируй их.
+
+## PR
+
+Прогони `make check`. Открой PR с `Closes #N`, что сделано, как проверить, вывод `Verify`, ссылку на пруф-комментарий и команду сборки (или `none`/`covered by epic`). Затем `make task-review N=<N>`.

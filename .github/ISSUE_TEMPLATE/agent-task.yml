@@ -18,7 +18,7 @@ body:
         (`epic.yml`); подзадача попадает в эпик нативной связью parent, блокеры —
         связью blocked-by. Отдельных полей в теле для этого нет.
 
-        Порядок автора — `agents/roles/author.md`, оркестрация — `docs/rules/agent-pipeline.md`.
+        Порядок автора — `agents/roles/author.md`, оркестрация — `agents/rules/agent-pipeline.md`.
         В задаче опиши результат и приёмку, не пересказывай пайплайн.
 
   - type: textarea
@@ -26,7 +26,7 @@ body:
     attributes:
       label: Goal
       description: Один результат, который должен быть достигнут.
-      placeholder: "Например: добавить golden-тест детерминизма климата E0."
+      placeholder: "Например: добавить тёмную тему для страницы настроек."
     validations:
       required: true
 
@@ -35,7 +35,7 @@ body:
     attributes:
       label: Context
       description: Ссылки на docs, issue, PR и ключевые файлы. Что агент обязан прочитать.
-      placeholder: "docs/design/ui.md §2, src/app/main.py"
+      placeholder: "README.md, docs/architecture.md, src/main.py"
     validations:
       required: true
 
@@ -45,7 +45,7 @@ body:
       label: Scope
       description: Ожидаемые пути (файлы/папки), где задача должна пройти. Один путь на строку. Выход за них не блокер — автор объясняет причину в разделе `## Изменения Scope` своего PR.
       placeholder: |
-        src/app/main.py
+        src/main.py
         tests/
     validations:
       required: true
@@ -63,8 +63,8 @@ body:
       label: Acceptance criteria
       description: Проверяемые утверждения. Одно на строку, в формате `- [ ] ...`.
       placeholder: |
-        - [ ] Один сид даёт одинаковую последовательность климата
-        - [ ] Тест падает при изменении константы
+        - [ ] Настройка сохраняется между перезапусками
+        - [ ] Тест падает при возврате старого поведения
     validations:
       required: true
 
@@ -74,12 +74,12 @@ body:
       label: Visual proof
       description: |
         Первое слово задаёт режим: `visual` — пруф, `none — причина` — показать нечего,
-        `covered by epic #N` — приёмка на эпике. Для `visual` дай команду `tools/proof.py`.
+        `covered by epic #N` — приёмка на эпике. Для `visual` дай команду `agents/proof.py`.
         По умолчанию — markdown для GitHub (рендерит Goal, mermaid, diff).
         Скриншоты — только для реального визуального изменения; схемы — mermaid.
       placeholder: |
         visual
-        python tools/proof.py --issue 42 --base origin/main --mermaid arch=docs/design/architecture/layers.mmd
+        python agents/proof.py --issue 42 --base origin/main --mermaid arch=docs/architecture.mmd
         $env:TEMP\{{TEMP_SLUG}}\proof\42.md: отрендеренный Goal, mermaid-схема, diff с подсветкой; постится комментарием к PR.
     validations:
       required: true
@@ -91,7 +91,7 @@ body:
       description: Точные команды проверки. Одна команда на строку.
       placeholder: |
         make check
-        cargo fmt --all -- --check
+        pytest -q
     validations:
       required: true
 

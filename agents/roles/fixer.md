@@ -2,7 +2,7 @@
 
 ## Вход
 
-Нужно: PR и issue, замечания ревью, context packet (`role: fixer`, `issue`, `pr`, `base`, `docs`), `docs/rules/agent-pipeline.md`, `docs/rules/git.md` и skill `fix`.
+Нужно: PR и issue, замечания ревью, context packet (`role: fixer`, `issue`, `pr`, `base`, `docs`), `agents/rules/agent-pipeline.md`, `agents/rules/git.md` и skill `fix`.
 
 Перед пайплайном:
 

@@ -41,7 +41,7 @@ help:
 	@echo   make task-table N=10 BODY=path - таблица эпика вручную
 	@echo   make task-note N=10 ISSUE=12 NOTE="..." - заметка в таблице эпика
 	@echo   make proof N=12 [BASE=origin/$(DEFAULT_BRANCH)] [OUT=path]
-	@echo   make roadmap          - пересобрать карту в docs/roadmap.md
+	@echo   make roadmap          - пересобрать карту в agents/roadmap.md
 	@echo   make project-sync     - догнать Project под issues
 	@echo   make claims           - dry-run: снять протухшие claim:* [APPLY=1]
 	@echo Проверки:
@@ -99,13 +99,13 @@ task-note:
 	$(PYTHON) agents/task.py note $(N) --issue $(ISSUE) --note "$(NOTE)" $(if $(JSON),--json)
 
 proof:
-	$(PYTHON) tools/proof.py --issue $(N) --base $(BASE) $(if $(OUT),--out "$(OUT)")
+	$(PYTHON) agents/proof.py --issue $(N) --base $(BASE) $(if $(OUT),--out "$(OUT)")
 
 roadmap:
-	$(PYTHON) tools/roadmap.py --update
+	$(PYTHON) agents/roadmap.py --update
 
 roadmap-check:
-	$(PYTHON) tools/roadmap.py --check
+	$(PYTHON) agents/roadmap.py --check
 
 project-sync:
 	$(PYTHON) agents/task.py project-sync $(if $(APPLY),--apply)
@@ -114,10 +114,10 @@ claims:
 	$(PYTHON) agents/task.py stale $(if $(APPLY),--apply)
 
 labels-check:
-	$(PYTHON) tools/labels.py --check
+	$(PYTHON) agents/labels.py --check
 
 labels-sync:
-	$(PYTHON) tools/labels.py --apply
+	$(PYTHON) agents/labels.py --apply
 
 pr-guard:
 	$(PYTHON) agents/pr_guard.py
@@ -128,10 +128,13 @@ pr-human:
 docs-check:
 	$(PYTHON) agents/check_docs.py
 
+PYTHON_DIRS := agents $(if $(wildcard tests),tests)
+CHECK_DEPS := python-check docs-check $(if $(wildcard tests),python-test)
+
 python-check:
-	$(PYTHON) -m compileall -q tools agents
+	$(PYTHON) -m compileall -q $(PYTHON_DIRS)
 
 python-test:
-	$(PYTHON) -m unittest discover -s agents/tests
+	$(PYTHON) -m unittest discover -s tests
 
-check: python-check python-test docs-check
+check: $(CHECK_DEPS)

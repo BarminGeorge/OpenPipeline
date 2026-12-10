@@ -40,7 +40,7 @@ def extract_links(text: str) -> list[str]:
 
 def markdown_files(root: Path) -> list[Path]:
     files = [root / "README.md", root / "AGENTS.md"]
-    for pattern in ("docs/**/*.md", "agents/**/*.md", ".github/**/*.md", ".opencode/**/*.md"):
+    for pattern in ("docs/**/*.md", "agents/**/*.md", ".github/**/*.md"):
         files.extend(root.glob(pattern))
     return sorted(
         {

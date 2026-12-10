@@ -2,7 +2,7 @@
 
 ## Вход
 
-Нужно: эпик (`kind:epic`) или явный список его задач, `docs/rules/agent-pipeline.md`, `docs/rules/git.md`, роли `author`, `reviewer`, `fixer` и skill `dispatch`.
+Нужно: эпик (`kind:epic`) или явный список его задач, `agents/rules/agent-pipeline.md`, `agents/rules/git.md`, роли `author`, `reviewer`, `fixer` и skill `dispatch`.
 
 Перед пайплайном:
 
