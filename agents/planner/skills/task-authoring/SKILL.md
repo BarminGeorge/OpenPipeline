@@ -10,7 +10,6 @@ description: Составляет эпики и задачи (GitHub Issues) д�
 ## Сначала прочитать
 
 - `.github/ISSUE_TEMPLATE/agent-task.yml` и `epic.yml` — поля.
-- `agents/rules/agent-pipeline.md` — этапы; `agents/author/role.md` — исполнение.
 - `agents/shared/skills/visual-proof/SKILL.md` — доказательство.
 - Project (`kind:epic`, `Wave`, milestone `MVP`) и `.github/project.json`; карту меняет `roadmap`.
 - `docs/design/` и целевые файлы; `gh issue list --state open` — нет ли дубля.
@@ -87,7 +86,7 @@ visual — команда сборки пруфа (скриншот, видео 
 Copy-paste команды: сборка пруфа, тесты, форматирование.
 
 ### Agent notes
-Работай по `agents/author/role.md` и `agents/rules/agent-pipeline.md`.
+Работай по `agents/author/role.md`.
 Подводные камни, env-переменные, что нельзя перекрывать.
 ```
 
@@ -122,10 +121,6 @@ visual — markdown-пруф финального состояния (скрин
 ### Agent notes
 Как раскладывать подзадачи и в каком порядке.
 ```
-
-## Кто мержит
-
-Правила merge — в `agents/rules/agent-pipeline.md`: человек мержит эпик и `visual`, merge bot — подзадачи и `none`.
 
 ## Заголовок, метки, Project
 

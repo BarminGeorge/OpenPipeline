@@ -2,7 +2,7 @@
 
 ## Вход
 
-Нужно: issue с контрактом, событие `state:ready`, `agents/rules/agent-pipeline.md`, `agents/rules/git.md` и skill `author`.
+Нужно: issue с контрактом, событие `state:ready`, `agents/rules/git.md` и skill `author`.
 
 Перед работой:
 

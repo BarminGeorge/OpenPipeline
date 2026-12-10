@@ -2,7 +2,7 @@
 
 ## Вход
 
-Нужно: PR и issue, замечания ревью, событие `state:fix`, `agents/rules/agent-pipeline.md`, `agents/rules/git.md` и skill `fix`.
+Нужно: PR и issue, замечания ревью, событие `state:fix`, `agents/rules/git.md` и skill `fix`.
 
 Перед работой:
 

@@ -2,7 +2,7 @@
 
 ## Вход
 
-Нужно: issue с контрактом, PR и base sha, событие `state:review`, `agents/rules/agent-pipeline.md`, `agents/rules/git.md` и skill `review`.
+Нужно: issue с контрактом, PR и base sha, событие `state:review` и skill `review`.
 
 Перед работой:
 
