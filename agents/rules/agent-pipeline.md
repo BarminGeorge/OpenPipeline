@@ -43,7 +43,7 @@
 Человек не принял финальный PR эпика. Переделка идёт в той же ветке `epic/<N>-<slug>` и в том же PR.
 
 1. Человек оставляет review или комментарий `review: changes <что не так>` и ставит эпику `state:rework`.
-2. Planner читает отзыв, публикует план, обновляет эпик и заводит недостающих детей.
+2. Planner по skill `rework-epic` читает отзыв, публикует план, обновляет эпик и заводит недостающих детей.
 3. Planner снимает `state:rework`; новые дети уходят в `state:ready`.
 4. Когда дети закрыты, `agents/pipeline epic-watch` снова ставит `state:epic-final`, finalizer обновляет тот же PR.
 
@@ -110,6 +110,7 @@
 - `agents/<роль>/` — пайплайн роли и её скиллы.
 - `agents/planner/skills/roadmap/SKILL.md` — отдельная задача «карта».
 - `agents/planner/skills/plan-epic/SKILL.md` — отдельная задача «эпик».
+- `agents/planner/skills/rework-epic/SKILL.md` — переделка отклонённого финального PR эпика.
 - `agents/author/skills/author/SKILL.md` — как выполнять issue до PR.
 - `agents/reviewer/skills/review/SKILL.md` — как ревьюить PR проекта (использует `pr-review`).
 - `agents/fixer/skills/fix/SKILL.md` — как фиксить замечания (использует `pr-fix`).

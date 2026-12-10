@@ -4,7 +4,7 @@
 
 ```text
 agents/
-  planner/    role.md + skills/ roadmap, plan-epic, grilling, task-authoring
+  planner/    role.md + skills/ roadmap, plan-epic, rework-epic, grilling, task-authoring
   author/     role.md + skills/ author
   reviewer/   role.md + skills/ review
   fixer/      role.md + skills/ fix

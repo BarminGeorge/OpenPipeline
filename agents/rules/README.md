@@ -21,6 +21,7 @@
 
 - [roadmap](../planner/skills/roadmap/SKILL.md) — отдельная задача «карта»: эпики в Project, волны и milestone MVP.
 - [plan-epic](../planner/skills/plan-epic/SKILL.md) — отдельная задача «эпик»: grilling и задачи одного эпика.
+- [rework-epic](../planner/skills/rework-epic/SKILL.md) — переделка отклонённого финального PR эпика по `state:rework`.
 - [grilling](../planner/skills/grilling/SKILL.md) — интервью с человеком до планирования.
 - [task-authoring](../planner/skills/task-authoring/SKILL.md) — эпики и задачи в GitHub Issues.
 - [author](../author/skills/author/SKILL.md) — как выполнять issue до PR.
