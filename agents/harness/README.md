@@ -1,47 +1,46 @@
 # Harness
 
-Кондуктор не знает, какой harness исполняет роль. Он пишет job-файл и вызывает `PIPELINE_LAUNCH_COMMAND` или `PIPELINE_LAUNCH_WEBHOOK`. Harness может быть любым: Orca, Claude Code, Codex, OpenCode или свой CLI.
+OpenPipeline не знает, какой harness исполняет роль. Роль запускается событием GitHub: метка `state:*` на issue или PR. Harness может быть любым: Orca Bots, Claude Code, Codex, OpenCode или свой watcher.
 
-## Контракт job-файла
+## Контракт запуска
 
-```json
-{
-  "role": "author",
-  "issue": 12,
-  "pr": null,
-  "base": "epic/10-map",
-  "branch": "12/user-avatar",
-  "repo": "OWNER/REPO",
-  "mode": "work",
-  "note": "",
-  "prompt": "Ты author в OpenPipeline...",
-  "job_path": "agents/.conductor/jobs/author-12-0-20261210T120000Z.json"
-}
+Событие даёт боту:
+
+- номер issue или PR;
+- текущую метку (`state:ready`, `state:review`, ...);
+- роль, которую нужно выполнить.
+
+Промпт бота:
+
+```text
+Ты <role> в OpenPipeline. Один переход.
+issue: #12
+pr: #34
+Прочитай agents/<role>/role.md, agents/rules/agent-pipeline.md,
+agents/rules/events.md и скиллы из agents/<role>/skills/ и agents/shared/skills/.
+Сделай работу, поставь следующий state:* командой make task-stage и заверши сессию.
 ```
 
-Воркер должен:
+## Триггеры
 
-1. Прочитать job-файл.
-2. Прочитать `agents/<role>/role.md`, `agents/rules/agent-pipeline.md` и скиллы из `agents/<role>/skills/` и `agents/shared/skills/`.
-3. Сделать один переход и завершить сессию.
-4. Не искать работу самому и не запускать другие роли.
+| метка | роль |
+|---|---|
+| `state:ready` | `author` |
+| `state:review` | `reviewer` |
+| `state:fix` | `fixer` |
+| `state:approved` | `python agents/merge.py --issue <N>` |
+| `state:epic-final` | `finalizer` |
+| `state:rework` | `planner` |
+| `state:escalated` | `escalator` |
+| issue closed | `python agents/epic_watch.py --issue <N>` |
 
-## Режимы запуска
+## Лимиты
 
-```powershell
-# План без действий
-$env:PIPELINE_LAUNCH_MODE = "dry"
+Глобальные лимиты задаются в настройках триггеров: `max_writers`, `max_reviewers`, `max_epics`. Если платформа не умеет глобальный лимит, используй `concurrency` на уровне workflow или слот-метки.
 
-# Локальная команда
-$env:PIPELINE_LAUNCH_MODE = "command"
-$env:PIPELINE_LAUNCH_COMMAND = "<команда> --prompt ""{job}"""
+## GitHub token
 
-# Webhook
-$env:PIPELINE_LAUNCH_MODE = "webhook"
-$env:PIPELINE_LAUNCH_WEBHOOK = "https://example.com/hook"
-```
-
-В команду подставляются `{job}`, `{role}`, `{issue}`, `{pr}`, `{base}`, `{repo}`.
+Метки, поставленные через `GITHUB_TOKEN`, не запускают новые workflow. Для цепочки «метка → следующий бот» нужен PAT/GitHub App или бот, который ходит под аккаунтом человека.
 
 ## Примеры
 
@@ -49,5 +48,6 @@ $env:PIPELINE_LAUNCH_WEBHOOK = "https://example.com/hook"
 - [claude-code.md](claude-code.md) — Claude Code.
 - [codex.md](codex.md) — Codex.
 - [opencode.md](opencode.md) — OpenCode.
+- [github-actions.md](github-actions.md) — Actions как триггер.
 
-Команды в примерах зависят от версии harness. Сверься с `--help` своей версии.
+Команды зависят от версии harness. Сверься с `--help` своей версии.

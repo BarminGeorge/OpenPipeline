@@ -1,10 +1,11 @@
 # Claude Code
 
+Запускай Claude Code из GitHub Actions, локального watcher или вручную по метке.
+
 ```powershell
-$env:PIPELINE_LAUNCH_MODE = "command"
-$env:PIPELINE_LAUNCH_COMMAND = 'claude -p "Прочитай job-файл {job} и выполни agents/{role}/role.md"'
+claude -p "Ты author в OpenPipeline. issue: #12. Прочитай agents/author/role.md, agents/rules/agent-pipeline.md и agents/rules/events.md. Сделай переход, поставь следующий state:* и заверши сессию."
 ```
 
-Claude Code читает `CLAUDE.md` и `AGENTS.md` в корне проекта. Роль и скиллы всё равно указываются в job-промпте: кондуктор передаёт путь к `agents/<role>/role.md`, `agents/rules/agent-pipeline.md` и папкам скиллов.
+Claude Code читает `CLAUDE.md` и `AGENTS.md` в корне проекта. Роль, правила и скиллы всё равно перечислены в промпте.
 
-Если нужен отдельный worktree, запускай команду через свой скрипт или Orca.
+Для триггера по метке подойдёт workflow или watcher, который вызывает эту команду с номером issue/PR из события.

@@ -2,7 +2,7 @@
 
 ## Вход
 
-Нужно: PR и issue, замечания ревью, job-пакет (`role: fixer`, `issue`, `pr`, `base`, `docs`), `agents/rules/agent-pipeline.md`, `agents/rules/git.md` и skill `fix`.
+Нужно: PR и issue, замечания ревью, событие `state:fix`, `agents/rules/agent-pipeline.md`, `agents/rules/git.md` и skill `fix`.
 
 Перед пайплайном:
 
@@ -15,14 +15,15 @@
 
 1. Возьми задачу в работу: `make task-claim N=<N> ROLE=fixer` (метка `claim:fixer`).
 2. Загрузи skill `fix` и выполни его.
-3. Заверши сессию: переход сделает кондуктор.
+3. Поставь `state:review`: `make task-stage N=<N> STAGE=review`. Без этой команды исправления не готовы.
+4. Заверши сессию: следующий бот запустится по метке `state:review`.
 
 ## Выход
 
 - Ответы на все замечания.
 - Исправленные треды помечены 👍, ни один не закрыт.
 - Обновлённый PR с прошедшими проверками.
-- Сессия завершена; кондуктор увидит результат.
+- `make task-stage N=<N> STAGE=review` выполнена.
 
 ## Exit criteria
 
@@ -30,7 +31,7 @@
 - Исправленные треды помечены 👍; закрытых тредов нет.
 - `Verify` и `Visual proof` проходят; diff не вышел за `Scope`.
 - Раундов «замечания → исправления» не больше трёх.
-- Сессия завершена; кондуктор увидит результат.
+- `make task-stage N=<N> STAGE=review` выполнена.
 
 ## Стоп-условия
 

@@ -3,7 +3,7 @@
 ## Правила
 
 - [agent-pipeline.md](agent-pipeline.md) — этапы, роли, claim-протокол, эпики и Definition of Done.
-- [conductor.md](conductor.md) — запуск кондуктора, launch-режимы и harness-адаптер.
+- [events.md](events.md) — состояния, переходы, триггеры и лимиты.
 - [git.md](git.md) — ветки, conventional commits, PR и релизы.
 - [github.md](github.md) — заголовки, метки, Project, зависимости и подзадачи.
 - [writing.md](writing.md) — как писать задачи, PR и отчёты.
@@ -11,7 +11,7 @@
 
 ## Роли
 
-- [agents/README.md](../README.md) — planner, author, reviewer, fixer и их папки.
+- [agents/README.md](../README.md) — planner, author, reviewer, fixer, finalizer, escalator и их папки.
 
 ## Шаблон
 
@@ -27,6 +27,8 @@
 - [author](../author/skills/author/SKILL.md) — как выполнять issue до PR.
 - [review](../reviewer/skills/review/SKILL.md) — как ревьюить PR (использует `pr-review`).
 - [fix](../fixer/skills/fix/SKILL.md) — как фиксить замечания (использует `pr-fix`).
+- [finalize-epic](../finalizer/skills/finalize-epic/SKILL.md) — финальный PR и пруф эпика.
+- [escalate](../escalator/skills/escalate/SKILL.md) — объяснение человеку после трёх раундов.
 - [visual-proof](../shared/skills/visual-proof/SKILL.md) — что считается визуальной приёмкой.
 - [pr-review](../shared/skills/pr-review/SKILL.md) — diff, inline-треды и вердикты.
 - [pr-fix](../shared/skills/pr-fix/SKILL.md) — реакции на замечания и исправления.

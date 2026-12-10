@@ -124,11 +124,17 @@ jobs:
               if (requireWaiting && !labels.includes('needs-human')) return;
               let next = labels.filter((l) => l !== 'needs-human' && !l.startsWith('claim:'));
               const isReview = labels.includes('state:review');
+              const isFix = labels.includes('state:fix');
+              const isApproved = labels.includes('state:approved');
+              const isEscalated = labels.includes('state:escalated');
               const isEpic = labels.includes('kind:epic');
               if (isEpic) {
-                next = next.filter((l) => l !== 'state:ready' && l !== 'state:review');
-                if (!next.includes('state:triage')) next.push('state:triage');
-              } else if (!isReview) {
+                next = next.filter((l) => !l.startsWith('state:'));
+                if (!next.includes('state:rework')) next.push('state:rework');
+              } else if (isEscalated) {
+                next = next.filter((l) => l !== 'state:escalated');
+                if (!next.includes('state:fix')) next.push('state:fix');
+              } else if (!isReview && !isFix && !isApproved) {
                 next = next.filter((l) => l !== 'state:triage');
                 if (!next.includes('state:ready')) next.push('state:ready');
               }

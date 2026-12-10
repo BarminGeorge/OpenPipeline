@@ -21,7 +21,7 @@ OUT ?=
 
 .DEFAULT_GOAL := help
 
-.PHONY: help setup task-ready task-show task-promote task-claim task-block task-release task-review task-human task-resume task-done task-status task-children task-table task-note proof roadmap roadmap-check project-sync claims labels-check labels-sync pr-guard pr-human conductor conductor-once conductor-dry docs-check python-check python-test check
+.PHONY: help setup task-ready task-show task-promote task-claim task-stage task-block task-release task-human task-resume task-done task-status task-children task-table task-note proof roadmap roadmap-check project-sync claims labels-check labels-sync pr-guard pr-human merge epic-watch docs-check python-check python-test check
 
 help:
 	@echo Задачи:
@@ -29,9 +29,9 @@ help:
 	@echo   make task-show N=12
 	@echo   make task-promote N=12
 	@echo   make task-claim N=12 AGENT=codex [ROLE=author^|fixer^|reviewer]
+	@echo   make task-stage N=12 STAGE=review^|fix^|approved^|escalated
 	@echo   make task-block N=12 BY=7
 	@echo   make task-release N=12
-	@echo   make task-review N=12
 	@echo   make task-human N=12 NOTE="нужно решение"
 	@echo   make task-resume N=12
 	@echo   make task-done N=12
@@ -42,11 +42,11 @@ help:
 	@echo   make task-note N=10 ISSUE=12 NOTE="..." - заметка в таблице эпика
 	@echo   make proof N=12 [BASE=origin/$(DEFAULT_BRANCH)] [OUT=path]
 	@echo   make roadmap          - пересобрать карту в agents/roadmap.md
-	@echo   make conductor        - запустить кондуктор (loop)
-	@echo   make conductor-once   - один тик кондуктора
-	@echo   make conductor-dry    - план кондуктора без действий
 	@echo   make project-sync     - догнать Project под issues
 	@echo   make claims           - dry-run: снять протухшие claim:* [APPLY=1]
+	@echo События:
+	@echo   make merge N=12 | PR=34 - merge bot для issue или PR
+	@echo   make epic-watch N=12  - проверить, закрыт ли эпик
 	@echo Проверки:
 	@echo   make python-check / python-test / docs-check / roadmap-check / labels-check / check
 	@echo   Добавь свои fmt/lint/test перед python-check в цель check.
@@ -71,14 +71,14 @@ task-promote:
 task-claim:
 	$(PYTHON) agents/task.py claim $(N) --agent $(AGENT) --role $(ROLE) $(if $(FORCE),--force) $(if $(JSON),--json)
 
+task-stage:
+	$(PYTHON) agents/task.py stage $(N) $(STAGE) $(if $(NOTE),--note "$(NOTE)") $(if $(FORCE),--force) $(if $(JSON),--json)
+
 task-block:
 	$(PYTHON) agents/task.py block $(N) --by $(BY) $(if $(NOTE),--note "$(NOTE)")
 
 task-release:
 	$(PYTHON) agents/task.py release $(N) $(if $(NOTE),--note "$(NOTE)")
-
-task-review:
-	$(PYTHON) agents/task.py review $(N)
 
 task-human:
 	$(PYTHON) agents/task.py human $(N) $(if $(NOTE),--note "$(NOTE)")
@@ -128,14 +128,11 @@ pr-guard:
 pr-human:
 	$(PYTHON) agents/task.py pr-human $(N) $(if $(NOTE),--note "$(NOTE)")
 
-conductor:
-	$(PYTHON) agents/conductor.py $(if $(REPO),--repo $(REPO))
+merge:
+	$(PYTHON) agents/merge.py $(if $(PR),--pr $(PR),--issue $(N)) $(if $(REPO),--repo $(REPO))
 
-conductor-once:
-	$(PYTHON) agents/conductor.py --once $(if $(REPO),--repo $(REPO))
-
-conductor-dry:
-	$(PYTHON) agents/conductor.py --once --dry-run $(if $(REPO),--repo $(REPO))
+epic-watch:
+	$(PYTHON) agents/epic_watch.py --issue $(N) $(if $(REPO),--repo $(REPO))
 
 docs-check:
 	$(PYTHON) agents/check_docs.py

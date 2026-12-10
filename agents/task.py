@@ -93,6 +93,16 @@ except ImportError:  # pragma: no cover - module style invocation
 
 DEFAULT_HUMAN = HUMAN
 
+STAGES = {
+    "ready": {"from": {"state:triage"}, "to": "state:ready", "status": "Ready"},
+    "review": {"from": {"state:ready", "state:fix"}, "to": "state:review", "status": "Review"},
+    "fix": {"from": {"state:review"}, "to": "state:fix", "status": "In Progress"},
+    "approved": {"from": {"state:review"}, "to": "state:approved", "status": "Review"},
+    "epic-final": {"from": None, "to": "state:epic-final", "status": "Review"},
+    "rework": {"from": None, "to": "state:rework", "status": "In Progress"},
+    "escalated": {"from": {"state:review"}, "to": "state:escalated", "status": "In Progress"},
+}
+
 
 class CliError(RuntimeError):
     pass
@@ -251,10 +261,19 @@ def derive_stage(task: dict) -> str:
         return "blocked"
     if task.get("state_value") == "CLOSED":
         return "done"
+    states = set(task.get("states") or [])
     verdict = task.get("verdict") or {}
-    if verdict.get("review") == "approve":
+    if "state:escalated" in states:
+        return "human"
+    if "state:epic-final" in states:
+        return "epic-final"
+    if "state:rework" in states:
+        return "rework"
+    if "state:approved" in states:
         return "merge"
-    if "state:review" in set(task.get("states") or []):
+    if "state:fix" in states:
+        return "fix"
+    if "state:review" in states:
         return "fix" if verdict.get("review") == "changes" else "review"
     claim = task.get("claim")
     if claim in ("author", "fixer"):
@@ -708,10 +727,13 @@ def cmd_claim(args: argparse.Namespace) -> int:
             + ". Сначала закрой их."
         )
     if task["is_epic"]:
-        raise CliError("Эпик ведёт кондуктор: claim на эпик не ставится.")
-    if role in ("reviewer", "fixer"):
+        raise CliError("Эпик ведут события и finalizer: claim на эпик не ставится.")
+    if role == "reviewer":
         if "state:review" not in labels:
-            raise CliError(f"{role} берёт задачу только в state:review.")
+            raise CliError("reviewer берёт задачу только в state:review.")
+    elif role == "fixer":
+        if not ({"state:fix", "state:review"} & labels):
+            raise CliError("fixer берёт задачу только в state:fix или state:review.")
     elif "state:ready" not in labels:
         raise CliError(
             f"Задача не в state:ready (сейчас {task['state']}). Сначала `make task-promote`."
@@ -748,13 +770,78 @@ def cmd_review(args: argparse.Namespace) -> int:
     issue = issue_view(args, args.number)
     labels = labels_of(issue)
     edit = ["issue", "edit", str(args.number), "--add-label", "state:review"]
-    for label in ("state:ready", "state:triage", *CLAIM_LABELS):
+    for label in ("state:ready", "state:fix", "state:triage", *CLAIM_LABELS):
         if label in labels:
             edit += ["--remove-label", label]
     edit += repo_args(args)
     gh(edit)
     sync_project(args.number, status="Review", clear_agent=True, clear_branch=True)
     print(f"#{args.number}: state:review, Project=Review")
+    return 0
+
+
+def cmd_stage(args: argparse.Namespace) -> int:
+    stage = args.stage
+    config = STAGES[stage]
+    issue = issue_view(args, args.number)
+    labels = set(labels_of(issue))
+    task = task_from_issue(issue)
+
+    if stage in ("epic-final", "rework") and not task["is_epic"]:
+        raise CliError(f"state:{stage} ставится только на эпик.")
+    if stage == "epic-final":
+        kids = epic_children(args, args.number)
+        open_kids = [kid for kid in kids if kid["state_value"] != "CLOSED"]
+        if open_kids and not args.force:
+            raise CliError(
+                "У эпика остались открытые дети: "
+                + ", ".join(f"#{kid['number']}" for kid in open_kids)
+            )
+    if stage == "escalated" and not args.force:
+        if task["verdict"]["rounds"] < 3:
+            raise CliError("state:escalated ставится после трёх раундов review: changes.")
+
+    allowed = config["from"]
+    if allowed is not None and task["state"] not in allowed and not args.force:
+        raise CliError(
+            f"Переход {task['state']} -> {config['to']} запрещён. "
+            "Сначала проверь текущую метку или используй --force."
+        )
+
+    edit = ["issue", "edit", str(args.number), "--add-label", config["to"]]
+    for label in [*STATE_LABELS, *CLAIM_LABELS]:
+        if label in labels:
+            edit += ["--remove-label", label]
+    if stage == "escalated":
+        edit += ["--add-label", "needs-human"]
+    edit += repo_args(args)
+    gh(edit)
+    sync_project(
+        args.number,
+        status=config["status"],
+        clear_agent=True,
+        clear_branch=True,
+    )
+    if args.note:
+        gh(
+            [
+                "issue",
+                "comment",
+                str(args.number),
+                "--body",
+                f"stage: {stage} — {args.note}",
+                *repo_args(args),
+            ]
+        )
+    if args.json:
+        print(
+            json.dumps(
+                {"number": args.number, "stage": stage, "label": config["to"]},
+                ensure_ascii=False,
+            )
+        )
+    else:
+        print(f"#{args.number}: {config['to']}")
     return 0
 
 
@@ -765,22 +852,39 @@ def cmd_release(args: argparse.Namespace) -> int:
     for label in CLAIM_LABELS:
         if label in labels:
             edit += ["--remove-label", label]
-    in_review = "state:review" in labels
-    if not in_review and "state:ready" not in labels:
+    state = state_of(labels)
+    keep = {
+        "state:review",
+        "state:fix",
+        "state:approved",
+        "state:epic-final",
+        "state:rework",
+        "state:escalated",
+    }
+    if state not in keep and "state:ready" not in labels:
         edit += ["--add-label", "state:ready"]
         if "state:triage" in labels:
             edit += ["--remove-label", "state:triage"]
+        state = "state:ready"
     remove_assignees(edit, [a["login"] for a in issue.get("assignees", [])])
     edit += repo_args(args)
     if len(edit) > 3:
         gh(edit)
+    status = {
+        "state:review": "Review",
+        "state:approved": "Review",
+        "state:epic-final": "Review",
+        "state:fix": "In Progress",
+        "state:escalated": "In Progress",
+        "state:rework": "In Progress",
+    }.get(state, "Ready")
     sync_project(
         args.number,
-        status="Review" if in_review else "Ready",
+        status=status,
         clear_agent=True,
         clear_branch=True,
     )
-    print(f"Отпустил #{args.number}, снова {'state:review' if in_review else 'state:ready'}")
+    print(f"Отпустил #{args.number}, state: {state}")
     return 0
 
 
@@ -837,10 +941,22 @@ def cmd_human(args: argparse.Namespace) -> int:
     message = human_message(args.note, "посмотри задачу — нужно твоё решение.")
     post_human_note(args, args.number, message, pr=False)
     edit = ["issue", "edit", str(args.number), "--add-label", "needs-human"]
-    for label in ("state:ready", "state:triage", *CLAIM_LABELS):
+    state = state_of(labels)
+    keep = {
+        "state:review",
+        "state:fix",
+        "state:approved",
+        "state:epic-final",
+        "state:rework",
+        "state:escalated",
+    }
+    for label in CLAIM_LABELS:
         if label in labels:
             edit += ["--remove-label", label]
-    if "state:review" not in labels:
+    if state not in keep:
+        for label in ("state:ready", "state:triage"):
+            if label in labels:
+                edit += ["--remove-label", label]
         edit += ["--add-label", "state:triage"]
     remove_assignees(edit, assignees)
     edit += repo_args(args)
@@ -1067,11 +1183,7 @@ def cmd_status(args: argparse.Namespace) -> int:
             if paths_overlap(left["scope"], right["scope"]):
                 overlaps.append([left["number"], right["number"]])
     active = len(rows)
-    max_parallel = int(
-        os.environ.get(
-            "PIPELINE_CONDUCTOR_MAX_WRITERS", os.environ.get("MAX_PARALLEL", "0")
-        )
-    )
+    max_parallel = int(os.environ.get("MAX_PARALLEL", "0"))
     over_max = bool(max_parallel and active > max_parallel)
     payload = {
         "counts": counts,
@@ -1156,7 +1268,8 @@ def cmd_stale(args: argparse.Namespace) -> int:
         for label in CLAIM_LABELS:
             if label in labels:
                 edit += ["--remove-label", label]
-        if "kind:epic" not in labels and "state:review" not in labels and "state:ready" not in labels:
+        has_state = any(label in STATE_LABELS for label in labels)
+        if "kind:epic" not in labels and not has_state:
             edit += ["--add-label", "state:ready"]
             if "state:triage" in labels:
                 edit += ["--remove-label", "state:triage"]
@@ -1381,6 +1494,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--force", action="store_true")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_claim)
+
+    p = sub.add_parser("stage", help="перевести задачу в следующий stage")
+    p.add_argument("number", type=int)
+    p.add_argument("stage", choices=list(STAGES))
+    p.add_argument("--note", help="комментарий к переходу")
+    p.add_argument("--force", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_stage)
 
     p = sub.add_parser("review", help="перевести issue в state:review")
     p.add_argument("number", type=int)

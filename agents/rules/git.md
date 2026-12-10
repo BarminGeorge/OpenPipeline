@@ -15,14 +15,14 @@
 
 ## Ветка эпика
 
-- Кондуктор создаёт `epic/<N>-<slug>` от свежего `main` на старте эпика и пушит её.
+- Ветку `epic/<N>-<slug>` создаёт первый `author` от свежего `main`, если её ещё нет, и пушит.
 - Автор подзадачи берёт базой ветку эпика, а не `main`.
-- Кондуктор squash-мержит подзадачу в ветку эпика после `review: approve` и зелёного CI.
-- GitHub закрывает issue по `Closes #N` только при merge в default-ветку. Merge в ветку эпика issue не закрывает: после merge кондуктор закрывает issue явно.
-- Все дети смержены — кондуктор открывает один PR `epic/...` → `main` с `Closes #<эпик>`, markdown-пруфом эпика и назначает человека.
+- Merge bot squash-мержит подзадачу в ветку эпика после `state:approved` и зелёного CI.
+- GitHub закрывает issue по `Closes #N` только при merge в default-ветку. Merge в ветку эпика issue не закрывает: merge bot закрывает issue явно.
+- Все дети смержены — finalizer открывает один PR `epic/...` → `main` с `Closes #<эпик>`, markdown-пруфом эпика и назначает человека.
 - Человек смотрит пруф и мержит PR в `main`. Этот merge закрывает эпик.
-- Отклонённый финальный PR не закрывается и не пересоздаётся: переделка идёт в той же ветке и PR, новые дети ветвятся от неё же. Закрытый без merge PR кондуктор переоткрывает.
-- Защищённые проверки (`PR guard`, CI) должны запускаться из `main`. До отдельной правки workflow guard берётся из base-ветки, поэтому ветку эпика ведёт только кондуктор.
+- Отклонённый финальный PR не закрывается и не пересоздаётся: переделка идёт в той же ветке и PR, новые дети ветвятся от неё же. Закрытый без merge PR переоткрывает finalizer.
+- Защищённые проверки (`PR guard`, CI) должны запускаться из `main`. До отдельной правки workflow guard берётся из base-ветки, поэтому ветку эпика ведёт только merge bot.
 
 
 ## Коммиты
@@ -57,8 +57,8 @@ chore(deps): bump dependency to 1.2.1
 - Тело — `.github/pull_request_template.md`: `Closes #N`, что сделано, как проверить, `Verify`, `Visual proof`.
 - CI запускает `make check`: Python-компиляцию (`compileall`), unit-тесты `tests` и проверку относительных ссылок в документации. Добавь в `Makefile` fmt/lint/test своего стека перед этими шагами — их и запустит CI.
 - `PR guard` проверяет `Closes #N`, поля контракта, diff в ожидаемом `Scope`, защищённые файлы, новые ассеты и секреты. Выход за `Scope` не блокер, если автор объяснил причину в `## Изменения Scope` PR. Для детей эпика guard должен браться из `main`, а не из ветки эпика.
-- Правка `agents/task.py`, `agents/conductor.py`, `agents/pr_guard.py`, `agents/common.py`, `agents/config.py`, `agents/check_docs.py`, `agents/proof.py`, `agents/labels.py`, `agents/roadmap.py`, `Makefile`, `pipeline.config.json` и `.github/workflows/**` требует метки `scope:override` (её ставит человек с write-доступом). Список задаётся в `pipeline.config.json`.
-- Merge — squash. Подзадачу эпика кондуктор мержит в ветку эпика. Прямые `visual`-задачи и финальный PR эпика мержит человек. Прямые `none`-задачи мержит кондуктор в `main`. `author`, `reviewer` и `fixer` не мержат.
+- Правка `agents/task.py`, `agents/merge.py`, `agents/epic_watch.py`, `agents/pr_guard.py`, `agents/common.py`, `agents/config.py`, `agents/check_docs.py`, `agents/proof.py`, `agents/labels.py`, `agents/roadmap.py`, `Makefile`, `pipeline.config.json` и `.github/workflows/**` требует метки `scope:override` (её ставит человек с write-доступом). Список задаётся в `pipeline.config.json`.
+- Merge — squash. Подзадачу эпика merge bot мержит в ветку эпика. Прямые `visual`-задачи и финальный PR эпика мержит человек. Прямые `none`-задачи мержит merge bot в `main`. `author`, `reviewer` и `fixer` не мержат.
 - Merge команда: `gh pr merge <PR> --squash --delete-branch`; head-ветка удаляется, локальную копию удали.
 - Перед PR локально: `make check` (python-проверки и docs). `make pr-guard` можно прогнать с `PR_BODY`/`PR_BRANCH`/`BASE`/`PR_NUMBER`.
 

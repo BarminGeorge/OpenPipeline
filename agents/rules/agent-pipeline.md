@@ -1,10 +1,10 @@
 # Пайплайн агента
 
-Оркестрация работы. Детали ролей — в `agents/*/role.md`; общие правила — `agents/rules/git.md`, `.github/ISSUE_TEMPLATE/agent-task.yml` и `task-authoring`. Переходами владеет кондуктор — `agents/conductor.py`; как его запускать — `agents/rules/conductor.md`. Этот файл задаёт только переходы, контекст и инварианты.
+Оркестрация идёт через GitHub: метки — состояние, события — триггеры. Детали переходов — `agents/rules/events.md`; роли — `agents/<role>/role.md`; общие правила — `agents/rules/git.md`, `.github/ISSUE_TEMPLATE/agent-task.yml` и `task-authoring`.
 
 ## Роль
 
-Агент — исполнитель одного перехода: `planner`, `author`, `reviewer` или `fixer`. Роль задаёт harness и job-файл, а не первое сообщение человека. Агент стартует с пустой сессией, читает `agents/<role>/role.md` и этот файл, берёт issue/PR из job-пакета, делает один переход и завершает сессию. Следующий переход запускает кондуктор.
+Роль запускает событие GitHub, а не первое сообщение человека. Бот получает issue или PR, читает `agents/<role>/role.md`, этот файл и скиллы роли, делает один переход и завершается. Следующий бот запустится по новой метке.
 
 Сначала агент проверяет раздел «Вход» своего файла роли. Если данных не хватает — пишет вопрос в issue/PR и не начинает пайплайн. Если всё есть — начинает с первого шага.
 
@@ -12,252 +12,118 @@
 
 Шаг 0 — дорожная карта: `agents/roadmap.md` держит границу MVP, эпики по волнам и фронт работ. Если карты нет, `planner` сначала строит её (skill `roadmap`), иначе задачи появляются по одной и общей картины не видно. Статус эпиков в карте обновляет `make roadmap`.
 
-| # | Кто | Вход | Выход | Дальше |
-|---|-----|------|-------|--------|
-| 0 | `planner` | запрос человека | эпик + задачи с контрактом, native parent/blocked-by и метками | кондуктор |
-| 1 | кондуктор | эпик (`kind:epic`) + дети `state:ready` | ветка эпика, `claim:author`, job для автора | `author` |
-| 2 | `author` | issue + job | PR, issue в `state:review`, сессия завершена | кондуктор |
-| 3 | кондуктор | PR и `state:review` | `claim:reviewer`, job для ревьюера | `reviewer` |
-| 4 | `reviewer` | issue + PR + base sha | `review: approve` или `review: changes` | кондуктор |
-| 5 | кондуктор | вердикт | `fixer`, повторный `reviewer` или human handoff | `fixer` / `reviewer` / человек |
-| 6 | `fixer` | PR + замечания | `fix: accepted/rejected`, обновлённый PR | кондуктор |
-| 7 | кондуктор | `review: approve` + mergeable + проверки | squash-merge подзадачи в ветку эпика (или прямой `none` в `main`), `make task-done`, явное закрытие issue ребёнка | кондуктор |
-| 8 | кондуктор | все дети закрыты | финальный PR эпика в `main` + `make pr-human` | человек |
-| 9 | человек | финальный PR эпика, `visual`-PR или `needs-human` | merge, закрытие эпика, `review: changes` или закрытие PR без merge | конец / кондуктор |
-| 10 | `planner` | отзыв человека по финальному PR | обновлённый эпик и недостающие дети (или ребёнок-фикс) | кондуктор |
+| # | Кто | Вход | Выход | Следующий триггер |
+|---|-----|------|-------|-------------------|
+| 0 | `planner` | запрос человека | эпик + задачи с контрактом, native parent/blocked-by и метками | `state:ready` |
+| 1 | `author` | `state:ready` | PR, `state:review` | `state:review` |
+| 2 | `reviewer` | `state:review` | `review: approve` и `state:approved`, либо `review: changes` и `state:fix` | `state:approved` / `state:fix` |
+| 3 | `fixer` | `state:fix` | исправления, `state:review` | `state:review` |
+| 4 | merge bot | `state:approved` | squash-merge child PR или `none` PR | issue closed |
+| 5 | epic-watch | issue closed | все дети закрыты → `state:epic-final` | `state:epic-final` |
+| 6 | finalizer | `state:epic-final` | финальный PR + пруф, `needs-human` | человек |
+| 7 | человек | финальный PR эпика | merge и закрытие эпика, review или `state:rework` | конец / `state:rework` |
+| 8 | planner | `state:rework` | разбор отзыва, новые дети, снятие `state:rework` | `state:ready` |
 
-Очередь — дети активных эпиков в `state:ready` без `needs-human` (без claim, без открытых blocked-by). Активных эпиков не больше `PIPELINE_CONDUCTOR_MAX_EPICS`; одновременно пишут не больше `PIPELINE_CONDUCTOR_MAX_WRITERS` авторов/фиксеров. GitHub Project — отображение (`Ready`/`In Progress`/`Review`/`Todo`/`Done`), а не источник истины: его догоняет `make project-sync`.
+Очередь — задачи в `state:ready` без `needs-human`, без claim и без открытых blocked-by. GitHub Project — отображение (`Ready`/`In Progress`/`Review`/`Done`), а не источник истины: его догоняет `make project-sync`.
 
 ## Эпики и приёмка
 
-Эпик — issue с `kind:epic` и одним видимым результатом (`.github/ISSUE_TEMPLATE/epic.yml`). У него нет `Verify` и есть грубый `Scope` с `Size`: они нужны только карте (`make roadmap`), а не `PR guard` и не автору. На старте кондуктор создаёт ветку `epic/<N>-<slug>` от свежего `main`; дети ветвятся от неё и PR-ят в неё. Эпик не получает `state:ready` и не попадает в очередь автора.
+Эпик — issue с `kind:epic` и одним видимым результатом (`.github/ISSUE_TEMPLATE/epic.yml`). У него нет `Verify` и есть грубый `Scope` с `Size`: они нужны только карте (`make roadmap`), а не `PR guard` и не автору. Ветка `epic/<N>-<slug>` создаётся при первом ребёнке; дети PR-ят в неё. Эпик не получает `state:ready` и не попадает в очередь автора.
 
 `Visual proof` задачи начинается с одного из:
 
 - `visual` — есть пруф (markdown для GitHub); PR уходит человеку;
-- `none — <причина>` — показать нечего; PR может смержить кондуктор;
-- `covered by epic #N` — визуальная приёмка на эпике; подзадачу мержит кондуктор.
+- `none — <причина>` — показать нечего; PR может смержить merge bot;
+- `covered by epic #N` — визуальная приёмка на эпике; подзадачу мержит merge bot.
 
-Правила пруфа и запрет `none` на путях из `visual_proof_required_for` — `agents/shared/skills/visual-proof/SKILL.md`. После merge всех детей кондуктор открывает финальный PR ветки эпика в `main` с markdown-пруфом и передаёт человеку через `make pr-human` на этом PR. Человек смотрит пруф и мержит PR; merge закрывает эпик. Не принял — оставляет отзыв, и работа переделывается в том же PR (раздел «Отклонение эпика»).
-
-Эпик — единица работы кондуктора: он собирает детей, ведёт их до merge в ветку эпика или human handoff, затем открывает финальный PR эпика в `main` и передаёт человеку. Люди получают задачу через assignee (`make pr-human` для PR, `make task-human` для issue), а не через `@`-упоминание в комментарии.
-
-Переходы делает только кондуктор. `reviewer` и `fixer` не вызывают друг друга. Если роли нужен человек, она сама делает `make task-human` (issue без PR) или `make pr-human` (есть PR) и завершает сессию. `reviewer` и `fixer` освобождают claim сами (`make task-release`); протухший claim снимает кондуктор или `claims.yml`.
-
-Человек запускает `planner` через `plan-change`. Кондуктор работает как служба и не требует ручного запуска на каждый эпик; проверить его план можно `make conductor-dry`, выполнить один тик — `make conductor-once`. Отклонённый эпик разбирает `planner` в режиме rework: кондуктор запускает его по отзыву в финальном PR.
+Правила пруфа и запрет `none` на путях из `visual_proof_required_for` — `agents/shared/skills/visual-proof/SKILL.md`. Когда все дети закрыты, `epic_watch.py` ставит `state:epic-final`, finalizer собирает финальный PR ветки эпика в `main` с markdown-пруфом и передаёт человеку через `make pr-human`. Человек смотрит пруф и мержит PR; merge закрывает эпик.
 
 ## Отклонение эпика
 
-Человек не принял финальный PR эпика. Это не повод закрывать PR или планировать всё заново: переделка идёт в той же ветке `epic/<N>-<slug>` и в том же PR, чтобы отзыв, diff и история остались в одном месте.
+Человек не принял финальный PR эпика. Переделка идёт в той же ветке `epic/<N>-<slug>` и в том же PR.
 
-Действия человека — два:
+1. Человек оставляет review или комментарий `review: changes <что не так>` и ставит эпику `state:rework`.
+2. Planner читает отзыв, публикует план, обновляет эпик и заводит недостающих детей.
+3. Planner снимает `state:rework`; новые дети уходят в `state:ready`.
+4. Когда дети закрыты, `epic_watch.py` снова ставит `state:epic-final`, finalizer обновляет тот же PR.
 
-1. Оставить отзыв в PR: GitHub-review с inline-тредами или один комментарий `review: changes <что не так>`.
-2. Дождаться кондуктора: он увидит review или `review: changes` и запустит `planner` в режиме rework. Ручной запуск тоже возможен, но не обязателен.
+Метку `needs-human` и assignee снимает `human-resume.yml` по review или комментарию человека. Если человек закрыл PR без merge, planner переоткрывает его, а не создаёт новый.
 
-Метку `needs-human` и assignee снимает `human-resume.yml` сам по review или комментарию человека — вручную снимать не нужно. Если человек закрыл PR без merge, `planner` переоткрывает его, а не создаёт новый.
+## Merge bot
 
-Что делает `planner` в rework:
+`agents/merge.py` срабатывает на `state:approved` и мержит только:
 
-- Находит финальный PR эпика, включая закрытый, и читает отзыв, оставленный строго после последнего comment `human:` в этом PR (handoff): комментарии и inline-треды PR плюс комментарии эпика после того же времени. Служебные комментарии и бот пропускаются.
-- Публикует план переделки комментарием в эпике: `rework: <UTC> — <отзыв одной строкой>` и `план: fix | planner — <что именно>`. Это намерение, а не ожидание подтверждения.
-- Правки в существующих файлах оформляет ребёнком эпика с `Scope` по путям из diff PR; новые пути запрещены. Кондуктор запускает `author` на этом ребёнке, затем `reviewer`; PR ребёнка вливается в ветку эпика, финальный PR обновляется.
-- Новое направление или новые артефакты — обновляет эпик и заводит недостающих детей с native parent и `state:ready`. Повторное подтверждение человека не нужно — его отказ и есть запрос. Дальше обычная очередь.
-- Отзыв непонятен или пуст — один вопрос через `pr-human`, без угадывания.
-- Раундов `fixer`/`reviewer` внутри одного rework — не больше трёх; раунды отклонения человеком не ограничены.
+- подзадачу эпика — в ветку эпика;
+- прямую задачу с `Visual proof: none` или `covered by epic` — в `main`.
 
-## Кондуктор
+Не мержит `visual`-задачи, финальный PR эпика, PR с `needs-human`, конфликтом, красными проверками или без `state:approved`. Такие PR уходят человеку через `make pr-human`.
 
-Детали запуска и настройки — `agents/rules/conductor.md`. Инварианты:
+## Эскалация
 
-- Один процесс кондуктора на репозиторий. Он не LLM: читает GitHub через `gh`, принимает решения и запускает воркеров harness.
-- Очередь — дети активных эпиков в `state:ready` без `needs-human` и открытых blocked-by. `PIPELINE_CONDUCTOR_MAX_EPICS` ограничивает число эпиков, `PIPELINE_CONDUCTOR_MAX_WRITERS` — одновременных авторов/фиксеров, `PIPELINE_CONDUCTOR_MAX_REVIEWERS` — ревьюеров.
-- Claim ставит кондуктор до запуска воркера. Воркер не ищет работу сам; он получает job-файл и делает один переход.
-- Кондуктор не запускает задачу с пересекающимся `Scope`, пока другая такая задача в работе или в ревью.
-- Ветка эпика `epic/<N>-<slug>` создаётся при первом `state:ready` ребёнке. Дети PR-ят в неё; GitHub игнорирует `Closes` вне default-ветки, поэтому после merge в ветку эпика кондуктор закрывает issue ребёнка явно.
-- Merge — squash: подзадачи эпика в ветку эпика, прямые `none` в `main`. Прямые `visual`-задачи и финальный PR эпика мержит человек.
-- Merge-гейт: `review: approve` в комментарии PR, `mergeable=MERGEABLE`, отсутствие `needs-human` и красных проверок. Пока проверки pending — кондуктор ждёт. «Зелёный CI» — успешные проверки проекта (`make check` и CI, если он включён).
-- Человек нужен — `make task-human` (вопрос без PR) или `make pr-human` (PR или финальный PR эпика) с человеческой причиной в `NOTE`; задача ждёт снятия `needs-human`.
-- Раундов `reviewer ↔ fixer` не больше трёх.
-- Все дети доведены — финальный PR эпика в `main` + `make pr-human N=<PR>`; эпик закрывает merge PR.
-- Финальный PR отклонён — см. раздел «Отклонение эпика»: rework идёт в том же PR, новый эпик и новая ветка не нужны.
-- Watchdog: протухший claim, `state:review` без PR, approve без merge и эпик без финального PR — кондуктор либо исправляет, либо зовёт человека.
+Раундов `review: changes` не больше трёх. На третьем reviewer ставит `state:escalated` и `needs-human`. Escalator читает треды, объясняет человеку, что не сходится, что пробовали и что нужно решить, и снимает claim.
 
 ## Уведомления
 
 Агенты и воркеры ходят под аккаунтом человека (`gh`), поэтому self-assign и self-mention уведомлений не создают. Уведомление даёт другой актор:
 
-- предпочтительно — machine user / GitHub App: кондуктор с `PIPELINE_NOTIFIER_TOKEN` комментирует `@<человек>` от второго аккаунта;
+- предпочтительно — machine user / GitHub App: `PIPELINE_NOTIFIER_TOKEN` и комментарий `@<человек>` от второго аккаунта;
 - запасной вариант — workflow `.github/workflows/notify-human.yml` на метку `needs-human`, если Actions доступны.
 
-Поэтому `make task-human` и `make pr-human` ставят `needs-human`; зависимость блокирует нативная связь blocked-by, и она никого не пингует.
-
-Перед меткой команда пишет комментарий `human: <UTC> — <причина>`, и бот цитирует причину как есть: человек видит `@<человек>, <причина>`, а не шаблон. `NOTE` пишется обычными словами — что случилось и что нужно от человека. Запрос ревью бот не шлёт: PR создаётся под аккаунтом человека, а GitHub запрещает звать автора. Вопрос без PR (issue) — `make task-human`, готовый PR или финальный PR эпика — `make pr-human`. Проверка — `gh api "notifications?all=true"`: по OpenPipeline должен появиться `reason: mention`.
-
-## Возврат человека
-
-Человек отвечает в комментариях; если нужны правки — пишет `review: changes <...>`. Возврат будит один из сигналов: `/resume`/`task-resume`, снятие метки `needs-human`, **review человека в финальном PR эпика** (inline-треды или summary) или комментарий `review: changes`. Workflow `human-resume.yml` снимает метку и assignee с issue и связанного PR и возвращает `state:ready`/`state:review`; обычные ответы пайплайн не будят. Кондуктор дополнительно видит review в финальном PR эпика и запускает `planner` в rework, даже если метка ещё не снялась.
+Поэтому `make task-human` и `make pr-human` ставят `needs-human`. Причина пишется обычными словами: что случилось и что нужно от человека.
 
 ## Ревью-цикл
 
 Как проверять и оформлять — в скиллах: `reviewer` грузит skill `review` (поверх `pr-review`), `fixer` — skill `fix` (поверх `pr-fix`). Здесь только переходы.
 
-Ревью идёт по двум осям. Standards закрывают проверки: `make check`, CI и `pr-guard`; руками этого не перепроверяют, а обход проверки — находка. Spec закрывает issue: `Acceptance`, `Visual proof`, `Scope`. `review: approve` — только когда чисты обе оси.
-
-- `reviewer` публикует вердикт `review: approve` или `review: changes`; раунды считает `task.py`.
-- Замечания — одним GitHub-review (`pulls/{pr}/reviews`) с inline-тредами и коротким `body`; формат каждого — `**Проблема:** …` и `**Предлагаемое исправление:** …`. Своё PR GitHub не даёт `APPROVE`/`REQUEST_CHANGES` (агент ходит под автором), поэтому `event: COMMENT`, а вердикт для `task.py` — отдельный комментарий `review: …`. При отдельном reviewer-аккаунте — настоящие `APPROVE`/`REQUEST_CHANGES`.
+- `reviewer` публикует вердикт `review: approve` или `review: changes` и ставит соответствующий stage.
+- Замечания — одним GitHub-review (`pulls/{pr}/reviews`) с inline-тредами и коротким `body`; формат каждого — `**Проблема:** …` и `**Предлагаемое исправление:** …`.
 - `fixer` отвечает `fix: accepted/rejected` в тредах, правит в `Scope`, помечает исправленные треды 👍; треды не закрывает.
-- `reviewer` на повторном ревью закрывает исправленные треды и только потом ставит `review: approve`, иначе новый `review: changes`. Треды закрывает только `reviewer`.
-- Раундов `review: changes` не больше трёх. Подтверждения из скиллов заменены job-пакетом от кондуктора.
-- Блокер — только с `path:line` и сценарием, по которому он ломается; одна причина — одна находка. `review: approve` без находок — норма: ложный блокер дороже пропуска.
-
-## Отчёты ролей
-
-Роль не отчитывается диспетчеру: её результат — состояние GitHub (PR, вердикт, исправления, `needs-human`) и завершённая сессия. В PR и issue пиши обычными словами: что сделано, как проверить, что осталось открытым.
-
-`unverified` и `failed/skipped` не считаются успехом: дырка в покрытии идёт в PR и в решение, а не в «готово». Если роль не смогла довести переход — `needs-human` с причиной, а не молчаливое завершение.
-
-## Повторные замечания
-
-Одно и то же замечание пришло дважды — правь причину, а не текст. Уровни по убыванию: архитектура (у состояния один владелец, у задачи один способ), проверка (линт, `pr_guard.py`, тест), документ. Правка только в документе — последний уровень: её пропустят.
-
-Проверка доказывается на реальном прошлом промахе: красная до, зелёная после. Строка в правила без проверки не считается исправлением.
-
-## Контекст
-
-Job-пакет — ссылки, а не пересказ:
-
-```text
-role: reviewer
-issue: #12
-pr: #34
-base: <sha>
-docs: docs/design/map.md §...
-```
-
-Кондуктор пишет пакет в `agents/.conductor/jobs/` и передаёт путь воркеру. Агент сам читает issue, diff, документы и этот файл. Не передавай переписку других ролей и не пересказывай diff.
-
-## Контракт issue
-
-Поля и обязательность — в `.github/ISSUE_TEMPLATE/agent-task.yml`. Issue = контракт: `Goal`, `Context`, `Scope`, `Acceptance criteria`, `Visual proof`, `Verify`. Пустые или противоречащие поля — вопрос в issue, не код. `Scope` — ожидаемые пути: если diff вышел за них, `PR guard` не блокирует PR, пока автор объяснил причину в разделе `## Изменения Scope`. Issue менять не нужно.
-
-Dropdown-поля формы не создают метки. Триаж запускает `make task-promote N=<N>`: Area/Size уходят в Project, задача получает `state:ready`; `needs-human` ставит человек.
-
-## Захват и комментарии
-
-Захват — метка `claim:<роль>`, а не комментарий. Метка видна в списке, не засоряет ленту и снимается автоматически по TTL. TTL считается по активности issue и открытого PR: `updatedAt`, без heartbeat.
-
-```text
-claim:author | claim:reviewer | claim:fixer
-```
-
-TTL — 12 ч. Протухший claim снимает кондуктор (watchdog) или, если Actions доступны, `claims.yml` (`make claims APPLY=1`); остаётся один комментарий `released: stale ...`.
-
-Вердикты остаются комментариями:
-
-```text
-review: approve
-review: changes <файл:строка> blocker <причина>
-fix: accepted <что поменял и чем проверено> / fix: rejected <почему и ссылка>
-human: <UTC> — <причина обычными словами>
-rework: <UTC> — <план переделки эпика>
-```
-
-`blocker` — проверенный дефект со сценарием; `nit` в вердикт не попадает. Находка без `path:line` и сценария — заметка в теле review, а не блокер.
-
-`human:` читает `notify-human.yml` и цитирует причину человеку. `rework:` пишет `planner` — это план, а не переход: при сборе отзыва после handoff его пропускай.
-
-## Метки и состояния
-
-- `state:triage` — новая, ещё не готова (нет метки = triage).
-- `state:ready` — можно брать. Кондуктор берёт любую такую задачу без claim.
-- `claim:<роль>` — кто уже работает: `author`/`fixer`/`reviewer` на задаче. Кладётся поверх `state:ready`/`state:review`.
-- `state:review` — PR открыт, ждёт ревью.
-- `state:blocked` метки нет: блокировка — нативная связь blocked-by, закрытие блокера снимает её само.
-- `needs-human` — задачу не отдают агенту: нужно решение человека. Не блокирует остальные задачи.
-- `kind:epic` — эпик с видимым результатом над задачами; не в очереди автора.
-
-Приёмка не кодируется меткой: режим задаёт первая строка `Visual proof` (`visual`, `none — …`, `covered by epic #N`).
-
-Переходы: `triage → ready → review`; claim ставится и снимается поверх, цикл исправлений остаётся в `review`; закрытие — merge PR с `Closes #N` и `make task-done N=<N>` (Project → Done). Эпик закрывает человек после merge детей и прогона `Visual proof`.
-
-## Финальное ревью
-
-Готовый PR передаётся человеку одной командой:
-
-```powershell
-make pr-human N=<PR> NOTE="готово к ревью — <что смотреть>"
-```
-
-`pr-human` назначает человека assignee на PR, ставит `needs-human` и пишет причину; кондуктор с `PIPELINE_NOTIFIER_TOKEN` цитирует её человеку от второго аккаунта, иначе это делает workflow `notify-human.yml`. Вопрос по issue без PR — `make task-human N=<N> NOTE="..."`. Ревьюером человека на PR поставить нельзя: агент создаёт PR под его же аккаунтом.
-
-В PR пиши обычными словами, без анкеты: что сделано, как это увидеть или проверить, чему верить в `Visual proof`, что осталось открытым. Не дублируй критерии и `Verify` построчно — человек возьмёт их из PR.
-
-Для `visual`-задач merge и закрытие issue — за человеком. Для `none` и подзадач эпика merge делает кондуктор (см. раздел «Кондуктор»), issue закрывается `make task-done`. Финальный PR эпика передаётся так же — `make pr-human` на PR; эпик закрывает его merge.
+- `reviewer` на повторном ревью закрывает исправленные треды и только потом ставит `review: approve`, иначе новый `review: changes`.
+- Блокер — только с `path:line` и сценарием; одна причина — одна находка. `review: approve` без находок — норма.
 
 ## Инварианты
 
-- Diff остаётся в ожидаемом `Scope`; выход за него допускается, если автор записал причину и пути в `## Изменения Scope` PR. `Makefile`, `agents/task.py`, `agents/pr_guard.py`, `agents/common.py`, `agents/conductor.py` и `.github/workflows/**` — защищённые, их правка требует `scope:override` (метку ставит человек с write-доступом).
-- CI запускает `make check`; локальный `pre-push` не пускает прямой push в основную ветку.
+- Diff остаётся в ожидаемом `Scope`; выход за него допускается, если автор записал причину и пути в `## Изменения Scope` PR. `Makefile`, `agents/task.py`, `agents/pr_guard.py`, `agents/common.py`, `agents/merge.py`, `agents/epic_watch.py` и `.github/workflows/**` — защищённые, их правка требует `scope:override`.
 - Перед PR проходят тесты, `Verify`; `Visual proof` воспроизводится либо `none` законен.
-- Ревью идёт в чистой сессии; автор не ревьюит свой PR. Различить сессии по GitHub-логину нельзя (все агенты ходят одним `gh`), это процессный инвариант.
+- Ревью идёт в чистой сессии; автор не ревьюит свой PR.
 - `reviewer` не правит код, `fixer` не принимает замечания вслепую.
-- Переходами владеет кондуктор; роли завершают сессию и не запускают друг друга.
-- Параллельно не идут задачи с пересекающимся `Scope`.
-- Секреты и новые внешние ассеты (`*.png`, архивы, бинари и т.п.) не коммитятся; `PR guard` блокирует их, кроме случая, когда автор объявил пути и причину в `## Изменения Scope` PR, или `scope:override` для ассетов.
-- `author`, `reviewer` и `fixer` PR не мержат. Кондуктор мержит только `none` и подзадачи эпика, squash, при `review: approve`, `mergeable` и зелёных проверках; `visual`-задачи и эпики закрывает человек.
-- Diff под `none` не трогает пути из `visual_proof_required_for`; иначе нужен `visual`.
-
-## Стоп-условия
-
-- Контракт или контекст неполный — вопрос в issue, не код.
-- Свежий claim любого вида — не дублируй запуск; кондуктор сам снимет протухший.
-- Задач в очереди больше, чем `PIPELINE_CONDUCTOR_MAX_WRITERS` — остальные ждут, не превышай лимит.
-- Нужен файл вне `Scope` — добавь его и причину в `## Изменения Scope` PR, issue не правь; защищённые пути — человек.
-- Нет ответа на блокирующий вопрос — `needs-human` и `make task-release N=<N>`.
-- Три раунда ревью не сошлись — человек.
-- Роль вернула неполный результат — не угадывай, остановись и позови человека.
-- Отзыв человека по эпику пуст или противоречив — один вопрос через `pr-human`, не угадывай.
-- Роли расходятся с этим файлом — остановиться и позвать человека.
+- Роли не запускают друг друга; переходы делает метка.
+- Параллельно не идут задачи с пересекающимся `Scope`; лимиты задаются в триггерах.
+- Секреты и новые внешние ассеты не коммитятся; `PR guard` блокирует их.
+- `author`, `reviewer` и `fixer` PR не мержат. Merge bot мержит только `none` и подзадачи эпика; `visual`-задачи и эпики закрывает человек.
 
 ## Definition of Done
 
-- Issue ребёнка закрыт явно после merge в ветку эпика, либо merge PR с `Closes #N` в `main`.
-- `review: approve` от независимой сессии и, для `visual`-задач и эпиков, ревью человека.
-- Кондуктор довёл каждого ребёнка эпика до merge, human handoff или причины остановки.
-- Таблица эпика (комментарий на эпике) показывает `done`, `human` или `blocked` по каждому ребёнку; она производная от меток и PR.
-- Человек, которому передан PR или issue, стоит у него в assignee (`make pr-human` для PR, `make task-human` для issue).
-- `Verify` и `Visual proof` есть в PR; режим (`visual`/`none`/`covered by epic`) соблюдён.
+- Issue ребёнка закрыт после merge в ветку эпика, либо merge PR с `Closes #N` в `main`.
+- `state:approved` и, для `visual`-задач и эпиков, ревью человека.
+- Каждый ребёнок эпика дошёл до merge, human handoff или причины остановки.
 - Финальный PR эпика смержен человеком в `main` и закрыл эпик.
-- Отклонённый финальный PR переделан в той же ветке и PR: отзыв разобран, исправления или новые дети внесены, PR снова передан человеку.
-- Diff в ожидаемом `Scope` или выход объяснён в `## Изменения Scope`; защищённые пути не тронуты без `scope:override`.
+- Отклонённый финальный PR переделан в той же ветке и PR.
+- Diff в ожидаемом `Scope` или выход объяснён в `## Изменения Scope`.
 - Нет секретов, новых внешних ассетов и временных файлов.
 - `make task-done N=<N>` перевёл Project в `Done`.
 
-## Для машин
-
-`make conductor-dry`, `make conductor-once`, `make conductor` — кондуктор. `make task-ready JSON=1`, `make task-show N=12 JSON=1`, `make task-status JSON=1`, `make task-children N=10 JSON=1` — стабильный JSON для планировщика и кондуктора. `task-status` содержит `active`, `max_parallel` (`0` = без ограничения), `scope_overlaps`, `review_rounds`, `claim` каждого issue и список `epics`; `task-children` — открытые дети эпика по native parent. `make task-table N=10` строит таблицу эпика из детей (включая закрытых), меток, claim и открытых PR и обновляет комментарий, сохраняя `Заметки`; `BODY=path` — ручной оверрайд. `make task-note N=10 ISSUE=12 NOTE="..."` правит одну заметку. Обе команды принимают `JSON=1` и возвращают `number`, `created`/`issue`, `url`.
-
 ## Связанные файлы
 
-- `AGENTS.md` — точка входа и ссылки.
-- `agents/rules/conductor.md` — запуск, настройка и harness-адаптер кондуктора.
-- `agents/harness/` — примеры запуска ролей в Orca, Claude Code, Codex и OpenCode.
-- `agents/<роль>/` — пайплайн роли и её скиллы; агент читает свой `role.md`.
+- `AGENTS.md` — универсальная точка входа.
+- `agents/rules/events.md` — состояния, переходы, триггеры и лимиты.
+- `agents/harness/` — примеры запуска ролей в Orca, Claude Code, Codex, OpenCode и GitHub Actions.
+- `agents/<роль>/` — пайплайн роли и её скиллы.
 - `agents/planner/skills/plan-change/SKILL.md` — человек → `planner`.
 - `agents/author/skills/author/SKILL.md` — как выполнять issue до PR.
 - `agents/reviewer/skills/review/SKILL.md` — как ревьюить PR проекта (использует `pr-review`).
-- `agents/fixer/skills/fix/SKILL.md` — как фиксить замечания в PR проекта (использует `pr-fix`).
-- `agents/shared/skills/pr-review/SKILL.md` и `agents/shared/skills/pr-fix/SKILL.md` (копии в репозитории) — diff, inline-треды, реакции и закрытие обсуждений.
+- `agents/fixer/skills/fix/SKILL.md` — как фиксить замечания (использует `pr-fix`).
+- `agents/shared/skills/pr-review/SKILL.md` и `agents/shared/skills/pr-fix/SKILL.md` — diff, inline-треды, реакции и закрытие обсуждений.
 - `agents/rules/git.md` — ветки, conventional commits, теги и релизы.
 - `.github/ISSUE_TEMPLATE/agent-task.yml` — форма задачи.
 - `.github/ISSUE_TEMPLATE/epic.yml` — форма эпика.
 - `.github/pull_request_template.md` — шаблон PR.
 - `.github/workflows/delete-branch.yml` — удаление head-ветки после merge.
 - `.github/workflows/claims.yml` — часовой сброс протухших `claim:*`, если Actions доступны.
-- [Makefile](../../Makefile) — команды задач, кондуктора и проверок.
-- `agents/conductor.py` — очередь, claim, запуск воркеров, merge-гейт и watchdog.
-- `agents/task.py` — claim, stale, deps, review, done, release, status.
+- [Makefile](../../Makefile) — команды задач и проверок.
+- `agents/merge.py` — merge bot.
+- `agents/epic_watch.py` — watcher эпика.
+- `agents/task.py` — stage, claim, stale, deps, review, done, release, status.
 - `agents/pr_guard.py` — проверка контракта, Scope, ассетов и секретов в PR.
 - `agents/common.py` — общий парсер контракта для CLI и guard.
 - `agents/check_docs.py` — проверка относительных ссылок в документации.

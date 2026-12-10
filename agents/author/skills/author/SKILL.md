@@ -11,6 +11,8 @@ description: Author procedure — claim an issue, ask blocking questions, implem
 
 `make task-claim N=<N> AGENT=<agent> ROLE=author`; ветка `<N>/<slug>`. Захват — метка `claim:author`; снять: `make task-release N=<N>`.
 
+Если issue — ребёнок эпика, база ветки — `epic/<эпик>-<slug>`, а PR идёт в неё, не в `main`. Если ветки эпика ещё нет, создай её от свежего `main` и запушь.
+
 ## Вопросы
 
 Задавай только блокирующие, в комментарии к issue:
@@ -37,4 +39,4 @@ impact: <что изменится в Scope/Acceptance/Visual proof>
 
 ## PR
 
-Прогони `make check`. Открой PR с `Closes #N`, что сделано, как проверить, вывод `Verify`, ссылку на пруф-комментарий и команду сборки (или `none`/`covered by epic`). Затем `make task-review N=<N>`.
+Прогони `make check`. Открой PR с `Closes #N`, что сделано, как проверить, вывод `Verify`, ссылку на пруф-комментарий и команду сборки (или `none`/`covered by epic`). Затем `make task-stage N=<N> STAGE=review`.

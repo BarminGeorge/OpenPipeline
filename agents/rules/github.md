@@ -20,7 +20,12 @@
 |---|---|---|
 | `state:triage` | форма / код | новая, ещё не готова |
 | `state:ready` | `make task-promote` | можно брать агенту |
-| `state:review` | `make task-review` | PR открыт |
+| `state:review` | `make task-stage` | PR открыт, нужен reviewer |
+| `state:fix` | `make task-stage` | есть замечания, нужен fixer |
+| `state:approved` | `make task-stage` | ревью пройдено, нужен merge |
+| `state:epic-final` | `epic_watch.py` | все дети закрыты, нужен финальный PR |
+| `state:rework` | человек / review-бот | финальный PR отклонён, нужен planner |
+| `state:escalated` | `make task-stage` | три раунда не сошлись, нужен человек |
 | `claim:author` | `make task-claim` | задачу пишет author |
 | `claim:reviewer` | `make task-claim ROLE=reviewer` | задачу ревьюит reviewer |
 | `claim:fixer` | `make task-claim ROLE=fixer` | правки делает fixer |

@@ -4,42 +4,37 @@
 
 ```text
 agents/
-  planner/
-    role.md
-    skills/ plan-change, roadmap, grilling, task-authoring
-  author/
-    role.md
-    skills/ author
-  reviewer/
-    role.md
-    skills/ review
-  fixer/
-    role.md
-    skills/ fix
-  shared/
-    skills/ visual-proof, pr-review, pr-fix
-  rules/      пайплайн, кондуктор, git, GitHub и стиль
-  harness/    примеры запуска: Orca, Claude Code, Codex, OpenCode
+  planner/    role.md + skills/ plan-change, roadmap, grilling, task-authoring
+  author/     role.md + skills/ author
+  reviewer/   role.md + skills/ review
+  fixer/      role.md + skills/ fix
+  finalizer/  role.md + skills/ finalize-epic
+  escalator/  role.md + skills/ escalate
+  shared/     skills/ visual-proof, pr-review, pr-fix
+  rules/      пайплайн, события, git, GitHub и стиль
+  harness/    примеры запуска: Orca, Claude Code, Codex, OpenCode, Actions
   roadmap.md  карта MVP
-  *.py        conductor.py, task.py, pr_guard.py, ...
+  *.py        task.py, merge.py, epic_watch.py, pr_guard.py, ...
 ```
 
-Переходы между ролями делает кондуктор `agents/conductor.py` — это не роль, а обычный Python-процесс. Он читает GitHub, ставит claim, запускает harness-воркера и записывает результат. Детали — `agents/rules/conductor.md`.
+Переходы между ролями делают метки и события GitHub. Роль ставит следующий `state:*`, следующий бот запускается по этой метке. Детали — `agents/rules/events.md`.
 
 ## Вход в роль
 
-1. Кондуктор запускает роль и передаёт job-файл: `role`, `issue`, `pr`, `base`, `note`.
+1. Событие GitHub запускает бота по метке `state:*`.
 2. Прочитай свой `agents/<role>/role.md`, `agents/rules/agent-pipeline.md` и скиллы из `agents/<role>/skills/` и `agents/shared/skills/`.
 3. Проверь вход из раздела «Вход».
 4. Не хватает данных — напиши в issue/PR и заверши сессию.
-5. Всё есть — сделай один переход и заверши сессию.
+5. Всё есть — сделай один переход, поставь следующий `state:*` и заверши сессию.
 
 ## Роли
 
-- [planner/role.md](planner/role.md) — запрос человека → grilling → задачи.
+- [planner/role.md](planner/role.md) — запрос человека → grilling → задачи; rework по `state:rework`.
 - [author/role.md](author/role.md) — issue → тесты → код → PR.
 - [reviewer/role.md](reviewer/role.md) — чистое ревью PR.
 - [fixer/role.md](fixer/role.md) — валидация замечаний и исправления.
+- [finalizer/role.md](finalizer/role.md) — финальный PR эпика и пруф.
+- [escalator/role.md](escalator/role.md) — объяснение человеку после трёх раундов.
 
 ## Общие скиллы
 

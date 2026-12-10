@@ -210,7 +210,12 @@ class DerivedTableTests(unittest.TestCase):
             (["needs-human"], "OPEN", [], "human"),
             (["state:review"], "OPEN", [], "review"),
             (["state:review"], "OPEN", [comment("review: changes — x")], "fix"),
-            (["state:review"], "OPEN", [comment("review: approve")], "merge"),
+            (["state:review"], "OPEN", [comment("review: approve")], "review"),
+            (["state:approved"], "OPEN", [comment("review: approve")], "merge"),
+            (["state:fix"], "OPEN", [], "fix"),
+            (["state:escalated", "needs-human"], "OPEN", [], "human"),
+            (["state:epic-final", "kind:epic"], "OPEN", [], "epic-final"),
+            (["state:rework", "kind:epic"], "OPEN", [], "rework"),
         ]
         for labels, state, comments, expected in cases:
             parsed = task.task_from_issue(

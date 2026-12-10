@@ -18,10 +18,20 @@ STATE_LABELS = [
     "state:triage",
     "state:ready",
     "state:review",
+    "state:fix",
+    "state:approved",
+    "state:epic-final",
+    "state:rework",
+    "state:escalated",
 ]
 
 STATE_PRIORITY = [
+    "state:escalated",
+    "state:rework",
+    "state:epic-final",
+    "state:approved",
     "state:review",
+    "state:fix",
     "state:ready",
     "state:triage",
 ]
@@ -79,6 +89,16 @@ def section(sections: dict[str, str], *names: str) -> str:
         if value:
             return value
     return ""
+
+
+def visual_mode(task: dict) -> str:
+    """Read the proof mode from the first word of ``Visual proof``."""
+    raw = (task.get("visual_proof") or "").strip().lower()
+    if raw.startswith("none"):
+        return "none"
+    if raw.startswith("covered by epic"):
+        return "covered"
+    return "visual"
 
 
 def labels_of(issue: dict) -> list[str]:

@@ -28,7 +28,7 @@ PAYLOAD = [
     ".githooks",
 ]
 TEXT_SUFFIXES = {"", ".md", ".py", ".yml", ".yaml", ".json", ".jsonc", ".toml", ".sh", ".ps1"}
-SKIP_DIRS = {"__pycache__", ".git", ".conductor", "node_modules", ".venv", "target", "dist", "build", "out"}
+SKIP_DIRS = {"__pycache__", ".git", "node_modules", ".venv", "target", "dist", "build", "out"}
 # Only root-level files can collide here; the payload itself never contains them.
 EXCLUDE_FILES = {"install.py", "pipeline.config.json", "README.md", "LICENSE", ".gitignore"}
 

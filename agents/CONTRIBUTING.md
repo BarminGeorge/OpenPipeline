@@ -2,7 +2,7 @@
 
 Это копия шаблона [OpenPipeline](https://github.com/BarminGeorge/OpenPipeline) в твоём проекте. MIT разрешает менять её под свои задачи.
 
-Если меняешь сам пайплайн — `agents/<роль>/`, `agents/shared/`, `agents/rules/`, `agents/harness/`, `agents/conductor.py` и другие `agents/*.py`, workflows в `.github/workflows/`, `Makefile` — отправь изменение PR в upstream:
+Если меняешь сам пайплайн — `agents/<роль>/`, `agents/shared/`, `agents/rules/`, `agents/harness/`, `agents/merge.py`, `agents/epic_watch.py` и другие `agents/*.py`, workflows в `.github/workflows/`, `Makefile` — отправь изменение PR в upstream:
 
 https://github.com/BarminGeorge/OpenPipeline
 

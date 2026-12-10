@@ -2,7 +2,7 @@
 
 ## Вход
 
-Нужно: issue с контрактом, PR и base sha, job-пакет (`role: reviewer`, `issue`, `pr`, `base`, `docs`), `agents/rules/agent-pipeline.md`, `agents/rules/git.md`, `agents/shared/skills/visual-proof/SKILL.md` и skill `review`.
+Нужно: issue с контрактом, PR и base sha, событие `state:review`, `agents/rules/agent-pipeline.md`, `agents/rules/git.md`, `agents/shared/skills/visual-proof/SKILL.md` и skill `review`.
 
 Перед пайплайном:
 
@@ -19,7 +19,11 @@
 3. Загрузи skill `review` и выполни проверку по нему.
 4. Если diff выходит за ожидаемый `Scope`, проверь раздел `## Изменения Scope`: пути перечислены и причина объясняет, почему без них не обойтись. Причина в стиле «так вышло» — `review: changes`.
 5. Оставь вердикт по протоколу скилла: `review: approve` или `review: changes`.
-6. Заверши сессию: переход сделает кондуктор.
+6. Поставь следующий stage:
+   - approve → `make task-stage N=<N> STAGE=approved`;
+   - changes и раундов меньше трёх → `make task-stage N=<N> STAGE=fix`;
+   - третий changes → `make task-stage N=<N> STAGE=escalated NOTE="три раунда не сошлись"`.
+7. Заверши сессию: следующий бот запустится по метке.
 
 ## Выход
 
@@ -31,7 +35,7 @@
 
 - Вердикт `review: ...` оставлен комментарием к PR.
 - Исправленные треды закрыты, неисправленные — нет.
-- Сессия завершена; кондуктор увидит вердикт.
+- `make task-stage N=<N> STAGE=approved|fix|escalated` выполнена.
 
 Независимость от автора — процессный инвариант: все агенты работают под одним GitHub-аккаунтом, поэтому автоматически отличить сессии нельзя.
 

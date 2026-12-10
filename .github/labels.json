@@ -15,6 +15,31 @@
     "description": "PR открыт, ждёт ревью"
   },
   {
+    "name": "state:fix",
+    "color": "d93f0b",
+    "description": "Есть замечания ревью, нужен fixer"
+  },
+  {
+    "name": "state:approved",
+    "color": "0e8a16",
+    "description": "Ревью пройдено, можно мержить"
+  },
+  {
+    "name": "state:epic-final",
+    "color": "8b5cf6",
+    "description": "Все дети закрыты, нужен финальный PR эпика"
+  },
+  {
+    "name": "state:rework",
+    "color": "fbca04",
+    "description": "Финальный PR отклонён, нужен planner в режиме rework"
+  },
+  {
+    "name": "state:escalated",
+    "color": "b60205",
+    "description": "Три раунда не сошлись, нужен человек"
+  },
+  {
     "name": "claim:author",
     "color": "fbca04",
     "description": "Задачу пишет author"

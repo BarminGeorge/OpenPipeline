@@ -1,5 +1,4 @@
 __pycache__/
-agents/.conductor/
 *.py[cod]
 .pytest_cache/
 .venv/

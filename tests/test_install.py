@@ -43,7 +43,6 @@ class PayloadTest(unittest.TestCase):
             self.assertTrue((target / "agents" / "harness" / "README.md").is_file())
             self.assertTrue((target / ".github" / "labels.json").is_file())
             self.assertFalse((target / "tests").exists())
-            self.assertFalse((target / "agents" / ".conductor").exists())
             self.assertFalse((target / "README.md").exists())
             self.assertFalse((target / "LICENSE").exists())
             config = json.loads((target / "pipeline.config.json").read_text(encoding="utf-8"))

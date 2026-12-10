@@ -6,7 +6,7 @@
 
 ## Улучшения пайплайна
 
-Если меняешь сам пайплайн — файлы `agents/` (роли, скиллы, `conductor.py`), workflows в `.github/workflows/`, `Makefile`, `install.py` — отправь изменение PR в upstream:
+Если меняешь сам пайплайн — файлы `agents/` (роли, скиллы, `task.py`, `merge.py`, `epic_watch.py`), workflows в `.github/workflows/`, `Makefile`, `install.py` — отправь изменение PR в upstream:
 
 https://github.com/BarminGeorge/OpenPipeline
 

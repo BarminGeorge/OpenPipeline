@@ -1,10 +1,11 @@
 # Codex
 
+Запускай Codex из GitHub Actions, локального watcher или вручную по метке.
+
 ```powershell
-$env:PIPELINE_LAUNCH_MODE = "command"
-$env:PIPELINE_LAUNCH_COMMAND = 'codex exec "Прочитай job-файл {job} и выполни agents/{role}/role.md"'
+codex exec "Ты author в OpenPipeline. issue: #12. Прочитай agents/author/role.md, agents/rules/agent-pipeline.md и agents/rules/events.md. Сделай переход, поставь следующий state:* и заверши сессию."
 ```
 
-Codex читает `AGENTS.md`. Роль, правила и скиллы перечислены в job-промпте, поэтому дополнительная конфигурация не нужна.
+Codex читает `AGENTS.md`. Роль, правила и скиллы перечислены в промпте, дополнительная конфигурация не нужна.
 
-Для изоляции работы запускай Codex в отдельном worktree — вручную или через Orca.
+Для триггера по метке подойдёт workflow или watcher, который вызывает эту команду с номером issue/PR из события.
