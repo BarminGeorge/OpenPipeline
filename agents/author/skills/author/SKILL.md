@@ -5,17 +5,17 @@ description: Процедура автора: взять issue, задать б�
 
 # Автор
 
-Контракт issue — `.github/ISSUE_TEMPLATE/agent-task.yml`; PR и коммиты — `agents/rules/git.md`; визуальная приёмка — skill `visual-proof`.
+Контракт issue — [agent-task.yml](../../../../.github/ISSUE_TEMPLATE/agent-task.yml); PR и коммиты — `agents/rules/git.md`; пруф — skill `visual-proof`.
 
 ## Claim
 
-`agents/pipeline claim <N> --agent <agent> --role author`; ветка `<N>/<slug>`. Захват — метка `claim:author`; снять: `agents/pipeline release <N>`.
+`agents/pipeline claim <N> --agent <agent> --role author` (метка `claim:author`); ветка — `<N>/<slug>`. Снять: `agents/pipeline release <N>`.
 
-Если issue — ребёнок эпика, база ветки — `epic/<эпик>-<slug>`, а PR идёт в неё, не в `main`. Если ветки эпика ещё нет, создай её от свежего `main` и запушь.
+Ребёнок эпика: PR в ветку эпика, не в `main`; нет ветки — создай от свежего `main` и запушь.
 
 ## Вопросы
 
-Задавай только блокирующие, в комментарии к issue:
+Только блокирующие, комментарием к issue:
 
 ```text
 question: <что непонятно>
@@ -24,19 +24,19 @@ default: <что сделаю без ответа>
 impact: <что изменится в Scope/Acceptance/Visual proof>
 ```
 
-Нет ответа: есть безопасное допущение — зафиксируй `decision: ...` и продолжай; нет — `agents/pipeline human <N> --note "..."`.
+Нет ответа: есть безопасное допущение — запиши `decision: ...` и продолжай; нет — `agents/pipeline human <N> --note "..."`.
 
 ## Реализация
 
-- Тесты из `Acceptance criteria` первыми; новый тест сначала падает; тесты не ослабляются под реализацию. UI — детерминированный скриншот.
-- Меняй ожидаемые пути из `Scope`. Если по ходу нужен ещё файл — это не стоп: добавь его в `## Изменения Scope` PR (пути и причина), issue не правь. Защищённый путь — стоп, нужен `scope:override`.
-- `Verify` по ходу; heartbeat не нужен — активность в PR и issue продлевает claim.
-- Скриншоты — в `$env:TEMP\{{TEMP_SLUG}}\...`, не в репозиторий; секреты и внешние ассеты не коммить.
+- Тесты из `Acceptance criteria` первыми: новый тест падает до кода, старые не ослабляй. UI — детерминированный скриншот.
+- Меняй пути из `Scope`. Нужен ещё файл — не стоп: добавь пути и причину в `## Изменения Scope` PR, issue не правь. Защищённый путь — стоп, нужен `scope:override`.
+- `Verify` по ходу. Claim продлевает активность в PR и issue; отдельный heartbeat не нужен.
+- Скриншоты — в `$env:TEMP\{{TEMP_SLUG}}\...`, не в репозиторий. Секреты и внешние ассеты не коммить.
 
 ## Visual proof
 
-Собери по skill `visual-proof` (`agents/pipeline proof --issue <N>`) и опубликуй markdown-пруф комментарием к PR. Правила `none`/`covered by epic` — в `visual-proof`, не дублируй их.
+Собери по skill `visual-proof` (`agents/pipeline proof --issue <N>`) и опубликуй комментарием к PR. Режимы `none` и `covered by epic` — в скилле, не дублируй.
 
 ## PR
 
-Прогони проверки проекта. Открой PR с `Closes #N`, что сделано, как проверить, вывод `Verify`, ссылку на пруф-комментарий и команду сборки (или `none`/`covered by epic`). Затем `agents/pipeline stage <N> review`.
+Прогони проверки проекта. В PR: `Closes #N`, что сделано, как проверить, вывод `Verify`, ссылка на пруф и команда сборки (или `none`/`covered by epic`). Затем `agents/pipeline stage <N> review`.
