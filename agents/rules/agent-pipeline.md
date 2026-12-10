@@ -10,7 +10,7 @@
 
 ## Поток
 
-Шаг 0 — дорожная карта: `agents/roadmap.md` держит границу MVP, эпики по волнам и фронт работ. Если карты нет, `planner` сначала строит её (skill `roadmap`), иначе задачи появляются по одной и общей картины не видно. Статус эпиков в карте обновляет `python agents/roadmap.py --update`.
+Дорожная карта — отдельная задача человека, а не шаг планирования эпика: `agents/roadmap.md` держит границу MVP, эпики по волнам и фронт работ. Её строит и пересматривает skill `roadmap`; без карты планирование эпика (`plan-epic`) не начинается. Статус эпиков в карте обновляет `python agents/roadmap.py --update`.
 
 | # | Кто | Вход | Выход | Следующий триггер |
 |---|-----|------|-------|-------------------|
@@ -109,7 +109,8 @@
 - `agents/rules/events.md` — состояния, переходы, триггеры и лимиты.
 - `agents/harness/` — примеры запуска ролей в Orca, Claude Code, Codex, OpenCode и GitHub Actions.
 - `agents/<роль>/` — пайплайн роли и её скиллы.
-- `agents/planner/skills/plan-change/SKILL.md` — человек → `planner`.
+- `agents/planner/skills/roadmap/SKILL.md` — отдельная задача «карта».
+- `agents/planner/skills/plan-epic/SKILL.md` — отдельная задача «эпик».
 - `agents/author/skills/author/SKILL.md` — как выполнять issue до PR.
 - `agents/reviewer/skills/review/SKILL.md` — как ревьюить PR проекта (использует `pr-review`).
 - `agents/fixer/skills/fix/SKILL.md` — как фиксить замечания (использует `pr-fix`).

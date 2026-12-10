@@ -20,8 +20,8 @@
 
 ## Скиллы
 
-- [plan-change](../planner/skills/plan-change/SKILL.md) — человек → `planner`.
-- [roadmap](../planner/skills/roadmap/SKILL.md) — карта проекта до эпиков.
+- [roadmap](../planner/skills/roadmap/SKILL.md) — отдельная задача «карта»: карта проекта и пустые эпики.
+- [plan-epic](../planner/skills/plan-epic/SKILL.md) — отдельная задача «эпик»: grilling и задачи одного эпика.
 - [grilling](../planner/skills/grilling/SKILL.md) — интервью с человеком до планирования.
 - [task-authoring](../planner/skills/task-authoring/SKILL.md) — эпики и задачи в GitHub Issues.
 - [author](../author/skills/author/SKILL.md) — как выполнять issue до PR.

@@ -4,7 +4,7 @@
 
 ```text
 agents/
-  planner/    role.md + skills/ plan-change, roadmap, grilling, task-authoring
+  planner/    role.md + skills/ roadmap, plan-epic, grilling, task-authoring
   author/     role.md + skills/ author
   reviewer/   role.md + skills/ review
   fixer/      role.md + skills/ fix
@@ -29,7 +29,7 @@ agents/
 
 ## Роли
 
-- [planner/role.md](planner/role.md) — запрос человека → grilling → задачи; rework по `state:rework`.
+- [planner/role.md](planner/role.md) — отдельные задачи «карта» (`roadmap`) и «эпик» (`plan-epic`); rework по `state:rework`.
 - [author/role.md](author/role.md) — issue → тесты → код → PR.
 - [reviewer/role.md](reviewer/role.md) — чистое ревью PR.
 - [fixer/role.md](fixer/role.md) — валидация замечаний и исправления.

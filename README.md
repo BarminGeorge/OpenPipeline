@@ -53,7 +53,7 @@ python install.py --target ../my-project
 
 ```text
 agents/
-  planner/      role.md + skills/ (plan-change, roadmap, grilling, task-authoring)
+  planner/      role.md + skills/ (roadmap, plan-epic, grilling, task-authoring)
   author/       role.md + skills/ (author)
   reviewer/     role.md + skills/ (review)
   fixer/        role.md + skills/ (fix)

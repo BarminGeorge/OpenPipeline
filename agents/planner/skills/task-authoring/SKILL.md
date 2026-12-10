@@ -18,7 +18,7 @@ description: Составляет эпики и задачи (GitHub Issues) д�
 - `AGENTS.md` — контракт, метки, состояния, Project.
 - `.github/ISSUE_TEMPLATE/agent-task.yml` — поля задачи.
 - `.github/ISSUE_TEMPLATE/epic.yml` — поля эпика.
-- `agents/roadmap.md` и skill `roadmap` — место эпика в карте, волна и зависимости.
+- `agents/roadmap.md` — место эпика в карте, волна и зависимости; карту строит отдельная задача `roadmap`, не `plan-epic`.
 - `.github/project.json` — поля и значения Project.
 - `agents/rules/agent-pipeline.md` — этапы выполнения и роли.
 - `agents/shared/skills/visual-proof/SKILL.md` — что считается доказательством.
@@ -34,7 +34,7 @@ description: Составляет эпики и задачи (GitHub Issues) д�
 
 - Поля: `Goal`, `Context`, `Scope`, `Size`, `Acceptance criteria`, `Visual proof`, `Non-goals`. Подзадачи — native sub-issues, не чек-лист в теле.
 - `Scope` и `Size` грубые, только для карты; `Verify` нет. Эпик — не задача автора: живёт в ветке `epic/<N>-<slug>` и одном финальном PR в `main`.
-- Эпик вне `agents/roadmap.md` не создаётся: сначала строка в карте, потом issue.
+- Эпик вне `agents/roadmap.md` не создаётся: строку в карте добавляет человек отдельной задачей `roadmap`, потом issue.
 - Метка `kind:epic`; не получает `state:ready`, в очередь автора не попадает.
 - Открыт, пока не смержен финальный PR; merge закрывает эпик. Отклонённый финальный PR переделывается в том же PR, новый эпик не создаётся.
 - Эпик без собственного видимого результата не создаётся.
