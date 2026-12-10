@@ -1,0 +1,29 @@
+name: Claims
+
+on:
+  schedule:
+    # Hourly: release claims with no activity for the role TTL.
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: claims
+  cancel-in-progress: false
+
+jobs:
+  stale:
+    name: stale claims
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: release stale claims
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 agents/task.py stale --apply

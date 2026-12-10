@@ -1,23 +1,32 @@
 name: Agent task
-description: Задача для агента или человека
+description: Контракт задачи для ИИ-агента или человека
 title: "task: "
 labels: ["state:triage"]
 body:
   - type: markdown
     attributes:
       value: |
-        Issue — это контракт: что сделать, где границы, как проверить и что показать.
-        После проверки человек ставит `agent-ok` и `state:ready`.
-        Dropdown-поля не создают метки: запусти `make task-promote N=<N>`.
-        Если задача входит в эпик, создай эпик (`epic.yml`) и заполни `Epic`.
-        Роли: `agents/roles/author.md`, пайплайн: `docs/rules/agent-pipeline.md`.
+        Одна задача — один проверяемый результат. Заполняй поля так, чтобы агент мог
+        работать без уточнений: что сделать, где границы, как проверить.
+
+        После заполнения человек или агент-триаж ставит `state:ready`:
+        `make task-promote N=<N>` переносит Size/Area в Project и выдаёт задачу агенту.
+        Агенты берут любую `state:ready` задачу; если её нельзя отдавать агенту,
+        человек ставит `needs-human`.
+
+        Задача должна укладываться в одну сессию автора. Если она шире, оформи эпик
+        (`epic.yml`); подзадача попадает в эпик нативной связью parent, блокеры —
+        связью blocked-by. Отдельных полей в теле для этого нет.
+
+        Порядок автора — `agents/roles/author.md`, оркестрация — `docs/rules/agent-pipeline.md`.
+        В задаче опиши результат и приёмку, не пересказывай пайплайн.
 
   - type: textarea
     id: goal
     attributes:
       label: Goal
-      description: Результат, который виден после merge.
-      placeholder: "Пример: на главном экране появляется переключатель темы."
+      description: Один результат, который должен быть достигнут.
+      placeholder: "Например: добавить golden-тест детерминизма климата E0."
     validations:
       required: true
 
@@ -25,8 +34,8 @@ body:
     id: context
     attributes:
       label: Context
-      description: Ссылки на docs, issue, PR и целевые файлы. Не пересказывай дизайн.
-      placeholder: "docs/design/ui.md, src/ui/theme.ts, issue #12"
+      description: Ссылки на docs, issue, PR и ключевые файлы. Что агент обязан прочитать.
+      placeholder: "docs/design/ui.md §2, src/app/main.py"
     validations:
       required: true
 
@@ -34,10 +43,10 @@ body:
     id: scope
     attributes:
       label: Scope
-      description: Пути (файлы/папки), которые можно менять. Только они. Только пути, не проза.
+      description: Ожидаемые пути (файлы/папки), где задача должна пройти. Один путь на строку. Выход за них не блокер — автор объясняет причину в разделе `## Изменения Scope` своего PR.
       placeholder: |
-        src/ui/theme.ts
-        tests/ui/
+        src/app/main.py
+        tests/
     validations:
       required: true
 
@@ -45,17 +54,17 @@ body:
     id: non_goals
     attributes:
       label: Non-goals
-      description: Что в эту задачу не входит.
-      placeholder: "Не менять API, не трогать миграции."
+      description: Что в этой задаче делать нельзя, чтобы не раздувать diff.
+      placeholder: "Не менять публичный API, не добавлять зависимости, не трогать UI-темы."
 
   - type: textarea
     id: acceptance
     attributes:
       label: Acceptance criteria
-      description: Проверяемые утверждения. Не проза, а пункты `- [ ] ...`.
+      description: Проверяемые утверждения. Одно на строку, в формате `- [ ] ...`.
       placeholder: |
-        - [ ] Тема переключается без перезагрузки
-        - [ ] Настройка переживает перезапуск
+        - [ ] Один сид даёт одинаковую последовательность климата
+        - [ ] Тест падает при изменении константы
     validations:
       required: true
 
@@ -64,51 +73,38 @@ body:
     attributes:
       label: Visual proof
       description: |
-        Один из режимов: `visual` — HTML-пруф, `none - <причина>` — показать нечего,
-        `covered by epic #N` — приёмка на эпике. Для `visual` собери HTML
-        (`tools/proof.py`), укажи путь и что видно. Файлы — в $TEMP, не в репозитории.
+        Первое слово задаёт режим: `visual` — пруф, `none — причина` — показать нечего,
+        `covered by epic #N` — приёмка на эпике. Для `visual` дай команду `tools/proof.py`.
+        По умолчанию — markdown для GitHub (рендерит Goal, mermaid, diff).
+        Скриншоты — только для реального визуального изменения; схемы — mermaid.
       placeholder: |
         visual
-        python tools/proof.py --issue 42 --shot before=$env:TEMP\before.png --shot after=$env:TEMP\after.png
-        $env:TEMP\proof\42.html: тема переключается и сохраняется.
+        python tools/proof.py --issue 42 --base origin/main --mermaid arch=docs/design/architecture/layers.mmd
+        $env:TEMP\{{TEMP_SLUG}}\proof\42.md: отрендеренный Goal, mermaid-схема, diff с подсветкой; постится комментарием к PR.
     validations:
       required: true
-
-  - type: input
-    id: epic
-    attributes:
-      label: Epic
-      description: Номер родительского эпика. У прямой задачи и эпика пусто.
-      placeholder: "#10"
 
   - type: textarea
     id: verify
     attributes:
       label: Verify
-      description: Команды, которые реально запускаются. Не проза.
+      description: Точные команды проверки. Одна команда на строку.
       placeholder: |
         make check
-        make proof N=42
+        cargo fmt --all -- --check
     validations:
       required: true
-
-  - type: input
-    id: depends_on
-    attributes:
-      label: Depends on
-      description: Номера issue, которые должны быть закрыты (через запятую).
-      placeholder: "#12, #15"
 
   - type: dropdown
     id: area
     attributes:
       label: Area
       options:
-        - docs
-        - infra
         - ui
         - api
         - data
+        - docs
+        - infra
     validations:
       required: true
 
@@ -116,33 +112,10 @@ body:
     id: size
     attributes:
       label: Size
-      description: S — один файл/экран, M — до трёх файлов. Если больше — разбей.
+      description: S — один файл/экран, M — до трёх файлов. Если нужно больше — это эпик.
       options:
         - S
         - M
-    validations:
-      required: true
-
-  - type: dropdown
-    id: priority
-    attributes:
-      label: Priority
-      options:
-        - P0
-        - P1
-        - P2
-        - P3
-    validations:
-      required: true
-
-  - type: dropdown
-    id: autonomy
-    attributes:
-      label: Autonomy
-      description: Кто может взять задачу.
-      options:
-        - agent-ok
-        - needs-human
     validations:
       required: true
 
@@ -150,5 +123,5 @@ body:
     id: agent_notes
     attributes:
       label: Agent notes
-      description: Ссылки, ограничения, env-переменные, что нельзя ломать.
-      placeholder: "В UI нужен детерминированный скриншот; API не трогать."
+      description: Подсказки, известные ловушки, что уже пробовали.
+      placeholder: "Скриншоты не коммитить; для UI можно пруф (скриншот или лог)"

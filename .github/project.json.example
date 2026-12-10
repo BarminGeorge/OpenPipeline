@@ -1,0 +1,59 @@
+{
+  "owner": "OWNER",
+  "repo": "REPO",
+  "number": 1,
+  "id": "PVT_xxx",
+  "url": "https://github.com/users/OWNER/projects/1",
+  "fields": {
+    "Status": {
+      "id": "PVTSSF_xxx_status",
+      "options": {
+        "Todo": "xxxxxxxx",
+        "Ready": "xxxxxxxx",
+        "In Progress": "xxxxxxxx",
+        "Review": "xxxxxxxx",
+        "Done": "xxxxxxxx"
+      }
+    },
+    "Priority": {
+      "id": "PVTSSF_xxx_priority",
+      "options": {
+        "P0": "xxxxxxxx",
+        "P1": "xxxxxxxx",
+        "P2": "xxxxxxxx",
+        "P3": "xxxxxxxx"
+      }
+    },
+    "Size": {
+      "id": "PVTSSF_xxx_size",
+      "options": {
+        "S": "xxxxxxxx",
+        "M": "xxxxxxxx",
+        "L": "xxxxxxxx"
+      }
+    },
+    "Area": {
+      "id": "PVTSSF_xxx_area",
+      "options": {
+        "ui": "xxxxxxxx",
+        "api": "xxxxxxxx",
+        "data": "xxxxxxxx",
+        "docs": "xxxxxxxx",
+        "infra": "xxxxxxxx"
+      }
+    },
+    "Agent": {
+      "id": "PVTSSF_xxx_agent",
+      "options": {
+        "Claude": "xxxxxxxx",
+        "Codex": "xxxxxxxx",
+        "Gemini": "xxxxxxxx",
+        "DeepSeek": "xxxxxxxx",
+        "Human": "xxxxxxxx"
+      }
+    },
+    "Branch": {
+      "id": "PVTF_xxx_branch"
+    }
+  }
+}

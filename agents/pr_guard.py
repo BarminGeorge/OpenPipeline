@@ -26,6 +26,7 @@ try:
         DEFAULT_BRANCH,
         PROTECTED_PATHS,
         PROTECTED_PREFIXES,
+        REVIEWED_ASSETS,
         VISUAL_PROOF_REQUIRED_FOR,
     )
 except ImportError:  # pragma: no cover - module style invocation
@@ -34,17 +35,27 @@ except ImportError:  # pragma: no cover - module style invocation
         DEFAULT_BRANCH,
         PROTECTED_PATHS,
         PROTECTED_PREFIXES,
+        REVIEWED_ASSETS,
         VISUAL_PROOF_REQUIRED_FOR,
     )
 
-ALLOWED_STATES = {"state:ready", "state:claimed", "state:review"}
+ALLOWED_STATES = {"state:ready", "state:review"}
 REQUIRED_SECTIONS = ("goal", "context", "scope", "acceptance criteria", "visual proof", "verify")
+# An epic has no Verify of its own; its coarse Scope is only read by the roadmap.
+REQUIRED_EPIC_SECTIONS = ("goal", "context", "acceptance criteria", "visual proof")
 
 ASSET_SUFFIXES = (
-    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".tiff",
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".tiff", ".glb",
     ".zip", ".7z", ".tar", ".gz", ".tgz", ".exe", ".dll", ".so", ".dylib",
     ".bin", ".dat", ".woff", ".woff2", ".ttf", ".otf", ".pdf",
     ".mp3", ".ogg", ".wav", ".mp4", ".webm",
+)
+
+# Assets produced by a reviewed generator (tile pipeline, atlas export) are
+# configured in ``pipeline.config.json`` as ``reviewed_assets``: prefixes that
+# may receive new binary files without tripping the guard.
+REVIEWED_ASSET_SUFFIXES = (
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".glb", ".ogg", ".wav",
 )
 
 SECRET_PATTERNS = (
@@ -73,11 +84,38 @@ def branch_issue(branch: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def is_epic_branch(number: int, branch: str) -> bool:
+    return re.match(rf"^epic/{number}(?:-|$)", branch or "") is not None
+
+
 def linked_issue(body: str) -> int | None:
     match = re.search(
         r"(?im)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*#(\d+)", body or ""
     )
     return int(match.group(1)) if match else None
+
+
+# Scope in an issue is an expectation, not a contract: when the diff grows
+# beyond it, the author explains why in the PR instead of editing the issue.
+DEVIATION_HEADING = re.compile(
+    r"(?im)^#{2,3}\s*(?:scope changes|изменения scope|отклонения scope)\s*$"
+)
+DEVIATION_EMPTY = {"", "-", "—", "–", "нет", "no", "none", "n/a"}
+
+
+def deviation_reason(body: str) -> str:
+    """Reason from the PR body for a diff that went beyond the expected scope."""
+    match = DEVIATION_HEADING.search(body or "")
+    if not match:
+        return ""
+    rest = (body or "")[match.end() :]
+    stop = re.search(r"(?m)^#{1,3}\s", rest)
+    section = rest[: stop.start()] if stop else rest
+    section = re.sub(r"<!--.*?-->", "", section, flags=re.S)
+    text = " ".join(section.split())
+    if text.strip("`*_ -—–").lower() in DEVIATION_EMPTY:
+        return ""
+    return text
 
 
 def is_protected(path: str) -> bool:
@@ -100,13 +138,32 @@ def changed_entries(base: str) -> list[tuple[str, str]]:
     return entries
 
 
+def matches_any(path: str, patterns: tuple[str, ...]) -> bool:
+    for pattern in patterns:
+        base = pattern.rstrip("/")
+        if path == base or path.startswith(base + "/"):
+            return True
+        if fnmatch(path, pattern) or fnmatch(path, base + "/**"):
+            return True
+    return False
+
+
+def is_build_artifact(path: str) -> bool:
+    return matches_any(path, BUILD_ARTIFACTS)
+
+
+def is_reviewed_asset(path: str) -> bool:
+    lowered = path.lower()
+    return matches_any(lowered, REVIEWED_ASSETS) and lowered.endswith(REVIEWED_ASSET_SUFFIXES)
+
+
 def added_assets(entries: list[tuple[str, str]]) -> list[str]:
     errors = []
     for status, path in entries:
         if status != "A":
             continue
         lowered = path.lower()
-        if lowered.endswith(ASSET_SUFFIXES):
+        if lowered.endswith(ASSET_SUFFIXES) and not is_reviewed_asset(path):
             errors.append(f"Добавлен внешний ассет: `{path}`")
     return errors
 
@@ -121,20 +178,6 @@ def scan_secrets(diff_text: str) -> list[str]:
                 errors.append(f"Похоже на секрет в diff ({name}); значение не выводится.")
                 break
     return errors
-
-
-def matches_any(path: str, patterns: tuple[str, ...]) -> bool:
-    for pattern in patterns:
-        base = pattern.rstrip("/")
-        if path == base or path.startswith(base + "/"):
-            return True
-        if fnmatch(path, pattern) or fnmatch(path, base + "/**"):
-            return True
-    return False
-
-
-def is_build_artifact(path: str) -> bool:
-    return matches_any(path, BUILD_ARTIFACTS)
 
 
 def none_violations(proof: str, entries: list[tuple[str, str]]) -> list[str]:
@@ -174,12 +217,6 @@ def main() -> int:
         print("::error::В PR нет ссылки `Closes #<issue>`. Issue — контракт задачи.")
         return 1
 
-    branch_number = branch_issue(branch)
-    if branch_number != issue_number:
-        failures.append(
-            f"Ветка `{branch}` не соответствует issue #{issue_number}: нужна `{issue_number}/<slug>`."
-        )
-
     try:
         issue = json.loads(
             run(["gh", "issue", "view", str(issue_number), "--json", "body,labels,state,title"])
@@ -189,13 +226,32 @@ def main() -> int:
         return 1
 
     issue_labels = set(labels_of(issue))
+    is_epic = "kind:epic" in issue_labels
     sections = parse_sections(issue.get("body", ""))
 
-    for name in REQUIRED_SECTIONS:
+    if is_epic:
+        warnings.append(
+            "PR эпика: проверены ветка, поля, защищённые пути, ассеты и секреты; "
+            "Scope детей проверяется в их PR."
+        )
+        if not is_epic_branch(issue_number, branch):
+            failures.append(
+                f"Ветка `{branch}` не соответствует эпику #{issue_number}: "
+                f"нужна `epic/{issue_number}-<slug>`."
+            )
+    else:
+        branch_number = branch_issue(branch)
+        if branch_number != issue_number:
+            failures.append(
+                f"Ветка `{branch}` не соответствует issue #{issue_number}: нужна `{issue_number}/<slug>`."
+            )
+
+    required = REQUIRED_EPIC_SECTIONS if is_epic else REQUIRED_SECTIONS
+    for name in required:
         if not sections.get(name):
             failures.append(f"В issue #{issue_number} пустое поле `{name}`.")
 
-    if not (issue_labels & ALLOWED_STATES):
+    if not is_epic and not (issue_labels & ALLOWED_STATES):
         failures.append(
             f"Issue #{issue_number} не в работе: нет state:ready/claimed/review "
             f"(сейчас {sorted(issue_labels)})."
@@ -203,16 +259,15 @@ def main() -> int:
     if "needs-human" in issue_labels:
         warnings.append(f"Issue #{issue_number} помечен needs-human.")
 
-    scope = parse_scope(sections.get("scope", ""))
-    if not scope:
+    scope = [] if is_epic else parse_scope(sections.get("scope", ""))
+    if not is_epic and not scope:
         failures.append(f"В issue #{issue_number} не удалось разобрать Scope.")
 
     entries: list[tuple[str, str]] = []
-    if scope:
-        try:
-            entries = changed_entries(base)
-        except RuntimeError as exc:
-            failures.append(f"Не удалось получить diff: {exc}")
+    try:
+        entries = changed_entries(base)
+    except RuntimeError as exc:
+        failures.append(f"Не удалось получить diff: {exc}")
 
     scope_failures: list[str] = []
     protected_failures: list[str] = []
@@ -221,7 +276,7 @@ def main() -> int:
         if is_build_artifact(path):
             failures.append(f"В diff попал артефакт сборки: {path}")
             continue
-        if not allowed(path, scope):
+        if scope and not allowed(path, scope):
             scope_failures.append(f"Файл вне Scope: `{path}`")
         if is_protected(path):
             protected_failures.append(f"Изменён защищённый файл пайплайна: `{path}`")
@@ -249,9 +304,17 @@ def main() -> int:
         warnings.extend(protected_failures)
         warnings.extend(asset_failures)
     else:
-        failures.extend(scope_failures)
         failures.extend(protected_failures)
         failures.extend(asset_failures)
+        if scope_failures and deviation_reason(body):
+            warnings.append("Diff шире ожидаемого Scope — причина указана в PR:")
+            warnings.extend(scope_failures)
+        elif scope_failures:
+            failures.append(
+                "Diff выходит за ожидаемый Scope. Не правь issue: добавь в PR раздел "
+                "`## Изменения Scope` с причиной."
+            )
+            failures.extend(scope_failures)
 
     failures.extend(secret_failures)
     failures.extend(proof_failures)
@@ -265,7 +328,8 @@ def main() -> int:
         print(f"\nPR guard: {len(failures)} ошибок.")
         return 1
 
-    print(f"PR guard: ok, issue #{issue_number}, изменено файлов: {len(entries)}.")
+    kind = "эпик" if is_epic else "issue"
+    print(f"PR guard: ok, {kind} #{issue_number}, изменено файлов: {len(entries)}.")
     return 0
 
 

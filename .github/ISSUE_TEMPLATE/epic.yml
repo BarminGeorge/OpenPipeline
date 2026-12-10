@@ -1,22 +1,28 @@
 name: Epic
-description: Результат, который раскладывается на несколько задач
-title: "epic: "
+description: Видимый результат, который раскладывается на несколько задач
+title: "[EPIC] "
 labels: ["kind:epic", "state:triage"]
 body:
   - type: markdown
     attributes:
       value: |
-        Эпик — один видимый результат над задачами. Он не получает `agent-ok`,
-        не идёт в очередь автора и не имеет своего PR. Дети заполняют `Epic`.
-        После merge всех детей человек прогоняет `Visual proof` и закрывает эпик.
+        Эпик — контейнер с одним видимым результатом. Подзадачи привязываются
+        нативной связью parent, блокеры — blocked-by. Эпик живёт в ветке `epic/<номер>-<slug>` и одном финальном
+        PR в `main`; merge этого PR закрывает эпик. В списках эпик виден по
+        префиксу `[EPIC]`; `Priority` ставится только эпику — порядок работы
+        задаёт карта, а не задачи.
+
         Правила — `.opencode/skills/task-authoring/SKILL.md`, приёмка — `.opencode/skills/visual-proof/SKILL.md`.
+
+        Эпик — строка дорожной карты: `Scope` и `Size` нужны `make roadmap`,
+        чтобы видеть фронт работ и объём.
 
   - type: textarea
     id: goal
     attributes:
       label: Goal
-      description: Один результат эпика, который человек проверит.
-      placeholder: "Пример: экран настроек работает целиком."
+      description: Один видимый результат, который человек проверит после всех подзадач.
+      placeholder: "Например: на карте видна смена эпох с разными ландшафтами."
     validations:
       required: true
 
@@ -24,19 +30,28 @@ body:
     id: context
     attributes:
       label: Context
-      description: Документы, issue и ссылки. Что нужно понять перед разбивкой.
-      placeholder: "docs/design/settings.md, src/settings/"
+      description: Документы, issue и ключевые файлы. Как устроено сейчас и какой разрыв закрываем.
+      placeholder: "docs/design/ui.md §2, src/..."
     validations:
       required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Модули и папки, которые эпик трогает. Грубо, для карты — не контракт PR guard.
+      placeholder: |
+        src/app/
+        src/game/
 
   - type: textarea
     id: acceptance
     attributes:
       label: Acceptance criteria
-      description: Что человек увидит на финальной приёмке.
+      description: Что человек увидит на финальном состоянии и что не должно сломаться.
       placeholder: |
-        - [ ] Все настройки сохраняются
-        - [ ] Ошибки видны пользователю
+        - [ ] Переключение эпохи меняет ландшафт на экране
+        - [ ] Старые запуски и тесты не сломаны
     validations:
       required: true
 
@@ -44,22 +59,13 @@ body:
     id: visual_proof
     attributes:
       label: Visual proof
-      description: Как показать финальный результат (HTML/скриншот/артефакт).
+      description: Markdown-пруф финального состояния для GitHub (mermaid для схем) и команда сборки.
       placeholder: |
         visual
-        python tools/proof.py --issue <эпик> --shot final=$env:TEMP\final.png
-        $env:TEMP\proof\<эпик>.html: экран настроек целиком.
+        python tools/proof.py --issue <эпик> --base origin/main --mermaid arch=docs/design/architecture/layers.mmd
+        $env:TEMP\{{TEMP_SLUG}}\proof\<эпик>.md: постится комментарием к финальному PR.
     validations:
       required: true
-
-  - type: textarea
-    id: subtasks
-    attributes:
-      label: Subtasks
-      description: Задачи эпика. Обновляй после создания.
-      placeholder: |
-        - [ ] #12 - экран настроек
-        - [ ] #13 - сохранение и миграция
 
   - type: textarea
     id: non_goals
@@ -72,11 +78,11 @@ body:
     attributes:
       label: Area
       options:
-        - docs
-        - infra
         - ui
         - api
         - data
+        - docs
+        - infra
     validations:
       required: true
 
@@ -92,8 +98,20 @@ body:
     validations:
       required: true
 
+  - type: dropdown
+    id: size
+    attributes:
+      label: Size
+      description: Объём эпика в агент-сессиях. Нужен карте для объёма и критического пути.
+      options:
+        - S
+        - M
+        - L
+    validations:
+      required: true
+
   - type: textarea
     id: agent_notes
     attributes:
       label: Agent notes
-      description: Риски и ссылки для декомпозиции.
+      description: Как раскладывать подзадачи, порядок и известные ловушки.

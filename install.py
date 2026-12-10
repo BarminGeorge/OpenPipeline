@@ -96,7 +96,7 @@ def copy_entry(entry: str, target: Path, values: dict, force: bool) -> list[str]
         if not path.is_file():
             continue
         rel = path.relative_to(TEMPLATE_ROOT)
-        if path.name in EXCLUDE_FILES:
+        if path.parent == TEMPLATE_ROOT and path.name in EXCLUDE_FILES:
             continue
         lines.append(copy_file(path, target / rel, values, force))
     return lines

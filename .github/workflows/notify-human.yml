@@ -1,0 +1,63 @@
+name: notify-human
+
+on:
+  issues:
+    types: [labeled]
+  pull_request_target:
+    types: [labeled]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  notify:
+    if: github.event.label.name == 'needs-human'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          PIPELINE_HUMAN: ${{ vars.PIPELINE_HUMAN || '{{HUMAN}}' }}
+        with:
+          script: |
+            const human = process.env.PIPELINE_HUMAN;
+            const isPr = Boolean(context.payload.pull_request);
+            const number = context.issue.number;
+            const { owner, repo } = context.repo;
+
+            // Агенты ходят под аккаунтом человека, поэтому self-mention не
+            // уведомляет. Комментарий от github-actions[bot] — другой актор,
+            // и упоминание доходит до человека. Запрос ревью не нужен: PR
+            // создаёт тот же аккаунт, а GitHub запрещает звать автора.
+            async function humanReason() {
+              for (let attempt = 0; attempt < 3; attempt++) {
+                const comments = await github.paginate(github.rest.issues.listComments, {
+                  owner, repo, issue_number: number, per_page: 100,
+                });
+                for (let i = comments.length - 1; i >= 0; i--) {
+                  const body = (comments[i].body || '').trim();
+                  if (!/^human:/i.test(body)) continue;
+                  const dash = body.indexOf(' — ');
+                  const reason = dash >= 0 ? body.slice(dash + 3).trim() : '';
+                  if (reason) return reason;
+                }
+                await new Promise((resolve) => setTimeout(resolve, 2000));
+              }
+              return '';
+            }
+
+            let reason = '';
+            try {
+              reason = await humanReason();
+            } catch (error) {
+              core.warning(`не удалось прочитать причину: ${error.message}`);
+            }
+
+            const fallback = isPr
+              ? 'посмотри PR — нужно твоё решение.'
+              : 'посмотри задачу — нужно твоё решение.';
+
+            await github.rest.issues.createComment({
+              owner, repo, issue_number: number,
+              body: `@${human}, ${reason || fallback}`,
+            });

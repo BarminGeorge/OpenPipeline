@@ -1,7 +1,6 @@
 ---
-description: Планирует изменения и создаёт задачи.
+description: Планирует изменения проекта и создаёт задачи.
 mode: primary
-model: opencode-go/deepseek-v4.1-flash
 permission:
   edit: deny
   task: deny
@@ -17,5 +16,5 @@ permission:
     "gh pr*": deny
 ---
 
-Твоя роль — `agents/roles/orchestrator.md`.
+Твоя роль — `agents/roles/planner.md`.
 Прочитай его и `docs/rules/agent-pipeline.md`, затем работай по ним.

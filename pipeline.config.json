@@ -11,10 +11,12 @@
     "agents/pr_guard.py",
     "agents/check_docs.py",
     "tools/proof.py",
+    "tools/labels.py",
     "Makefile",
     "pipeline.config.json"
   ],
   "protected_prefixes": [".github/workflows/"],
   "build_artifacts": ["target/", "dist/", "build/", "node_modules/", "out/"],
-  "visual_proof_required_for": ["src/", "app/", "lib/", "assets/", "public/"]
+  "visual_proof_required_for": ["src/", "app/", "lib/", "assets/", "public/"],
+  "reviewed_assets": []
 }

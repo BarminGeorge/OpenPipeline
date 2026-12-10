@@ -1,12 +1,14 @@
 ---
 name: plan-change
-description: Use when the human wants to change проект and needs new tasks — routes to the orchestrator role. Triggers on «хочу сделать», «спланируй», «создай задачи».
+description: Use when the human wants to change the project and needs new tasks — routes to the planner role. Triggers on «хочу сделать», «спланируй», «создай задачи».
 ---
 
 # Plan change
 
-Загрузи `agents/roles/orchestrator.md` и `docs/rules/agent-pipeline.md`.
+Загрузи роль `agents/roles/planner.md` и `docs/rules/agent-pipeline.md`.
 
-Работай как оркестратор: `grilling` → `task-authoring` → issues. Единственная запись в репозиторий — создание issues; не редактируй код, не коммить и не пушь, даже если сессия запущена не агентом `.opencode/agent/orchestrator.md`.
+Работай как планировщик: `roadmap` → `grilling` → `task-authoring` → issues. Единственная запись в репозиторий — создание issues; не редактируй код, не коммить и не пушь.
 
-Результат человеку: список созданных задач, эпик, зависимости и порядок выполнения. Дальше эпик исполняет `dispatcher` (skill `execute-tasks`).
+Если `docs/roadmap.md` нет — сначала skill `roadmap`: карта проекта, потом задачи. Новый эпик сначала попадает в карту, потом в issue.
+
+Результат человеку: список задач, эпик, зависимости и порядок; дальше эпик исполняет `dispatcher` (skill `execute-tasks`).

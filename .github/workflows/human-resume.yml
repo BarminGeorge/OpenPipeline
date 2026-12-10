@@ -1,0 +1,181 @@
+name: human-resume
+
+on:
+  issue_comment:
+    types: [created]
+  issues:
+    types: [unlabeled]
+  pull_request_target:
+    types: [unlabeled]
+  pull_request_review:
+    types: [submitted]
+  pull_request_review_comment:
+    types: [created]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  resume:
+    if: >-
+      (github.event_name == 'issue_comment' &&
+        (contains(github.event.comment.body, '/resume') ||
+         contains(github.event.comment.body, '/rework') ||
+         contains(github.event.comment.body, 'review: changes'))) ||
+      (github.event_name == 'pull_request_review') ||
+      (github.event_name == 'pull_request_review_comment') ||
+      ((github.event_name == 'issues' || github.event_name == 'pull_request_target') &&
+        github.event.label.name == 'needs-human')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          PIPELINE_HUMAN: ${{ vars.PIPELINE_HUMAN || '{{HUMAN}}' }}
+        with:
+          script: |
+            const human = process.env.PIPELINE_HUMAN;
+            const payload = context.payload;
+            const event = context.eventName;
+            const { owner, repo } = context.repo;
+
+            let number;
+            let isPr;
+            let fromComment = false;
+
+            if (event === 'issue_comment') {
+              if (payload.comment.user.login !== human) {
+                core.notice(`/resume ignored: ${payload.comment.user.login} is not ${human}`);
+                return;
+              }
+              if (!/(?:\/resume\b|\/rework\b|review:\s*changes\b)/im.test(payload.comment.body || '')) return;
+              number = payload.issue.number;
+              isPr = Boolean(payload.issue.pull_request);
+              fromComment = true;
+            } else if (event === 'pull_request_review') {
+              if (payload.review.user.login !== human) {
+                core.notice(`review ignored: ${payload.review.user.login} is not ${human}`);
+                return;
+              }
+              if (!String(payload.pull_request.head.ref || '').startsWith('epic/')) return;
+              number = payload.pull_request.number;
+              isPr = true;
+              fromComment = true;
+            } else if (event === 'pull_request_review_comment') {
+              if (payload.comment.user.login !== human) {
+                core.notice(`review comment ignored: ${payload.comment.user.login} is not ${human}`);
+                return;
+              }
+              if (!String(payload.pull_request.head.ref || '').startsWith('epic/')) return;
+              number = payload.pull_request.number;
+              isPr = true;
+              fromComment = true;
+            } else if (event === 'pull_request_target') {
+              number = payload.pull_request.number;
+              isPr = true;
+            } else if (event === 'issues') {
+              number = payload.issue.number;
+              isPr = false;
+            } else {
+              return;
+            }
+
+            const linkedIssues = new Set();
+            const linkedPrs = new Set();
+
+            function closesNumbers(text) {
+              const found = [];
+              const re = /Closes\s+#(\d+)/gi;
+              let match;
+              while ((match = re.exec(text || ''))) found.push(Number(match[1]));
+              return found;
+            }
+
+            if (isPr) {
+              const { data: pr } = await github.rest.pulls.get({
+                owner, repo, pull_number: number,
+              });
+              for (const n of closesNumbers(pr.body)) linkedIssues.add(n);
+            } else {
+              const head = String(number);
+              const prs = await github.paginate(github.rest.pulls.list, {
+                owner, repo, state: 'open', per_page: 100,
+              });
+              for (const pr of prs) {
+                const closes = new RegExp(`Closes\\s+#${number}\\b`, 'i').test(pr.body || '');
+                const branch = pr.head.ref === head || pr.head.ref.startsWith(`${head}/`) || pr.head.ref.startsWith(`${head}-`);
+                if (closes || branch) linkedPrs.add(pr.number);
+              }
+            }
+
+            async function stateOf(n) {
+              const { data } = await github.rest.issues.get({ owner, repo, issue_number: n });
+              return {
+                state: data.state,
+                labels: data.labels.map((l) => (typeof l === 'string' ? l : l.name)),
+              };
+            }
+
+            const acted = [];
+
+            async function resumeIssue(n, requireWaiting) {
+              const { state, labels } = await stateOf(n);
+              if (state !== 'open') return;
+              if (requireWaiting && !labels.includes('needs-human')) return;
+              let next = labels.filter((l) => l !== 'needs-human' && !l.startsWith('claim:'));
+              const isReview = labels.includes('state:review');
+              const isEpic = labels.includes('kind:epic');
+              if (isEpic) {
+                next = next.filter((l) => l !== 'state:ready' && l !== 'state:review');
+                if (!next.includes('state:triage')) next.push('state:triage');
+              } else if (!isReview) {
+                next = next.filter((l) => l !== 'state:triage');
+                if (!next.includes('state:ready')) next.push('state:ready');
+              }
+              await github.rest.issues.update({
+                owner, repo, issue_number: n, labels: next, assignees: [],
+              });
+              acted.push(n);
+              core.info(`resumed issue #${n}: ${next.join(', ')}`);
+            }
+
+            async function resumePr(n, requireWaiting) {
+              const { state, labels } = await stateOf(n);
+              if (state !== 'open') return;
+              if (requireWaiting && !labels.includes('needs-human')) return;
+              const next = labels.filter((l) => l !== 'needs-human');
+              await github.rest.issues.update({
+                owner, repo, issue_number: n, labels: next, assignees: [],
+              });
+              acted.push(n);
+              core.info(`resumed PR #${n}`);
+            }
+
+            // Для явного сигнала (review, /resume, review: changes) нужен
+            // активный needs-human, иначе это случайный повтор и трогать уже
+            // взятую задачу нельзя. Для события unlabeled само снятие метки и
+            // есть сигнал: primary восстанавливаем безусловно, связанные —
+            // только если у них ещё стоит needs-human.
+            if (fromComment) {
+              const current = await stateOf(number);
+              if (!(current.state === 'open' && current.labels.includes('needs-human'))) {
+                core.notice('/resume: нет активного needs-human, ничего не меняю');
+                return;
+              }
+            }
+
+            if (isPr) {
+              await resumePr(number, fromComment);
+            } else {
+              await resumeIssue(number, fromComment);
+            }
+
+            for (const n of linkedIssues) await resumeIssue(n, true);
+            for (const n of linkedPrs) await resumePr(n, true);
+
+            if (event === 'issue_comment' && acted.length > 0) {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: number,
+                body: `@${human} — принял возврат, продолжаю пайплайн. Снято: ${acted.map((n) => `#${n}`).join(', ')}.`,
+              });
+            }

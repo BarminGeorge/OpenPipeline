@@ -1,6 +1,6 @@
 # Роли
 
-Каждая роль имеет собственный пайплайн. Общая оркестрация — в `docs/rules/agent-pipeline.md`.
+Каждая роль задаёт очередность действий; «как делать» — в скиллах `.opencode/skills/`. Общая оркестрация — `docs/rules/agent-pipeline.md`.
 
 Роль передаётся агентом `.opencode/agent/<role>.md`: сессия стартует пустой, агент читает `agents/roles/<role>.md` и общие правила.
 
@@ -12,7 +12,7 @@
 4. Не хватает данных — попроси явно и не начинай пайплайн.
 5. Всё есть — начинай с первого шага.
 
-- [orchestrator.md](orchestrator.md) — запрос человека → grilling → задачи.
+- [planner.md](planner.md) — запрос человека → grilling → задачи.
 - [dispatcher.md](dispatcher.md) — эпик → дети → author → reviewer → fixer → человек.
 - [author.md](author.md) — issue → тесты → код → PR.
 - [reviewer.md](reviewer.md) — чистое ревью PR.

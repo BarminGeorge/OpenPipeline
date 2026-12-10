@@ -1,0 +1,52 @@
+[
+  {
+    "name": "state:triage",
+    "color": "ededed",
+    "description": "Новая задача, требует триажа"
+  },
+  {
+    "name": "state:ready",
+    "color": "0e8a16",
+    "description": "Готова к работе агента"
+  },
+  {
+    "name": "state:review",
+    "color": "1d76db",
+    "description": "PR открыт, ждёт ревью"
+  },
+  {
+    "name": "claim:dispatcher",
+    "color": "5319e7",
+    "description": "Эпик ведёт dispatcher"
+  },
+  {
+    "name": "claim:author",
+    "color": "fbca04",
+    "description": "Задачу пишет author"
+  },
+  {
+    "name": "claim:reviewer",
+    "color": "1d76db",
+    "description": "Задачу ревьюит reviewer"
+  },
+  {
+    "name": "claim:fixer",
+    "color": "d93f0b",
+    "description": "Правки по ревью делает fixer"
+  },
+  {
+    "name": "kind:epic",
+    "color": "8b5cf6",
+    "description": "Эпик: видимый результат над задачами"
+  },
+  {
+    "name": "needs-human",
+    "color": "e99695",
+    "description": "Не отдавать агенту: нужно решение человека"
+  },
+  {
+    "name": "scope:override",
+    "color": "fef2c0",
+    "description": "Разрешить защищённые пути, ставит человек"
+  }
+]

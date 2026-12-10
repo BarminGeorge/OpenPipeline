@@ -31,12 +31,14 @@ DEFAULTS: dict = {
         "agents/pr_guard.py",
         "agents/check_docs.py",
         "tools/proof.py",
+        "tools/labels.py",
         "Makefile",
         "pipeline.config.json",
     ],
     "protected_prefixes": [".github/workflows/"],
     "build_artifacts": ["target/", "dist/", "build/", "node_modules/", "out/"],
     "visual_proof_required_for": ["src/", "app/", "lib/", "assets/", "public/"],
+    "reviewed_assets": [],
 }
 
 
@@ -64,6 +66,7 @@ PROTECTED_PATHS = tuple(CONFIG["protected_paths"])
 PROTECTED_PREFIXES = tuple(CONFIG["protected_prefixes"])
 BUILD_ARTIFACTS = tuple(CONFIG["build_artifacts"])
 VISUAL_PROOF_REQUIRED_FOR = tuple(CONFIG["visual_proof_required_for"])
+REVIEWED_ASSETS = tuple(CONFIG["reviewed_assets"])
 
 
 def main(argv: list[str]) -> int:

@@ -17,24 +17,39 @@ except ImportError:  # pragma: no cover - module style invocation
 STATE_LABELS = [
     "state:triage",
     "state:ready",
-    "state:claimed",
     "state:review",
-    "state:blocked",
 ]
 
 STATE_PRIORITY = [
-    "state:claimed",
     "state:review",
-    "state:blocked",
     "state:ready",
     "state:triage",
 ]
+
+# A claim is a role label on top of the lifecycle: a task keeps state:ready
+# and gets claim:author while it is being worked. No timestamps in labels;
+# the TTL is measured from issue/PR activity.
+CLAIM_LABELS = ["claim:dispatcher", "claim:author", "claim:reviewer", "claim:fixer"]
+CLAIM_TTL_HOURS = {
+    "claim:dispatcher": 24,
+    "claim:author": 12,
+    "claim:reviewer": 12,
+    "claim:fixer": 12,
+}
+
+
+def claim_label(labels: list[str]) -> str | None:
+    return next((label for label in labels if label.startswith("claim:")), None)
+
+
+def claim_role(labels: list[str]) -> str | None:
+    label = claim_label(labels)
+    return label.split(":", 1)[1] if label else None
 
 PRIORITY_ORDER = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
 SIZE_ORDER = {"S": 0, "M": 1, "L": 2}
 PRIORITIES = ["P0", "P1", "P2", "P3"]
 SIZES = ["S", "M", "L"]
-AUTONOMY = ["agent-ok", "needs-human"]
 
 
 def parse_sections(body: str) -> dict[str, str]:
