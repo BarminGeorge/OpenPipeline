@@ -21,7 +21,7 @@ description: Процедура ревью: что проверить в PR, к�
 
 ## Как оформить
 
-Замечания — одним **GitHub review** (`pulls/{pr}/reviews`), не россыпью комментариев: так видны inline-треды и заголовок ревью. Вердикт для `agents/pipeline` — отдельно (п. 5).
+Замечания — одним **GitHub review** (`pulls/{pr}/reviews`), не россыпью комментариев: так видны inline-треды и заголовок ревью. Вердикт для `agents/pipeline` — отдельно (п. 6).
 
 1. Собери замечания с `path` и строкой из diff (`gh pr diff <PR>`). Строка должна попадать в изменённый хунк, иначе `Line could not be resolved`; новая строка — `side: "RIGHT"`, удалённая — `"LEFT"`.
 2. Тело замечания — ровно так:
@@ -36,13 +36,26 @@ description: Процедура ревью: что проверить в PR, к�
    - другой аккаунт → `APPROVE` при чистом ревью, `REQUEST_CHANGES` при блокерах;
    - тот же аккаунт (агенты ходят под автором) → `COMMENT`: GitHub запрещает approve на своём PR. Approve в UI ставит человек.
 
-4. Отправь review (PowerShell):
+4. Заголовок review — первая строка `body`: отдельного title у review нет. Номер — число прошлых вердиктов + 1:
 
 ```bash
+gh api "repos/<owner>/<repo>/issues/<PR>/comments" --paginate \
+  --jq '[.[] | select(.body | test("^review: (approve|changes)"))] | length + 1'
+```
+
+- чисто → `# ✅ APPROVE — ревью <номер>`
+- блокеры → `# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью <номер>`
+
+5. Отправь review (PowerShell):
+
+```bash
+$n = gh api "repos/<owner>/<repo>/issues/<PR>/comments" --paginate `
+  --jq '[.[] | select(.body | test("^review: (approve|changes)"))] | length + 1'
+$verdict = "✅ APPROVE"   # или "❌ НУЖНЫ ИЗМЕНЕНИЯ"
 $payload = @{
   commit_id = "<head sha>"
   event     = "COMMENT"   # или APPROVE / REQUEST_CHANGES, если автор PR — другой аккаунт
-  body      = "Короткий итог: что проверено и что мешает мержу."
+  body      = "# $verdict — ревью $n`n`nКороткий итог: что проверено и что мешает мержу."
   comments  = @(
     @{
       path = "src/app/main.py"
@@ -59,9 +72,9 @@ gh api "repos/<owner>/<repo>/pulls/<PR>/reviews" --input $file
 
    Строка не резолвится — перенеси это замечание в `body`, остальные оставь inline.
 
-5. Отдельный комментарий `review: approve` или `review: changes <summary>`: его читает `agents/pipeline`, тела reviews туда не попадают. Без него пайплайн не сдвинется.
-6. Ревью у автора PR не запросишь; человека зовёт роль через `agents/pipeline pr-human`.
-7. На повторном ревью закрой исправленные треды и треды с принятым `fix: rejected`:
+6. Отдельный комментарий `review: approve` или `review: changes <summary>`: его читает `agents/pipeline`, тела reviews туда не попадают. Без него пайплайн не сдвинется.
+7. Ревью у автора PR не запросишь; человека зовёт роль через `agents/pipeline pr-human`.
+8. На повторном ревью закрой исправленные треды и треды с принятым `fix: rejected`:
 
 ```bash
 gh api graphql -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}' -f id=<threadId>
