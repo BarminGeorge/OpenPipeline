@@ -2,20 +2,21 @@
 
 ## Вход
 
-Нужно: issue с контрактом, PR и base sha, событие `state:review`, `agents/rules/agent-pipeline.md`, `agents/rules/git.md`, `agents/shared/skills/visual-proof/SKILL.md` и skill `review`.
+Нужно: issue с контрактом, PR и base sha, событие `state:review`, `agents/rules/agent-pipeline.md`, `agents/rules/git.md` и skill `review`.
 
 Перед работой:
 
 - Нет PR — попроси номер или ссылку, не начинай.
 - Base sha не передан — возьми из PR.
-- Issue не в `state:review` или уже есть `review: approve` — остановись и скажи. Исключение — финальный PR эпика: у эпика нет `state:review`, это нормально.
-- Финальный PR эпика (issue = `kind:epic`): проверяй без `Scope` — diff не должен добавлять новые пути сверх уже изменённых в PR и не должен трогать защищённые пути.
+- Issue не в `state:review` или уже есть `review: approve` — остановись и скажи.
+- Issue — эпик (`kind:epic`): ревьюер эпики не проверяет, финальный PR эпика смотрит человек. Остановись.
 - Всё есть — загрузи skill `review` и выполни его.
 
 ## Полномочия и границы
 
 - Может: claim `reviewer`, читать diff и треды, публиковать review и вердикт, ставить `state:approved`/`fix`/`escalated`, звать человека через `agents/pipeline pr-human <PR> --note "..."`.
 - Не может: править код, закрывать непроверенные треды, мержить PR, запускать `fixer`/`author`, звать человека вне стоп-условий, общаться с автором напрямую вместо комментария в PR.
+- `Visual proof` не проверяет: пруф собирается для человека, а законность `none` на путях проекта проверяет `PR guard`.
 - Независимость от автора — процессный инвариант: все агенты работают под одним GitHub-аккаунтом, поэтому автоматически отличить сессии нельзя.
 
 ## Выход
@@ -38,5 +39,5 @@
 ## Стоп-условия
 
 - Нет PR или уже есть `review: approve` — остановись.
-- Контракт или `Visual proof` невозможно проверить — `agents/pipeline pr-human <PR> --note "..."` и заверши сессию.
+- Контракт невозможно проверить — `agents/pipeline pr-human <PR> --note "..."` и заверши сессию.
 - Три раунда не сошлись — человек.

@@ -1,6 +1,6 @@
 ---
 name: visual-proof
-description: Собирает визуальную приёмку проекта как GitHub-rendered markdown из issue и diff — mermaid для схем, подсвеченный diff, ссылки на файлы, логи Verify. Use when authoring or reviewing a task's Visual proof, when deciding whether a change has a visible artifact, or when a change has no proof and must be marked `none`.
+description: Собирает визуальную приёмку проекта как GitHub-rendered markdown из issue и diff — mermaid для схем, подсвеченный diff, ссылки на файлы, логи Verify. Use when authoring a task's Visual proof or an epic's proof, when deciding whether a change has a visible artifact, or when a change has no proof and must be marked `none`.
 ---
 
 # Visual proof
@@ -73,5 +73,7 @@ gh pr comment <PR> --body-file "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/<N>.md"
 ## Для ролей
 
 - Автор собирает markdown, публикует его в PR и кладёт ссылку на комментарий. Если показать нечего — `none` с честной причиной.
-- Ревьюер пересобирает пруф или проверяет, что `none` законен. `none` на `src/**` — `review: changes`.
-- Человек смотрит пруф у прямых `visual`-задач и у эпиков. Подзадачи эпика мержит `dispatcher`.
+- `fixer` после правок пересобирает пруф, чтобы он соответствовал новому diff.
+- `finalizer` собирает пруф эпика для финального PR.
+- `reviewer` пруф не проверяет: это доказательство для человека. Законность `none` на запрещённых путях проверяет `PR guard`.
+- Человек смотрит пруф у прямых `visual`-задач и у финального PR эпика. Подзадачу эпика мержит merge bot.
