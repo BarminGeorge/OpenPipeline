@@ -21,7 +21,7 @@ agents/
 ## Вход в роль
 
 1. Событие GitHub запускает бота по метке `state:*`.
-2. Прочитай свой `agents/<role>/role.md`, `agents/rules/agent-pipeline.md` и скиллы из `agents/<role>/skills/` и `agents/shared/skills/`.
+2. Прочитай свой `agents/<role>/role.md` и `agents/rules/agent-pipeline.md`; роль назовёт нужный skill, не читай все скиллы сразу.
 3. Проверь вход из раздела «Вход».
 4. Не хватает данных — напиши в issue/PR и заверши сессию.
 5. Всё есть — сделай один переход, поставь следующий `state:*` и заверши сессию.

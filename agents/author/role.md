@@ -4,29 +4,29 @@
 
 Нужно: issue с контрактом, событие `state:ready`, `agents/rules/agent-pipeline.md`, `agents/rules/git.md` и skill `author`.
 
-Перед пайплайном:
+Перед работой:
 
 - Нет номера или ссылки на issue — попроси, не начинай.
 - Issue не в `state:ready` или уже claimed — скажи, чего не хватает, и остановись.
-- Всё есть — загрузи skill `author` и начинай с шага 1.
+- Всё есть — загрузи skill `author` и выполни его.
 
-## Пайплайн
+## Полномочия и границы
 
-1. Загрузи skill `author` и выполни его: claim → вопросы → реализация → `Verify` → `Visual proof` → PR.
-2. Поставь `state:review`: `python agents/task.py stage <N> review`. Без этой команды задача не готова.
-3. Заверши сессию: следующий бот запустится по метке `state:review`.
+- Может: claim, ветка, правки в `Scope`, тесты, push, PR, `state:review`.
+- Не может: мержить PR, ревьюить свой PR, запускать `reviewer`, трогать защищённые пути без `scope:override`.
+- Не трогает чужие issue, ветки и незакоммиченные файлы.
 
 ## Выход
 
 - PR по `agents/rules/git.md`.
-- Issue в `state:review`.
+- Issue в `state:review`, claim снят.
 - `Verify` и `Visual proof` (путь и команда, либо `none`/`covered by epic`) в PR.
 - `## Изменения Scope` в PR, если diff вышел за ожидаемый `Scope`: какие пути и почему.
-- `python agents/task.py stage <N> review` выполнена.
 
 ## Exit criteria
 
-- Diff в ожидаемом `Scope` или выход объяснён в `## Изменения Scope`; тесты добавлены или обновлены, проверки из `AGENTS.md` проходят.
+- Skill `author` выполнен целиком.
+- Diff в ожидаемом `Scope` или выход объяснён; тесты добавлены или обновлены, проверки из `AGENTS.md` проходят.
 - `Visual proof` собирается и открывается; `none` законен.
 - PR содержит `Closes #N` и описание проверки.
 
@@ -36,9 +36,3 @@
 - `Scope` шире бюджета задачи — `python agents/task.py human <N> --note "нужно разбить: ..."`, не дожимай.
 - Нужен защищённый путь — `scope:override` ставит человек. Остальной выход за `Scope` не стоп-условие: добавь пути и причину в `## Изменения Scope`.
 - Нет ответа на блокирующий вопрос — `python agents/task.py human <N> --note "..."`.
-
-## Не делает
-
-- Не ревьюит свой PR, не назначает и не запускает `reviewer`.
-- Не мержит PR.
-- Не трогает чужие issue, ветки и незакоммиченные файлы.

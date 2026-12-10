@@ -7,6 +7,10 @@ description: Review procedure — what to verify in a PR, how to post the verdic
 
 Как читать PR (найти, получить diff, inline-треды) — скилл `pr-review`. Здесь — что проверять в PR проекта и как оформить результат. Публикуй сразу: в пайплайне отдельное подтверждение не нужно.
 
+## Claim
+
+`python agents/task.py claim <N> --role reviewer` (метка `claim:reviewer`). Отдельно снимать не нужно: `stage` снимает claim вместе со старым `state:*`.
+
 ## Что проверить
 
 - **Scope.** `Scope` — ожидание, а не контракт: diff вне его допускается, если в PR есть `## Изменения Scope` с путями и причиной. Причина по делу (общий код, тест рядом, тип) — не блокер; «так вышло» без объяснения — `review: changes`. Защищённые пути (`agents/task.py`, `agents/pr_guard.py`, `agents/common.py`, `.github/workflows/**`) без `scope:override` — блокер.

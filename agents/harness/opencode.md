@@ -2,8 +2,16 @@
 
 Запускай OpenCode из GitHub Actions, локального watcher или вручную по метке.
 
+С адаптером ниже роль задаётся агентом, а первым сообщением грузится скилл:
+
 ```powershell
-opencode run "Ты author в OpenPipeline. issue: #12. Прочитай agents/author/role.md, agents/rules/agent-pipeline.md и agents/rules/events.md. Сделай переход, поставь следующий state:* и заверши сессию."
+opencode run --agent author "issue: #12. Загрузи skill author и выполни переход."
+```
+
+Без адаптера роль и правила читаются как файлы, а `role.md` называет нужный skill:
+
+```powershell
+opencode run "Ты author в OpenPipeline. issue: #12. Прочитай agents/author/role.md, agents/rules/agent-pipeline.md и agents/rules/events.md. Загрузи skill, который назовёт role.md. Сделай переход, поставь следующий state:* и заверши сессию."
 ```
 
 OpenCode читает `AGENTS.md`. Скиллы из `agents/` по умолчанию не регистрируются: нативный `skill` видит только `.opencode/skills`, `.claude/skills`, `.agents/skills`, глобальные каталоги и явные `skills` из конфига. Без адаптера роль называет skill, а агент читает `SKILL.md` обычным `read` по пути.
