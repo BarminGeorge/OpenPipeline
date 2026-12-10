@@ -17,7 +17,7 @@ description: Планирует один эпик из готовой дорож
 ## Шаги
 
 1. Найди эпик: `gh issue view <N> --json number,title,body,labels,milestone`. Проверь `kind:epic` и что он открыт.
-2. Загрузи skill `grilling`: выясни результат, границы, приёмку, зависимости и риски. Сохрани `Goal`, `Scope`, `Size`, `Priority` и milestone; `Wave` не меняй без явной просьбы.
+2. Загрузи skill `grilling`: выясни проблему, результат, границы, приёмку, зависимости и риски. Сохрани `Goal`, `Scope`, `Size`, `Priority` и milestone; `Wave` не меняй без явной просьбы.
 3. Ясности нет — верни открытые вопросы и остановись.
 4. По skill `task-authoring` обнови **существующий** issue эпика полным контрактом (`gh issue edit <N> --body-file <file>`): `Context`, `Acceptance criteria`, `Visual proof`, `Non-goals`.
 5. Покажи человеку список задач, зависимости и порядок.
