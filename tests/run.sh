@@ -157,6 +157,9 @@ assert_eq "failed" "$(checks_state '{"statusCheckRollup":[{"conclusion":"FAILURE
 assert_eq "ok" "$(checks_state '{"statusCheckRollup":[{"conclusion":"SUCCESS"}]}')" "checks ok"
 assert_eq "pending" "$(checks_state '{"statusCheckRollup":[]}')" "checks empty pending"
 assert_eq "pending" "$(checks_state '{}')" "checks missing pending"
+REQUIRE_CHECKS=false
+assert_eq "ok" "$(checks_state '{"statusCheckRollup":[]}')" "checks empty allowed"
+REQUIRE_CHECKS=true
 
 assert_eq "1767225600" "$(epoch_of 2026-01-01T00:00:00Z)" "epoch iso"
 assert_eq "1767225600" "$(epoch_of 2026-01-01T00:00:00.123Z)" "epoch fractional"

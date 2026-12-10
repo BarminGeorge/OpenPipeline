@@ -14,5 +14,6 @@
   "build_artifacts": ["target/", "dist/", "build/", "node_modules/", "out/"],
   "visual_proof_required_for": ["src/", "app/", "lib/", "assets/", "public/"],
   "reviewed_assets": [],
+  "require_checks": true,
   "required_checks": ["pr-guard", "check"]
 }

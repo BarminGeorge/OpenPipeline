@@ -12,6 +12,7 @@ DEFAULT_CONFIG='{
   "default_branch": "main",
   "human": "owner",
   "temp_slug": "agent-pipeline",
+  "require_checks": true,
   "areas": ["docs", "infra", "ui", "api", "data"],
   "protected_paths": [
     "agents/lib.sh",
@@ -70,6 +71,8 @@ DEFAULT_BRANCH="$(cfg default_branch)"
 TEMP_SLUG="$(cfg temp_slug)"
 AREAS="$(cfg areas)"
 HUMAN="${PIPELINE_HUMAN:-${HUMAN:-$(cfg human)}}"
+REQUIRE_CHECKS="$(cfg require_checks)"
+[[ -n "$REQUIRE_CHECKS" ]] || REQUIRE_CHECKS=true
 mapfile -t PROTECTED_PATHS < <(cfg_list protected_paths)
 mapfile -t PROTECTED_PREFIXES < <(cfg_list protected_prefixes)
 mapfile -t BUILD_ARTIFACTS < <(cfg_list build_artifacts)
@@ -470,9 +473,16 @@ update_table_note() {
 checks_state() {
   local rows status conclusion
   rows=$(jq -r '(.statusCheckRollup // [])[] | [(.status // .state // ""), (.conclusion // "")] | @tsv' <<<"$1")
-  # Нет checks — это не «зелено»: CI мог не запуститься. Merge ждёт.
-  [[ -n "$(printf '%s' "$rows" | tr -d '[:space:]')" ]] \
-    || { printf 'pending\n'; return 0; }
+  # Нет checks — это не «зелено»: CI мог не запуститься. Merge ждёт, если
+  # проекта не отключил проверки явно (`require_checks: false`).
+  [[ -n "$(printf '%s' "$rows" | tr -d '[:space:]')" ]] || {
+    if [[ "$REQUIRE_CHECKS" == false || "$REQUIRE_CHECKS" == 0 ]]; then
+      printf 'ok\n'
+    else
+      printf 'pending\n'
+    fi
+    return 0
+  }
   while IFS=$'\t' read -r status conclusion; do
     [[ -z "$status$conclusion" ]] && continue
     case "${status^^}" in

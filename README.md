@@ -120,6 +120,7 @@ agents/pipeline stage 12 escalated
 - `visual_proof_required_for` — пути, где `Visual proof: none` запрещён.
 - `reviewed_assets` — префиксы путей, куда генератор может добавлять новые бинарные файлы.
 - `build_artifacts` — артефакты сборки, которые PR guard не пускает в diff.
+- `require_checks` — считать ли PR без checks незамерженным (`true` по умолчанию). Для Orca-only проекта без CI/Actions поставь `false`.
 - `required_checks` — job'ы, которые `agents/pipeline protect --apply` делает обязательными на основной ветке.
 
 Git-конвенции: `agents/rules/git.md` — единственная точка входа. Установщик ставит ссылку на `git.default.md` (правила шаблона) или на `git.project.md` (свои правила).
