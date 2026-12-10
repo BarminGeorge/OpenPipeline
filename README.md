@@ -107,7 +107,7 @@ python agents/task.py stage 12 escalated
 
 ## Настройки
 
-`pipeline.config.json` — единственное место с настройками проекта:
+`pipeline.config.json` — настройки данных проекта:
 
 - `human` — GitHub-логин, которому назначается задача или PR.
 - `areas` — значения `Area` в формах и Project.
@@ -115,6 +115,8 @@ python agents/task.py stage 12 escalated
 - `visual_proof_required_for` — пути, где `Visual proof: none` запрещён.
 - `reviewed_assets` — префиксы путей, куда генератор может добавлять новые бинарные файлы.
 - `build_artifacts` — артефакты сборки, которые PR guard не пускает в diff.
+
+Git-конвенции: дефолт — `agents/rules/git.md`, проектные отличия — `agents/rules/git.override.md`. При конфликте побеждает override.
 
 ## Улучшения шаблона
 

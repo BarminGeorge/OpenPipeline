@@ -40,6 +40,7 @@ class PayloadTest(unittest.TestCase):
             self.assertTrue((target / "agents" / "planner" / "role.md").is_file())
             self.assertTrue((target / "agents" / "author" / "skills" / "author" / "SKILL.md").is_file())
             self.assertTrue((target / "agents" / "CONTRIBUTING.md").is_file())
+            self.assertTrue((target / "agents" / "rules" / "git.override.md").is_file())
             self.assertTrue((target / "agents" / "harness" / "README.md").is_file())
             self.assertTrue((target / ".github" / "labels.json").is_file())
             self.assertFalse((target / "tests").exists())
