@@ -13,7 +13,6 @@ description: Составляет эпики и задачи (GitHub Issues) д�
 
 ## Сначала прочитать
 
-- `AGENTS.md` — контракт, метки, состояния, Project.
 - `.github/ISSUE_TEMPLATE/agent-task.yml` — поля задачи.
 - `.github/ISSUE_TEMPLATE/epic.yml` — поля эпика.
 - Project с эпиками (`kind:epic`), поле `Wave` и milestone `MVP` — место эпика в карте, волна и зависимости; карту меняет отдельная задача `roadmap`, не `plan-epic`.

@@ -40,16 +40,15 @@ python install.py --target ../my-project
 
 Свои git-правила: добавь `--git-rules project` — установщик создаст `agents/rules/git.project.md` из дефолта и направит на него `agents/rules/git.md`.
 
-Установщик спрашивает имя проекта, GitHub-логин человека, основную ветку и временную папку. Затем копирует `agents/`, `.github/`, корневые файлы и создаёт `pipeline.config.json`. Существующие файлы не перезаписываются без `--force`. Тесты, README шаблона и сам установщик в проект не копируются.
+Установщик спрашивает имя проекта, GitHub-логин человека, основную ветку и временную папку. Затем копирует `agents/`, `.github/`, добавляет `.gitignore` и создаёт `pipeline.config.json`. Существующие файлы не перезаписываются без `--force`. Тесты, README шаблона и сам установщик в проект не копируются.
 
 После установки:
 
-1. `git config core.hooksPath .githooks` — включить git-хук против прямого push в основную ветку.
-2. Заполнить раздел «Проект» в `AGENTS.md`: команды запуска, тестов и проверок.
-3. Настроить триггеры по [agents/rules/events.md](agents/rules/events.md) и [agents/harness/README.md](agents/harness/README.md).
-4. `python agents/labels.py --apply` — создать метки из `.github/labels.json`.
-5. Подключить GitHub Project по `.github/project.json.example` — на нём живёт дорожная карта; нужны поле `Wave` и milestone `MVP`.
-6. Проверить: `python -m compileall -q agents`, `python agents/check_docs.py`, затем `python agents/labels.py --check`.
+1. Добавить свои инструкции для агентов под свой harness — `AGENTS.md`, `CLAUDE.md` или аналог. Шаблон их не навязывает.
+2. Настроить триггеры по [agents/rules/events.md](agents/rules/events.md) и [agents/harness/README.md](agents/harness/README.md).
+3. `python agents/labels.py --apply` — создать метки из `.github/labels.json`.
+4. Подключить GitHub Project по `.github/project.json.example` — на нём живёт дорожная карта; нужны поле `Wave` и milestone `MVP`.
+5. Проверить: `python -m compileall -q agents`, `python agents/check_docs.py`, затем `python agents/labels.py --check`.
 
 ## Что в проекте
 
@@ -66,7 +65,6 @@ agents/
   harness/      примеры запуска: Orca, Claude Code, Codex, OpenCode, Actions
   *.py          task.py, merge.py, epic_watch.py, pr_guard.py, proof.py, ...
 .github/        формы задачи/эпика/бага, PR-шаблон, метки, workflows
-AGENTS.md       универсальная точка входа для любого harness
 pipeline.config.json
 ```
 
@@ -95,7 +93,7 @@ python agents/task.py stage 12 escalated
 
 ## Harness
 
-Ядро не зависит от harness: `AGENTS.md`, `agents/<role>/role.md`, `agents/rules/`, `agents/<role>/skills/` и `agents/shared/skills/` — обычный Markdown. Бот запускается по метке и получает issue/PR из события.
+Ядро не зависит от harness: `agents/<role>/role.md`, `agents/rules/`, `agents/<role>/skills/` и `agents/shared/skills/` — обычный Markdown. Свои инструкции для агентов проект пишет сам. Бот запускается по метке и получает issue/PR из события.
 
 Примеры привязки триггеров к Orca Bots, Claude Code, Codex и OpenCode — [agents/harness/](agents/harness/README.md). Глобальные лимиты (`max_writers`, `max_reviewers`, `max_epics`) задаются в настройках триггеров.
 

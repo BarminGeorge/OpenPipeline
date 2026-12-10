@@ -16,6 +16,8 @@ class PayloadTest(unittest.TestCase):
         self.assertIn("agents", install.PAYLOAD)
         self.assertIn(".github", install.PAYLOAD)
         self.assertNotIn("tests", install.PAYLOAD)
+        self.assertNotIn("AGENTS.md", install.PAYLOAD)
+        self.assertNotIn(".githooks", install.PAYLOAD)
         self.assertIn("install.py", install.EXCLUDE_FILES)
 
     def test_install_copies_pipeline_without_tests(self) -> None:
@@ -50,6 +52,8 @@ class PayloadTest(unittest.TestCase):
             self.assertFalse((target / "README.md").exists())
             self.assertFalse((target / "LICENSE").exists())
             self.assertFalse((target / "Makefile").exists())
+            self.assertFalse((target / "AGENTS.md").exists())
+            self.assertFalse((target / ".githooks").exists())
             config = json.loads((target / "pipeline.config.json").read_text(encoding="utf-8"))
             self.assertEqual(config["project"], "Demo")
             self.assertEqual(config["human"], "octocat")

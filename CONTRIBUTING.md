@@ -17,7 +17,7 @@ https://github.com/BarminGeorge/OpenPipeline
 3. Открой PR: что меняется и зачем.
 4. Если PR сделать нельзя — создай issue с diff или описанием.
 
-Локальные настройки проекта (`pipeline.config.json`, раздел «Проект» в `AGENTS.md`, бизнес-код) в upstream не отправляй.
+Локальные настройки проекта (`pipeline.config.json`, свои инструкции для агентов, бизнес-код) в upstream не отправляй.
 
 ## Требования к PR
 

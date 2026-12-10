@@ -22,10 +22,8 @@ from pathlib import Path
 
 TEMPLATE_ROOT = Path(__file__).resolve().parent
 PAYLOAD = [
-    "AGENTS.md",
     "agents",
     ".github",
-    ".githooks",
 ]
 TEXT_SUFFIXES = {"", ".md", ".py", ".yml", ".yaml", ".json", ".jsonc", ".toml", ".sh", ".ps1"}
 SKIP_DIRS = {"__pycache__", ".git", "node_modules", ".venv", "target", "dist", "build", "out"}
@@ -194,17 +192,9 @@ def main(argv: list[str]) -> int:
     for line in lines:
         print(line)
 
-    hook = target / ".githooks" / "pre-push"
-    if hook.is_file():
-        try:
-            hook.chmod(hook.stat().st_mode | 0o111)
-        except OSError:
-            pass
-
     print("\nДальше:")
     print(f"  cd {target}")
-    print("  git config core.hooksPath .githooks")
-    print("  # заполни раздел «Проект» в AGENTS.md: запуск, тесты и проверки")
+    print("  # добавь свои инструкции для агентов под свой harness")
     print("  # свои git-правила: agents/rules/git.project.md (--git-rules project)")
     print("  # настрой harness по agents/harness/README.md")
     print("  python -m compileall -q agents")

@@ -14,7 +14,7 @@ opencode run --agent author "issue: #12. Загрузи skill author и выпо
 opencode run "Ты author в OpenPipeline. issue: #12. Прочитай agents/author/role.md, agents/rules/agent-pipeline.md и agents/rules/events.md. Загрузи skill, который назовёт role.md. Сделай переход, поставь следующий state:* и заверши сессию."
 ```
 
-OpenCode читает `AGENTS.md`. Скиллы из `agents/` по умолчанию не регистрируются: нативный `skill` видит только `.opencode/skills`, `.claude/skills`, `.agents/skills`, глобальные каталоги и явные `skills` из конфига. Без адаптера роль называет skill, а агент читает `SKILL.md` обычным `read` по пути.
+OpenCode читает инструкции проекта, если они есть (`AGENTS.md`, `CLAUDE.md` или аналог). Скиллы из `agents/` по умолчанию не регистрируются: нативный `skill` видит только `.opencode/skills`, `.claude/skills`, `.agents/skills`, глобальные каталоги и явные `skills` из конфига. Без адаптера роль называет skill, а агент читает `SKILL.md` обычным `read` по пути.
 
 Чтобы `skill plan-epic`, `skill roadmap` и остальные работали по ID, добавь локальный `opencode.jsonc`. Пример:
 

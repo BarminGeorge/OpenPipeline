@@ -39,4 +39,4 @@ impact: <что изменится в Scope/Acceptance/Visual proof>
 
 ## PR
 
-Прогони проверки из `AGENTS.md`. Открой PR с `Closes #N`, что сделано, как проверить, вывод `Verify`, ссылку на пруф-комментарий и команду сборки (или `none`/`covered by epic`). Затем `python agents/task.py stage <N> review`.
+Прогони проверки проекта. Открой PR с `Closes #N`, что сделано, как проверить, вывод `Verify`, ссылку на пруф-комментарий и команду сборки (или `none`/`covered by epic`). Затем `python agents/task.py stage <N> review`.

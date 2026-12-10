@@ -12,7 +12,6 @@
 - Прямая задача без эпика ветвится от `main` и вливается в `main`.
 - После merge head-ветка удаляется workflow `delete-branch.yml`; локальную копию удали.
 - Если workflow выключен, включи в настройках GitHub `Automatically delete head branches`.
-- В новом клоне включи хук, который блокирует прямой push в `main`: `git config core.hooksPath .githooks`.
 - База PR — своя ветка: дети эпика → ветка эпика, финальный PR эпика и прямые задачи → `main`.
 
 ## Ветка эпика

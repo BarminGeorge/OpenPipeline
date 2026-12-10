@@ -105,7 +105,6 @@
 
 ## Связанные файлы
 
-- `AGENTS.md` — универсальная точка входа.
 - `agents/rules/events.md` — состояния, переходы, триггеры и лимиты.
 - `agents/harness/` — примеры запуска ролей в Orca, Claude Code, Codex, OpenCode и GitHub Actions.
 - `agents/<роль>/` — пайплайн роли и её скиллы.
