@@ -24,7 +24,7 @@
 
 ## Exit criteria
 
-- `make task-human N=<N> NOTE="..."` или `make pr-human N=<PR> NOTE="..."` выполнена.
+- `python agents/task.py human <N> --note "..."` или `python agents/task.py pr-human <PR> --note "..."` выполнена.
 - В объяснении есть: проблема, что пробовали, что нужно от человека.
 - Второй комментарий с тем же объяснением не создан.
 

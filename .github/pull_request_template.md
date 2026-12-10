@@ -18,7 +18,7 @@ Closes #
 
 Одно из:
 
-- `visual` — markdown-пруф (`make proof N=<N>` или `python agents/proof.py ...`), опубликован комментарием к PR: отрендеренный Goal, mermaid для схем, diff с подсветкой. Скриншот — только для реального визуального изменения.
+- `visual` — markdown-пруф (`python agents/proof.py --issue <N>`), опубликован комментарием к PR: отрендеренный Goal, mermaid для схем, diff с подсветкой. Скриншот — только для реального визуального изменения.
 - `none — <причина>` — показать нечего; допустимо только вне `src/**` и `assets/`.
 - `covered by epic #N` — визуальная приёмка на эпике.
 
@@ -40,6 +40,6 @@ Closes #
 
 ## Чеклист
 
-- [ ] `make check`
-- [ ] В issue выставлен `state:review`, снят claim (`make task-release N=<N>`)
+- [ ] Проверки из `AGENTS.md` зелёные
+- [ ] В issue выставлен `state:review`, снят claim (`python agents/task.py release <N>`)
 - [ ] Ветка называется `<номер>/<slug>`, заголовок PR — `тип(место): что сделано`

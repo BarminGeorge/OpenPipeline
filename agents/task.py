@@ -14,20 +14,20 @@ issue/PR activity as the clock. Only verdicts stay in comments:
 
 Commands:
 
-    make task-ready
-    make task-show N=12
-    make task-promote N=12
-    make task-claim N=12 --role author
-    make task-review N=12
-    make task-release N=12
-    make task-block N=12 BY=7
-    make task-human N=12 NOTE="нужно решение"
-    make pr-human N=34 NOTE="готово к ревью"
-    make task-resume N=12
-    make task-done N=12
-    make task-status
-    make task-children N=10
-    make task-table N=10 BODY=path
+    python agents/task.py ready
+    python agents/task.py show 12
+    python agents/task.py promote 12
+    python agents/task.py claim 12 --role author
+    python agents/task.py stage 12 review
+    python agents/task.py release 12
+    python agents/task.py block 12 --by 7
+    python agents/task.py human 12 --note "нужно решение"
+    python agents/task.py pr-human 34 --note "готово к ревью"
+    python agents/task.py resume 12
+    python agents/task.py done 12
+    python agents/task.py status
+    python agents/task.py children 10
+    python agents/task.py table 10 --auto
 
 The CLI itself accepts --repo OWNER/REPO and --json where it makes sense.
 """
@@ -716,7 +716,7 @@ def cmd_claim(args: argparse.Namespace) -> int:
     if existing and not args.force:
         raise CliError(
             f"Задача уже взята: claim:{existing}. "
-            f"Освободи: make task-release N={args.number}"
+            f"Освободи: python agents/task.py release {args.number}"
         )
     if task["autonomy"] != "agent-ok":
         raise CliError("needs-human: задачу не отдают автономному агенту.")
@@ -736,7 +736,7 @@ def cmd_claim(args: argparse.Namespace) -> int:
             raise CliError("fixer берёт задачу только в state:fix или state:review.")
     elif "state:ready" not in labels:
         raise CliError(
-            f"Задача не в state:ready (сейчас {task['state']}). Сначала `make task-promote`."
+            f"Задача не в state:ready (сейчас {task['state']}). Сначала `python agents/task.py promote {args.number}`."
         )
 
     branch = args.branch or task["suggested_branch"]
@@ -762,7 +762,7 @@ def cmd_claim(args: argparse.Namespace) -> int:
     if role in ("author", "fixer"):
         print(f"  git switch -c {branch}")
     print(render_task(task))
-    print(f"\nОсвободить: make task-release N={args.number}")
+    print(f"\nОсвободить: python agents/task.py release {args.number}")
     return 0
 
 
@@ -1126,7 +1126,7 @@ def cmd_project_sync(args: argparse.Namespace) -> int:
                 f"size={task['size']} area={task['area']} "
                 f"priority={task['priority'] or '-'} {task['title']}"
             )
-        print(f"Dry-run. Применить: make project-sync APPLY=1 (записей: {len(rows)})")
+        print(f"Dry-run. Применить: python agents/task.py project-sync --apply (записей: {len(rows)})")
         return 0
     for task, status in rows:
         sync_project(
@@ -1260,7 +1260,7 @@ def cmd_stale(args: argparse.Namespace) -> int:
             f"{int(age.total_seconds() // 3600)}ч (последняя {iso(last)})"
         )
     if not args.apply:
-        print("Dry-run. Применить: make claims APPLY=1")
+        print("Dry-run. Применить: python agents/task.py stale --apply")
         return 0
     for issue, role, last, _age in actions:
         labels = labels_of(issue)
@@ -1435,7 +1435,7 @@ def cmd_note(args: argparse.Namespace) -> int:
     target = table_comment(args, comments)
     if not target:
         raise CliError(
-            f"таблица эпика #{args.number} не найдена; сначала make task-table N={args.number}"
+            f"таблица эпика #{args.number} не найдена; сначала python agents/task.py table {args.number} --auto"
         )
     inner = extract_inner_table(target.get("body") or "")
     updated, found = update_table_note(inner, args.issue, args.note)

@@ -15,7 +15,6 @@
     "agents/roadmap.py",
     "agents/merge.py",
     "agents/epic_watch.py",
-    "Makefile",
     "pipeline.config.json"
   ],
   "protected_prefixes": [".github/workflows/"],

@@ -17,7 +17,7 @@ body:
       label: Как воспроизвести
       description: Команды, переменные окружения, входные данные и шаг.
       placeholder: |
-        make run
+        python app.py
     validations:
       required: true
 

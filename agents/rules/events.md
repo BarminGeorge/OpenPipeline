@@ -7,7 +7,7 @@
 | метка | смысл | кто ставит |
 |---|---|---|
 | `state:triage` | новая, нужен триаж | форма issue |
-| `state:ready` | можно брать author | `make task-promote` / `make task-stage` |
+| `state:ready` | можно брать author | `agents/task.py promote` / `agents/task.py stage` |
 | `state:review` | PR открыт, нужен reviewer | author / fixer |
 | `state:fix` | есть замечания, нужен fixer | reviewer |
 | `state:approved` | ревью пройдено, нужен merge | reviewer |
@@ -37,14 +37,14 @@ rework --planner--> epic-final
 Переход делает роль командой:
 
 ```powershell
-make task-stage N=<N> STAGE=review
-make task-stage N=<N> STAGE=fix
-make task-stage N=<N> STAGE=approved
-make task-stage N=<N> STAGE=escalated
-make task-stage <эпик> STAGE=rework
+python agents/task.py stage <N> review
+python agents/task.py stage <N> fix
+python agents/task.py stage <N> approved
+python agents/task.py stage <N> escalated
+python agents/task.py stage <эпик> rework
 ```
 
-`task-stage` снимает старые `state:*` и `claim:*`, ставит новую метку и обновляет Project. В `Exit criteria` каждой роли эта команда обязательна.
+`stage` снимает старые `state:*` и `claim:*`, ставит новую метку и обновляет Project. В `Exit criteria` каждой роли эта команда обязательна.
 
 ## Триггеры
 
@@ -90,10 +90,10 @@ make task-stage <эпик> STAGE=rework
 Reviewer считает раунды `review: changes` по `task-show`/`verdict_state`. На третьем вместо `state:fix` ставит:
 
 ```powershell
-make task-stage N=<N> STAGE=escalated NOTE="три раунда не сошлись"
+python agents/task.py stage <N> escalated --note "три раунда не сошлись"
 ```
 
-`task-stage escalated` требует три раунда (или `--force`) и добавляет `needs-human`. Escalator объясняет человеку, что осталось.
+`stage escalated` требует три раунда (или `--force`) и добавляет `needs-human`. Escalator объясняет человеку, что осталось.
 
 ### Финальный PR эпика
 
@@ -116,7 +116,7 @@ Finalizer собирает PR и пруф, передаёт человеку и 
 - `visual`-задачу;
 - PR с `needs-human`, конфликтом или красными проверками.
 
-`visual` и финальный PR уходят человеку через `make pr-human`.
+`visual` и финальный PR уходят человеку через `python agents/task.py pr-human`.
 
 ### Ошибки
 

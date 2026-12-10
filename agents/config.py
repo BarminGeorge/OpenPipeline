@@ -2,7 +2,7 @@
 """Project settings for the agent pipeline.
 
 Edit ``pipeline.config.json`` after installing the template. The CLI prints a
-single value, so the Makefile can use it::
+single value, so shell commands can use it::
 
     python agents/config.py human
     python agents/config.py default_branch
@@ -35,7 +35,6 @@ DEFAULTS: dict = {
         "agents/roadmap.py",
         "agents/merge.py",
         "agents/epic_watch.py",
-        "Makefile",
         "pipeline.config.json",
     ],
     "protected_prefixes": [".github/workflows/"],

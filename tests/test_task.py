@@ -49,7 +49,7 @@ FORM_BODY = """### Goal
 ### Scope
 
 src/app/map.py
-Makefile
+Dockerfile
 
 ### Acceptance criteria
 
@@ -61,7 +61,7 @@ python app.py --shot out.png
 
 ### Verify
 
-make check
+python -m unittest discover -s tests
 
 ### Area
 
@@ -95,7 +95,7 @@ class ContractTests(unittest.TestCase):
     def test_scope_keeps_extensionless_paths(self):
         parsed = task.task_from_issue(make_issue(FORM_BODY))
         self.assertIn("src/app/map.py", parsed["scope_paths"])
-        self.assertIn("Makefile", parsed["scope_paths"])
+        self.assertIn("Dockerfile", parsed["scope_paths"])
 
     def test_parent_sets_epic(self):
         parsed = task.task_from_issue(make_issue(FORM_BODY, parent=10))
@@ -261,8 +261,8 @@ class DerivedTableTests(unittest.TestCase):
 
 class CommonTests(unittest.TestCase):
     def test_parse_scope_skips_prose(self):
-        scope = common.parse_scope("- `src/a.py`\nНе трогать UI\nMakefile\ndocs/")
-        self.assertEqual(scope, ["src/a.py", "Makefile", "docs"])
+        scope = common.parse_scope("- `src/a.py`\nНе трогать UI\nDockerfile\ndocs/")
+        self.assertEqual(scope, ["src/a.py", "Dockerfile", "docs"])
 
     def test_paths_overlap(self):
         self.assertTrue(common.paths_overlap(["src/a"], ["src/a/map.py"]))

@@ -59,7 +59,7 @@ class ProofMarkdownTest(unittest.TestCase):
     def test_build_markdown_adds_diff_and_run_only_for_code(self) -> None:
         page = proof.build_markdown(
             issue=base_issue(),
-            sections={"goal": "X", "verify": "make check\nmake docs-check"},
+            sections={"goal": "X", "verify": "python -m unittest discover -s tests\npython agents/check_docs.py"},
             labels=[],
             stat=" src/x.py | 1 +",
             entries=[("M", "src/x.py")],
@@ -74,8 +74,8 @@ class ProofMarkdownTest(unittest.TestCase):
         self.assertIn("## Diff", page)
         self.assertIn("```diff", page)
         self.assertIn("## Как проверить", page)
-        self.assertIn("make check", page)
-        self.assertIn("make docs-check", page)
+        self.assertIn("python -m unittest discover -s tests", page)
+        self.assertIn("python agents/check_docs.py", page)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ body:
         работать без уточнений: что сделать, где границы, как проверить.
 
         После заполнения человек или агент-триаж ставит `state:ready`:
-        `make task-promote N=<N>` переносит Size/Area в Project и выдаёт задачу агенту.
+        `python agents/task.py promote <N>` переносит Size/Area в Project и выдаёт задачу агенту.
         Агенты берут любую `state:ready` задачу; если её нельзя отдавать агенту,
         человек ставит `needs-human`.
 
@@ -90,7 +90,7 @@ body:
       label: Verify
       description: Точные команды проверки. Одна команда на строку.
       placeholder: |
-        make check
+        python -m unittest discover -s tests
         pytest -q
     validations:
       required: true

@@ -10,7 +10,7 @@
 - Прямая задача без эпика ветвится от `main` и вливается в `main`.
 - После merge head-ветка удаляется workflow `delete-branch.yml`; локальную копию удали.
 - Если workflow выключен, включи в настройках GitHub `Automatically delete head branches`.
-- В новом клоне включи хук, который блокирует прямой push в `main`: `make setup`.
+- В новом клоне включи хук, который блокирует прямой push в `main`: `git config core.hooksPath .githooks`.
 - База PR — своя ветка: дети эпика → ветка эпика, финальный PR эпика и прямые задачи → `main`.
 
 ## Ветка эпика
@@ -55,12 +55,12 @@ chore(deps): bump dependency to 1.2.1
 
 - База — своя ветка из раздела «Ветки и main», заголовок в формате коммита.
 - Тело — `.github/pull_request_template.md`: `Closes #N`, что сделано, как проверить, `Verify`, `Visual proof`.
-- CI запускает `make check`: Python-компиляцию (`compileall`), unit-тесты `tests` и проверку относительных ссылок в документации. Добавь в `Makefile` fmt/lint/test своего стека перед этими шагами — их и запустит CI.
+- CI запускает `python -m compileall -q agents tests`, `python -m unittest discover -s tests` и `python agents/check_docs.py`: компиляцию Python, unit-тесты `tests` и проверку относительных ссылок в документации. Добавь свои fmt/lint/test своего стека перед этими шагами — их и запустит CI.
 - `PR guard` проверяет `Closes #N`, поля контракта, diff в ожидаемом `Scope`, защищённые файлы, новые ассеты и секреты. Выход за `Scope` не блокер, если автор объяснил причину в `## Изменения Scope` PR. Для детей эпика guard должен браться из `main`, а не из ветки эпика.
-- Правка `agents/task.py`, `agents/merge.py`, `agents/epic_watch.py`, `agents/pr_guard.py`, `agents/common.py`, `agents/config.py`, `agents/check_docs.py`, `agents/proof.py`, `agents/labels.py`, `agents/roadmap.py`, `Makefile`, `pipeline.config.json` и `.github/workflows/**` требует метки `scope:override` (её ставит человек с write-доступом). Список задаётся в `pipeline.config.json`.
+- Правка `agents/task.py`, `agents/merge.py`, `agents/epic_watch.py`, `agents/pr_guard.py`, `agents/common.py`, `agents/config.py`, `agents/check_docs.py`, `agents/proof.py`, `agents/labels.py`, `agents/roadmap.py`, `pipeline.config.json` и `.github/workflows/**` требует метки `scope:override` (её ставит человек с write-доступом). Список задаётся в `pipeline.config.json`.
 - Merge — squash. Подзадачу эпика merge bot мержит в ветку эпика. Прямые `visual`-задачи и финальный PR эпика мержит человек. Прямые `none`-задачи мержит merge bot в `main`. `author`, `reviewer` и `fixer` не мержат.
 - Merge команда: `gh pr merge <PR> --squash --delete-branch`; head-ветка удаляется, локальную копию удали.
-- Перед PR локально: `make check` (python-проверки и docs). `make pr-guard` можно прогнать с `PR_BODY`/`PR_BRANCH`/`BASE`/`PR_NUMBER`.
+- Перед PR локально: `python -m compileall -q agents`, тесты проекта и `python agents/check_docs.py`. `python agents/pr_guard.py` можно прогнать с `PR_BODY`/`PR_BRANCH`/`BASE`/`PR_NUMBER`.
 
 ## Теги и релизы
 

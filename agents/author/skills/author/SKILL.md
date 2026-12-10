@@ -9,7 +9,7 @@ description: Author procedure — claim an issue, ask blocking questions, implem
 
 ## Claim
 
-`make task-claim N=<N> AGENT=<agent> ROLE=author`; ветка `<N>/<slug>`. Захват — метка `claim:author`; снять: `make task-release N=<N>`.
+`python agents/task.py claim <N> --agent <agent> --role author`; ветка `<N>/<slug>`. Захват — метка `claim:author`; снять: `python agents/task.py release <N>`.
 
 Если issue — ребёнок эпика, база ветки — `epic/<эпик>-<slug>`, а PR идёт в неё, не в `main`. Если ветки эпика ещё нет, создай её от свежего `main` и запушь.
 
@@ -24,7 +24,7 @@ default: <что сделаю без ответа>
 impact: <что изменится в Scope/Acceptance/Visual proof>
 ```
 
-Нет ответа: есть безопасное допущение — зафиксируй `decision: ...` и продолжай; нет — `make task-human N=<N> NOTE="..."`.
+Нет ответа: есть безопасное допущение — зафиксируй `decision: ...` и продолжай; нет — `python agents/task.py human <N> --note "..."`.
 
 ## Реализация
 
@@ -35,8 +35,8 @@ impact: <что изменится в Scope/Acceptance/Visual proof>
 
 ## Visual proof
 
-Собери по skill `visual-proof` (`make proof N=<N>` или `python agents/proof.py ...`) и опубликуй markdown-пруф комментарием к PR. Правила `none`/`covered by epic` — в `visual-proof`, не дублируй их.
+Собери по skill `visual-proof` (`python agents/proof.py --issue <N>`) и опубликуй markdown-пруф комментарием к PR. Правила `none`/`covered by epic` — в `visual-proof`, не дублируй их.
 
 ## PR
 
-Прогони `make check`. Открой PR с `Closes #N`, что сделано, как проверить, вывод `Verify`, ссылку на пруф-комментарий и команду сборки (или `none`/`covered by epic`). Затем `make task-stage N=<N> STAGE=review`.
+Прогони проверки из `AGENTS.md`. Открой PR с `Closes #N`, что сделано, как проверить, вывод `Verify`, ссылку на пруф-комментарий и команду сборки (или `none`/`covered by epic`). Затем `python agents/task.py stage <N> review`.

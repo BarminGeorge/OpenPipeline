@@ -14,7 +14,7 @@
 
 1. Загрузи skill `finalize-epic` и выполни его.
 2. Собери или обнови финальный PR `epic/<N>-<slug>` → `main` с `Closes #<эпик>` и markdown-пруфом.
-3. Передай PR человеку через `make pr-human N=<PR> NOTE="..."`.
+3. Передай PR человеку через `python agents/task.py pr-human <PR> --note "..."`.
 4. Сними `state:epic-final`.
 5. Заверши сессию.
 
@@ -27,7 +27,7 @@
 
 ## Exit criteria
 
-- `make pr-human N=<PR> NOTE="..."` выполнена.
+- `python agents/task.py pr-human <PR> --note "..."` выполнена.
 - `gh issue edit <эпик> --remove-label state:epic-final` выполнена.
 - Новый эпик и новая ветка не созданы.
 

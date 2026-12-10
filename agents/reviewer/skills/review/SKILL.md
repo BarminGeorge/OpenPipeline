@@ -9,7 +9,7 @@ description: Review procedure — what to verify in a PR, how to post the verdic
 
 ## Что проверить
 
-- **Scope.** `Scope` — ожидание, а не контракт: diff вне его допускается, если в PR есть `## Изменения Scope` с путями и причиной. Причина по делу (общий код, тест рядом, тип) — не блокер; «так вышло» без объяснения — `review: changes`. Защищённые пути (`Makefile`, `agents/task.py`, `agents/pr_guard.py`, `agents/common.py`, `.github/workflows/**`) без `scope:override` — блокер.
+- **Scope.** `Scope` — ожидание, а не контракт: diff вне его допускается, если в PR есть `## Изменения Scope` с путями и причиной. Причина по делу (общий код, тест рядом, тип) — не блокер; «так вышло» без объяснения — `review: changes`. Защищённые пути (`agents/task.py`, `agents/pr_guard.py`, `agents/common.py`, `.github/workflows/**`) без `scope:override` — блокер.
 - **Финальный PR эпика.** У эпика `Scope` грубый, только для карты: проверь, что diff не добавляет новые пути сверх уже изменённых в PR и не трогает защищённые пути. Новый путь — это `review: changes` с отсылкой к `planner`, а не к `fixer`. Отзыв человека может быть обычным комментарием после `human:`, а не inline-тредом: сверь, что закрыт каждый пункт.
 - **Acceptance criteria.** Закрой каждый пункт по факту, а не по описанию PR.
 - **Visual proof.**
@@ -61,7 +61,7 @@ gh api "repos/<owner>/<repo>/pulls/<PR>/reviews" --input $file
    Если строка не резолвится — перенеси это замечание обычным абзацем в `body` review, остальные оставь inline.
 
 5. После review оставь отдельный комментарий `review: approve` или `review: changes <краткое summary>`: его читает `task.py` (тела reviews в issue-комментарии не попадают). Без него пайплайн не сдвинется.
-6. Запросить ревью у человека нельзя, если он автор PR; человека зовёт роль через `make pr-human` (assignee + бот-упоминание).
+6. Запросить ревью у человека нельзя, если он автор PR; человека зовёт роль через `python agents/task.py pr-human` (assignee + бот-упоминание).
 7. На повторном ревью закрой исправленные треды и треды с принятым `fix: rejected`:
 
 ```powershell

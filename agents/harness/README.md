@@ -18,7 +18,7 @@ issue: #12
 pr: #34
 Прочитай agents/<role>/role.md, agents/rules/agent-pipeline.md,
 agents/rules/events.md и скиллы из agents/<role>/skills/ и agents/shared/skills/.
-Сделай работу, поставь следующий state:* командой make task-stage и заверши сессию.
+Сделай работу, поставь следующий state:* командой python agents/task.py stage и заверши сессию.
 ```
 
 ## Триггеры

@@ -22,7 +22,6 @@ from pathlib import Path
 TEMPLATE_ROOT = Path(__file__).resolve().parent
 PAYLOAD = [
     "AGENTS.md",
-    "Makefile",
     "agents",
     ".github",
     ".githooks",
@@ -169,10 +168,11 @@ def main(argv: list[str]) -> int:
 
     print("\nДальше:")
     print(f"  cd {target}")
-    print("  make setup")
-    print("  # заполни раздел «Проект» в AGENTS.md и свои проверки в Makefile")
+    print("  git config core.hooksPath .githooks")
+    print("  # заполни раздел «Проект» в AGENTS.md: запуск, тесты и проверки")
     print("  # настрой harness по agents/harness/README.md")
-    print("  make check")
+    print("  python -m compileall -q agents")
+    print("  python agents/check_docs.py")
     return 0
 
 

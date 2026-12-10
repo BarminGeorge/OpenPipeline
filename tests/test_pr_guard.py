@@ -33,7 +33,7 @@ python app.py
 
 ### Verify
 
-make check
+python -m unittest discover -s tests
 """
 
 def make_issue(body: str) -> str:
@@ -183,7 +183,7 @@ class GuardFlowTests(unittest.TestCase):
 
     def test_reason_does_not_unblock_protected_paths(self):
         body = "Closes #12\n\n## Изменения Scope\n\nПришлось."
-        self.assertEqual(self.run_guard(changed="M\tMakefile", body=body), 1)
+        self.assertEqual(self.run_guard(changed="M\tagents/task.py", body=body), 1)
 
     def test_epic_pr_passes_without_scope(self):
         self.assertEqual(
@@ -209,7 +209,7 @@ class GuardFlowTests(unittest.TestCase):
     def test_epic_pr_blocks_protected_paths(self):
         self.assertEqual(
             self.run_guard(
-                changed="M\tMakefile",
+                changed="M\tagents/task.py",
                 issue=EPIC_ISSUE,
                 body="Closes #72",
                 branch="epic/72-ui-concepts",
@@ -291,7 +291,7 @@ class DeviationTest(unittest.TestCase):
         self.assertEqual(pr_guard.deviation_reason("## Изменения Scope\n\n— нет —\n"), "")
 
     def test_stops_at_next_heading(self):
-        body = "## Изменения Scope\n\nпричина\n\n## Чеклист\n\n- [ ] make check"
+        body = "## Изменения Scope\n\nпричина\n\n## Чеклист\n\n- [ ] python -m unittest discover -s tests"
         self.assertEqual(pr_guard.deviation_reason(body), "причина")
 
 

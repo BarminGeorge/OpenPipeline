@@ -147,8 +147,8 @@ def parse_scope(text: str) -> list[str]:
     """Parse the ``Scope`` section into path patterns.
 
     Accepts bullets, backticks and plain lines. Lines with whitespace are
-    treated as prose and skipped, so single-path entries such as ``Makefile``
-    or ``LICENSE`` are kept.
+    treated as prose and skipped, so single-path entries such as ``LICENSE``
+    or ``Dockerfile`` are kept.
     """
     patterns: list[str] = []
     for line in (text or "").splitlines():

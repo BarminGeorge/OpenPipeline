@@ -87,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  обновить: {name}")
         for name in delta["extra"]:
             print(f"  удалить: {name}")
-        print("Применить: make labels-sync")
+        print("Применить: python agents/labels.py --apply")
         return 1
 
     for name in delta["missing"] + delta["changed"]:

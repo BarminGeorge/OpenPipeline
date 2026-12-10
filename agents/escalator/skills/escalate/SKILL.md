@@ -8,7 +8,7 @@ description: Объясняет человеку, почему задача за
 ## 1. Собери факты
 
 ```powershell
-make task-show N=<N> JSON=1
+python agents/task.py show <N> --json
 gh pr view <PR> --json body,comments,reviews,reviewDecision,statusCheckRollup
 gh api "repos/{owner}/{repo}/pulls/<PR>/comments" --paginate
 ```
@@ -34,12 +34,12 @@ human: 2026-12-10T12:00:00Z — после трёх раундов не сход
 
 ## 3. Передай
 
-Есть PR — `make pr-human N=<PR> NOTE="..."`. Нет PR — `make task-human N=<N> NOTE="..."`.
+Есть PR — `python agents/task.py pr-human <PR> --note "..."`. Нет PR — `python agents/task.py human <N> --note "..."`.
 
 Сними claim:
 
 ```powershell
-make task-release N=<N>
+python agents/task.py release <N>
 ```
 
 Не запускай другие роли и не мержи PR.

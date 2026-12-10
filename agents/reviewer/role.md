@@ -15,14 +15,14 @@
 ## Пайплайн
 
 1. Возьми PR из очереди: issue в `state:review`, в PR есть `Closes #N` и нет `review: approve` от другой сессии.
-2. Возьми задачу в ревью: `make task-claim N=<N> ROLE=reviewer` (метка `claim:reviewer`).
+2. Возьми задачу в ревью: `python agents/task.py claim <N> --role reviewer` (метка `claim:reviewer`).
 3. Загрузи skill `review` и выполни проверку по нему.
 4. Если diff выходит за ожидаемый `Scope`, проверь раздел `## Изменения Scope`: пути перечислены и причина объясняет, почему без них не обойтись. Причина в стиле «так вышло» — `review: changes`.
 5. Оставь вердикт по протоколу скилла: `review: approve` или `review: changes`.
 6. Поставь следующий stage:
-   - approve → `make task-stage N=<N> STAGE=approved`;
-   - changes и раундов меньше трёх → `make task-stage N=<N> STAGE=fix`;
-   - третий changes → `make task-stage N=<N> STAGE=escalated NOTE="три раунда не сошлись"`.
+   - approve → `python agents/task.py stage <N> approved`;
+   - changes и раундов меньше трёх → `python agents/task.py stage <N> fix`;
+   - третий changes → `python agents/task.py stage <N> escalated --note "три раунда не сошлись"`.
 7. Заверши сессию: следующий бот запустится по метке.
 
 ## Выход
@@ -35,14 +35,14 @@
 
 - Вердикт `review: ...` оставлен комментарием к PR.
 - Исправленные треды закрыты, неисправленные — нет.
-- `make task-stage N=<N> STAGE=approved|fix|escalated` выполнена.
+- `python agents/task.py stage <N> approved|fix|escalated` выполнена.
 
 Независимость от автора — процессный инвариант: все агенты работают под одним GitHub-аккаунтом, поэтому автоматически отличить сессии нельзя.
 
 ## Стоп-условия
 
 - Нет PR или уже есть `review: approve` — остановись.
-- Контракт или `Visual proof` невозможно проверить — `make pr-human N=<PR> NOTE="..."` и заверши сессию.
+- Контракт или `Visual proof` невозможно проверить — `python agents/task.py pr-human <PR> --note "..."` и заверши сессию.
 - Три раунда не сошлись — человек.
 
 ## Не делает

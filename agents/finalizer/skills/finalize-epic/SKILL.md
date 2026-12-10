@@ -28,7 +28,7 @@ gh pr list --state open --head epic/<N>-<slug>
 ## 3. Пруф
 
 ```powershell
-make proof N=<эпик> BASE=origin/main OUT=$env:TEMP\proof\<эпик>.md
+python agents/proof.py --issue <эпик> --base origin/main --out $env:TEMP\proof\<эпик>.md
 ```
 
 Пруф должен показывать Goal эпика, итоговый diff и визуальную приёмку. Опубликуй его комментарием к финальному PR.
@@ -46,7 +46,7 @@ gh pr create --base main --head epic/<N>-<slug> --title "..." --body-file <body.
 ## 5. Передача человеку
 
 ```powershell
-make pr-human N=<PR> NOTE="финальный PR эпика #<эпик>: <что смотреть>"
+python agents/task.py pr-human <PR> --note "финальный PR эпика #<эпик>: <что смотреть>"
 gh issue edit <эпик> --remove-label state:epic-final
 ```
 

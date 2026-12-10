@@ -45,6 +45,7 @@ class PayloadTest(unittest.TestCase):
             self.assertFalse((target / "tests").exists())
             self.assertFalse((target / "README.md").exists())
             self.assertFalse((target / "LICENSE").exists())
+            self.assertFalse((target / "Makefile").exists())
             config = json.loads((target / "pipeline.config.json").read_text(encoding="utf-8"))
             self.assertEqual(config["project"], "Demo")
             self.assertEqual(config["human"], "octocat")

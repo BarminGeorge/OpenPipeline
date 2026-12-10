@@ -230,7 +230,7 @@ def conflicts(
             if not paths_overlap(left_scope, right_scope):
                 continue
             shared = shared_path(left_scope, right_scope)
-            # A shared root file (Makefile, requirements.txt) is a one-line rebase, not
+            # A shared root file (pyproject.toml, requirements.txt) is a one-line rebase, not
             # a reason to serialize two epics. Only directory scopes count.
             if "/" not in shared:
                 continue
@@ -409,7 +409,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         current = extract_block(path.read_text(encoding="utf-8"), path)
         if normalize(current) != normalize(block):
-            print("roadmap: блок статуса устарел. Обнови: make roadmap")
+            print("roadmap: блок статуса устарел. Обнови: python agents/roadmap.py --update")
             return 1
         print("roadmap: статус актуален")
         return 0

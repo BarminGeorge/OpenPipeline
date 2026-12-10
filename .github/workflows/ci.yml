@@ -26,5 +26,11 @@ jobs:
         with:
           python-version: "3.x"
 
-      - name: make check
-        run: make check
+      - name: compile
+        run: python -m compileall -q agents tests
+
+      - name: tests
+        run: python -m unittest discover -s tests
+
+      - name: docs
+        run: python agents/check_docs.py
