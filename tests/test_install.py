@@ -39,6 +39,7 @@ class PayloadTest(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertTrue((target / "agents" / "roles" / "planner.md").is_file())
             self.assertTrue((target / "agents" / "skills" / "author" / "SKILL.md").is_file())
+            self.assertTrue((target / "agents" / "CONTRIBUTING.md").is_file())
             self.assertTrue((target / ".github" / "labels.json").is_file())
             self.assertFalse((target / "tests").exists())
             self.assertFalse((target / "README.md").exists())

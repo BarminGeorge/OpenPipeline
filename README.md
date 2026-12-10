@@ -60,6 +60,7 @@ agents/
   rules/        пайплайн, git, GitHub и стиль текста
   commands/     /rework
   roadmap.md    карта MVP
+  CONTRIBUTING.md  как отправить улучшение пайплайна в upstream
   *.py          task.py, pr_guard.py, check_docs.py, proof.py, labels.py, roadmap.py
 .github/        формы задачи/эпика/бага, PR-шаблон, метки, workflows
 opencode.jsonc  агенты, скиллы и команда /rework
@@ -94,7 +95,7 @@ pipeline.config.json
 
 ## Улучшения шаблона
 
-Шаблон — MIT: форкай и меняй под свой проект. Если улучшаешь сам пайплайн (`agents/`, workflows, `opencode.jsonc`, `Makefile`, `install.py`), отправь изменение PR в этот репозиторий — см. [CONTRIBUTING.md](CONTRIBUTING.md). Так им воспользуются все проекты.
+Шаблон — MIT: форкай и меняй под свой проект. Если улучшаешь сам пайплайн (`agents/`, workflows, `opencode.jsonc`, `Makefile`, `install.py`), отправь изменение PR в этот репозиторий. В инициализированном проекте эта просьба лежит в `agents/CONTRIBUTING.md` и `agents/LICENSE`, для разработки самого шаблона — [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Лицензия
 

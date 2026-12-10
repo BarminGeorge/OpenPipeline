@@ -23,6 +23,7 @@
 - Метки и заголовки: [agents/rules/github.md](agents/rules/github.md)
 - Git: [agents/rules/git.md](agents/rules/git.md)
 - Все документы: [agents/rules/README.md](agents/rules/README.md)
+- Улучшения пайплайна: [agents/CONTRIBUTING.md](agents/CONTRIBUTING.md)
 
 ## Инварианты
 

@@ -2,6 +2,8 @@
 
 Шаблон распространяется по [MIT](LICENSE): форки, локальные изменения и использование в закрытых проектах разрешены.
 
+В инициализированном проекте эта же политика лежит в [agents/CONTRIBUTING.md](agents/CONTRIBUTING.md).
+
 ## Улучшения пайплайна
 
 Если меняешь сам пайплайн — файлы `agents/`, workflows в `.github/workflows/`, `opencode.jsonc`, `Makefile`, `install.py` — отправь изменение PR в upstream:

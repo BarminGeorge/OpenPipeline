@@ -12,6 +12,10 @@
 
 - [roles/README.md](../roles/README.md) — planner, dispatcher, author, reviewer, fixer.
 
+## Шаблон
+
+- [CONTRIBUTING.md](../CONTRIBUTING.md) — как отправить улучшение пайплайна в upstream.
+
 ## Скиллы
 
 - [plan-change](../skills/plan-change/SKILL.md) — человек → `planner`.
