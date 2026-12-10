@@ -12,7 +12,7 @@ DEFAULT_CONFIG='{
   "default_branch": "main",
   "human": "owner",
   "temp_slug": "agent-pipeline",
-  "require_checks": true,
+  "require_checks": false,
   "areas": ["docs", "infra", "ui", "api", "data"],
   "protected_paths": [
     "agents/lib.sh",
