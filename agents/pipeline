@@ -978,15 +978,15 @@ cmd_project_sync() {
 }
 
 # ---------------------------------------------------------------------------
-# epic dispatch table
+# epic table
 # ---------------------------------------------------------------------------
 
-dispatch_marker() { printf '<!-- %s:dispatch-table:%s -->\n' "$TEMP_SLUG" "$1"; }
+table_marker() { printf '<!-- %s:dispatch-table:%s -->\n' "$TEMP_SLUG" "$1"; }
 
-dispatch_body() {
+table_body() {
   local number="$1" table="$2"
   table=$(printf '%s' "$table" | sed 's/[[:space:]]*$//')
-  printf '%s\n\n### Диспетчеризация эпика #%s\n\n%s\n' "$(dispatch_marker "$number")" "$number" "$table"
+  printf '%s\n\n### Таблица эпика #%s\n\n%s\n' "$(table_marker "$number")" "$number" "$table"
 }
 
 render_table() {
@@ -1031,7 +1031,7 @@ derive_stage() {
 
 table_comment_json() {
   local number="$1" marker
-  marker=$(dispatch_marker "$number")
+  marker=$(table_marker "$number")
   gh api "repos/{owner}/{repo}/issues/$number/comments" --paginate --jq '.[]' 2>/dev/null \
     | jq -c --arg m "$marker" 'select((.body // "") | contains($m))' | head -1
 }
@@ -1084,7 +1084,7 @@ cmd_table() {
   fi
   [[ -n "$(printf '%s' "$body" | tr -d '[:space:]')" ]] \
     || die "Пустая таблица: передай --auto, --body или --body-file."
-  local payload; payload=$(write_table "$number" "$(dispatch_body "$number" "$body")")
+  local payload; payload=$(write_table "$number" "$(table_body "$number" "$body")")
   if [[ "$json" == 1 ]]; then printf '%s\n' "$payload"; return 0; fi
   local action="обновлена"; [[ "$(jq -r '.created' <<<"$payload")" == true ]] && action="создана"
   printf 'таблица эпика #%s %s: %s\n' "$number" "$action" "$(jq -r '.url // "-"' <<<"$payload")"
@@ -1108,7 +1108,7 @@ cmd_note() {
   local inner updated
   inner=$(jq -r '.body // ""' <<<"$target" | extract_inner_table)
   updated=$(update_table_note "$inner" "$issue" "$note") || die "#$issue нет в таблице эпика #$number"
-  local content; content=$(dispatch_body "$number" "$updated")
+  local content; content=$(table_body "$number" "$updated")
   local id url
   id=$(jq -r '.id' <<<"$target"); url=$(jq -r '.html_url // ""' <<<"$target")
   if [[ "$(jq -r '.body // ""' <<<"$target" | sed 's/[[:space:]]*$//')" \
@@ -1844,7 +1844,7 @@ cmd_pr_guard() {
 }
 
 # ---------------------------------------------------------------------------
-# config + dispatcher
+# config
 # ---------------------------------------------------------------------------
 
 cmd_config() {
