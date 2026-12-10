@@ -23,6 +23,8 @@ Claim — отдельная метка поверх состояния: `claim:
 ```text
 triage --promote--> ready
 ready --author--> review
+ready --author visual--> direction draft (needs-human)
+direction draft --человек ok/changes--> ready
 review --reviewer approve--> approved
 review --reviewer changes--> fix
 fix --fixer--> review
@@ -94,6 +96,10 @@ agents/pipeline stage <N> escalated --note "три раунда не сошли�
 ```
 
 `stage escalated` требует три раунда (или `--force`) и добавляет `needs-human`. Escalator объясняет человеку, что осталось.
+
+### Направление
+
+`Visual`-задача идёт циклом: автор публикует `direction: draft` с черновиком и зовёт человека, человек отвечает `direction: ok` или `direction: changes`. Комментарий человека с этими сигналами `human-resume` считает возвратом: снимает `needs-human` и ставит `state:ready`. Отдельного `state:*` нет. Раундов сколько нужно, лимита нет — это не `review: changes`. `direction: ok` нужен для `agents/pipeline stage <N> review`; без него переход падает.
 
 ### Финальный PR эпика
 

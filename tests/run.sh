@@ -177,11 +177,19 @@ assert_eq '["a","b"]' "$(json_lines_array $'a\nb' | jq -c .)" "json lines array"
 TASK_JSON=$(jq -n --arg body "$BODY" '{
   number: 12, title: "ui: легенда", body: $body, url: "https://example/12",
   state: "OPEN", updatedAt: "2026-01-01T00:00:00Z",
+  issueType: {name:"Visual"},
   labels: [{name:"state:ready"},{name:"claim:author"},{name:"size:L"},{name:"area:ui"}],
   assignees: [{login:"agent"}],
   blockedBy: {nodes:[{number:7,state:"OPEN"},{number:6,state:"CLOSED"}]},
   parent: {number:10},
-  comments: [{body:"review: changes — fix"},{body:"fix: accepted"},{body:"review: approve"}]
+  comments: [
+    {body:"review: changes — fix"},
+    {body:"fix: accepted"},
+    {body:"review: approve"},
+    {body:"direction: draft — вариант A"},
+    {body:"Поправь отступы.\ndirection: changes — поправь"},
+    {body:"Принято.\ndirection: ok — го"}
+  ]
 }')
 load_task "$TASK_JSON"
 assert_eq "12" "$T_NUMBER" "task number"
@@ -197,6 +205,10 @@ assert_eq $'6\n7' "$T_DEPENDS" "task all blockers"
 assert_eq "approve" "$T_VERDICT_REVIEW" "task verdict"
 assert_eq "1" "$T_VERDICT_ROUNDS" "task rounds"
 assert_eq "1" "$T_VERDICT_FIXES" "task fixes"
+assert_eq "Visual" "$T_ISSUE_TYPE" "task type"
+assert_eq "ok" "$T_DIRECTION" "task direction"
+assert_eq "1" "$T_DIRECTION_ROUNDS" "direction rounds"
+assert_eq "ok" "$(task_json | jq -r '.direction')" "task direction json"
 assert_eq "Проверь легенду." "$T_NOTES" "task notes"
 
 EPIC_JSON=$(jq -n --arg body "$BODY" '{
@@ -243,6 +255,21 @@ jq -n --arg body "$BODY" '{
   labels: [{name:"state:ready"},{name:"size:S"},{name:"area:ui"}],
   assignees: [], blockedBy: {nodes:[]}, parent: {number:10}, comments: []
 }' >"$FIX/issue-13.json"
+jq -n --arg body "$BODY" '{
+  number: 14, title: "visual no direction", body: $body, url: "https://x/14",
+  state: "OPEN", updatedAt: "2026-01-01T00:00:00Z",
+  issueType: {name:"Visual"},
+  labels: [{name:"state:fix"},{name:"area:ui"}],
+  assignees: [], blockedBy: {nodes:[]}, parent: null, comments: []
+}' >"$FIX/issue-14.json"
+jq -n --arg body "$BODY" '{
+  number: 15, title: "visual ok", body: $body, url: "https://x/15",
+  state: "OPEN", updatedAt: "2026-01-01T00:00:00Z",
+  issueType: {name:"Visual"},
+  labels: [{name:"state:fix"},{name:"area:ui"}],
+  assignees: [], blockedBy: {nodes:[]}, parent: null,
+  comments: [{body:"direction: draft — A"},{body:"direction: ok — го"}]
+}' >"$FIX/issue-15.json"
 jq -n --arg body "$BODY" '{
   number: 20, title: "[EPIC] Карта", body: $body, url: "https://x/20",
   state: "OPEN", updatedAt: "2026-01-01T00:00:00Z",
@@ -292,10 +319,24 @@ out=$(run_pipeline proof --issue 12 --out "$SMOKE/proof-video.md" --video after=
 assert_contains "$(cat "$SMOKE/proof-video.md")" "## Видео" "smoke proof video section"
 assert_contains "$(cat "$SMOKE/proof-video.md")" "https://example.com/demo.mp4" "smoke proof video url"
 
+out=$(run_pipeline proof --issue 12 --out "$SMOKE/proof-local.md" --shot after=after.png 2>/dev/null)
+assert_contains "$(cat "$SMOKE/proof-local.md")" "![after](after.png)" "smoke proof local shot"
+
 out=$(run_pipeline merge --pr 34)
 assert_contains "$out" "merge — approved" "smoke merge decision"
 assert_contains "$(cat "$FIX/actions")" "pr merge 34" "smoke merge action"
 assert_contains "$(cat "$FIX/actions")" "done:" "smoke merge done"
+
+if run_pipeline stage 14 review >"$SMOKE/stage14.out" 2>&1; then
+  bad "visual gate should fail without direction"
+else ok; fi
+assert_contains "$(cat "$SMOKE/stage14.out")" "направление" "visual gate message"
+
+out=$(run_pipeline stage 15 review 2>&1)
+assert_contains "$out" "state:review" "visual gate passes"
+
+out=$(run_pipeline show 15 --json)
+assert_eq "ok" "$(jq -r '.direction' <<<"$out")" "smoke show direction"
 
 if run_pipeline labels --check >"$SMOKE/labels.out" 2>&1; then
   bad "smoke labels check should fail on empty remote"

@@ -26,6 +26,8 @@
 
 Очередь — задачи в `state:ready` без `needs-human`, без claim и без открытых blocked-by. GitHub Project — отображение (`Ready`/`In Progress`/`Review`/`Done`), а не источник истины: его догоняет `agents/pipeline project-sync`.
 
+`Visual` проходит шаг 1 дважды: направление (`direction: draft` → `direction: ok`) и реализация. Первый проход заканчивается без PR; ветка и черновик сохраняются.
+
 ## Эпики и приёмка
 
 Эпик — issue с `kind:epic` и одним видимым результатом (`.github/ISSUE_TEMPLATE/epic.yml`). У него нет `Verify` и есть грубый `Scope` с `Size`: они нужны только карте (`agents/pipeline roadmap --sync`), а не `PR guard` и не автору. Ветка `epic/<N>-<slug>` создаётся при первом ребёнке; дети PR-ят в неё. Эпик не получает `state:ready` и не попадает в очередь автора.
@@ -37,6 +39,10 @@
 - `covered by epic #N` — визуальная приёмка на эпике; подзадачу мержит merge bot.
 
 Правила пруфа и запрет `none` на путях из `visual_proof_required_for` — `agents/shared/skills/visual-proof/SKILL.md`. Когда все дети закрыты, `agents/pipeline epic-watch` ставит `state:epic-final`, finalizer собирает финальный PR ветки эпика в `main` с markdown-пруфом и передаёт человеку через `agents/pipeline pr-human`. Человек смотрит пруф и мержит PR; merge закрывает эпик.
+
+## Направление
+
+`Visual`-задача сначала утверждает направление, потом пишется реализация. Автор публикует `direction: draft` с черновиком и зовёт человека; человек отвечает `direction: ok` или `direction: changes`. Раундов сколько нужно, счёт не ограничен. Ответ человека возвращает задачу в `state:ready` через `human-resume`; `direction: ok` — условие перехода в `state:review`, без него `agents/pipeline stage <N> review` падает. Направление не заменяет `Visual proof`: финальную приёмку человек делает по пруфу.
 
 ## Отклонение эпика
 
@@ -96,6 +102,7 @@
 
 - Issue ребёнка закрыт после merge в ветку эпика, либо merge PR с `Closes #N` в `main`.
 - `state:approved` и, для `visual`-задач и эпиков, ревью человека.
+- У `Visual` направление утверждено (`direction: ok`).
 - Каждый ребёнок эпика дошёл до merge, human handoff или причины остановки.
 - Финальный PR эпика смержен человеком в `main` и закрыл эпик.
 - Отклонённый финальный PR переделан в той же ветке и PR.

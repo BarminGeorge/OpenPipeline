@@ -16,7 +16,8 @@
 
 GitHub хранит тип на аккаунте (Settings → Planning → Issue types). Тип выбирает процедуру автора и префикс заголовка PR; метки он не заменяет — очередь и состояния остаются на `state:*`.
 
-- Рекомендуемые типы: `Feature`, `Bug`, `Refactor`, `Docs`, `Test`, `Perf`, `Chore`; `Task` — без специализации.
+- Рекомендуемые типы: `Feature`, `Visual`, `Bug`, `Refactor`, `Docs`, `Test`, `Perf`, `Chore`; `Task` — без специализации.
+- `Visual` — видимое направление не зафиксировано: автор сначала показывает черновик, человек отвечает `direction: ok` или `direction: changes`. Протокол — `agents/author/skills/author/playbooks/visual.md`, гейт — `agents/pipeline stage <N> review`.
 - Planner выставляет тип при создании задачи: `gh issue edit <N> --type <Type>`.
 - Формы GitHub тип не выставляют: после создания через форму его ставит триаж.
 - Тип не выставлен — автор работает по общей процедуре.

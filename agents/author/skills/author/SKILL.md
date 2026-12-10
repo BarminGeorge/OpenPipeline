@@ -25,9 +25,12 @@ gh issue view <N> --json issueType --jq '.issueType.name // "Task"'
 
 Имя типа совпало с плейбуком в `playbooks/` — прочитай его и работай по нему. Иначе — общий порядок ниже.
 
+`Visual` — направление утверждает человек до реализации: цикл `direction:` и два прохода — в [visual.md](playbooks/visual.md). Без `direction: ok` задача не переходит в `state:review`.
+
 | Type | Заголовок PR | Плейбук |
 |---|---|---|
 | `Feature` | `feat(...)` | [feature.md](playbooks/feature.md) |
+| `Visual` | `feat(...)`, `fix(...)` | [visual.md](playbooks/visual.md) |
 | `Bug` | `fix(...)` | [bug.md](playbooks/bug.md) |
 | `Refactor` | `refactor(...)` | [refactor.md](playbooks/refactor.md) |
 | `Docs` | `docs(...)` | [docs.md](playbooks/docs.md) |
@@ -52,6 +55,7 @@ impact: <что изменится в Scope/Acceptance/Visual proof>
 ## Реализация
 
 - Плейбук типа прочитан до первой правки; общие шаги ниже его не отменяют.
+- Ветка задачи уже есть — `git switch <N>/<slug>`, не создавай вторую; открытый PR обнови, второй не открывай.
 - Тесты из `Acceptance criteria` первыми: новый тест падает до кода, старые не ослабляй. UI — детерминированный скриншот.
 - Меняй пути из `Scope`. Нужен ещё файл — не стоп: добавь пути и причину в `## Изменения Scope` PR, issue не правь. Защищённый путь — стоп, нужен `scope:override`.
 - `Verify` по ходу. Claim продлевает активность в PR и issue; отдельный heartbeat не нужен.
