@@ -2,7 +2,7 @@
 
 Запускай Claude Code из GitHub Actions, локального watcher или вручную по метке.
 
-```powershell
+```bash
 claude -p "Ты author в OpenPipeline. issue: #12. Прочитай agents/author/role.md, agents/rules/agent-pipeline.md и agents/rules/events.md. Сделай переход, поставь следующий state:* и заверши сессию."
 ```
 

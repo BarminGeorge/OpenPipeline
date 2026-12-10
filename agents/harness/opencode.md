@@ -4,13 +4,13 @@
 
 С адаптером ниже роль задаётся агентом, а первым сообщением грузится скилл:
 
-```powershell
+```bash
 opencode run --agent author "issue: #12. Загрузи skill author и выполни переход."
 ```
 
 Без адаптера роль и правила читаются как файлы, а `role.md` называет нужный skill:
 
-```powershell
+```bash
 opencode run "Ты author в OpenPipeline. issue: #12. Прочитай agents/author/role.md, agents/rules/agent-pipeline.md и agents/rules/events.md. Загрузи skill, который назовёт role.md. Сделай переход, поставь следующий state:* и заверши сессию."
 ```
 

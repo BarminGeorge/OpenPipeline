@@ -13,7 +13,8 @@ agents/
   shared/     skills/ visual-proof, pr-review, pr-fix
   rules/      пайплайн, события, git, GitHub и стиль
   harness/    примеры запуска: Orca, Claude Code, Codex, OpenCode, Actions
-  *.py        task.py, merge.py, epic_watch.py, pr_guard.py, ...
+  pipeline    CLI: задачи, merge, epic-watch, pr-guard, proof, roadmap, labels
+  lib.sh      общие парсеры и проверки (обычный bash)
 ```
 
 Переходы между ролями делают метки и события GitHub. Роль ставит следующий `state:*`, следующий бот запускается по этой метке. Детали — `agents/rules/events.md`.

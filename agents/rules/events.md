@@ -7,7 +7,7 @@
 | метка | смысл | кто ставит |
 |---|---|---|
 | `state:triage` | новая, нужен триаж | форма issue |
-| `state:ready` | можно брать author | `agents/task.py promote` / `agents/task.py stage` |
+| `state:ready` | можно брать author | `agents/pipeline promote` / `agents/pipeline stage` |
 | `state:review` | PR открыт, нужен reviewer | author / fixer |
 | `state:fix` | есть замечания, нужен fixer | reviewer |
 | `state:approved` | ревью пройдено, нужен merge | reviewer |
@@ -36,12 +36,12 @@ rework --planner--> epic-final
 
 Переход делает роль командой:
 
-```powershell
-python agents/task.py stage <N> review
-python agents/task.py stage <N> fix
-python agents/task.py stage <N> approved
-python agents/task.py stage <N> escalated
-python agents/task.py stage <эпик> rework
+```bash
+agents/pipeline stage <N> review
+agents/pipeline stage <N> fix
+agents/pipeline stage <N> approved
+agents/pipeline stage <N> escalated
+agents/pipeline stage <эпик> rework
 ```
 
 `stage` снимает старые `state:*` и `claim:*`, ставит новую метку и обновляет Project. В `Exit criteria` каждой роли эта команда обязательна.
@@ -53,11 +53,11 @@ python agents/task.py stage <эпик> rework
 | `state:ready` | author | claim, код, PR, `state:review` |
 | `state:review` | reviewer | ревью, `state:approved` или `state:fix` |
 | `state:fix` | fixer | исправления, `state:review` |
-| `state:approved` | merge bot | `python agents/merge.py --issue <N>` |
+| `state:approved` | merge bot | `agents/pipeline merge --issue <N>` |
 | `state:epic-final` | finalizer | финальный PR и пруф, `needs-human` |
 | `state:rework` | planner | разбор отзыва и новые дети |
 | `state:escalated` | escalator | объяснение человеку, `needs-human` |
-| issue closed | epic-watch | `python agents/epic_watch.py --issue <N>` |
+| issue closed | epic-watch | `agents/pipeline epic-watch --issue <N>` |
 | `needs-human` | notifier | уведомление человеку |
 
 Настройка триггеров — в harness: Orca Bots, GitHub Actions или свой watcher. Примеры — `agents/harness/`.
@@ -89,15 +89,15 @@ python agents/task.py stage <эпик> rework
 
 Reviewer считает раунды `review: changes` по `task-show`/`verdict_state`. На третьем вместо `state:fix` ставит:
 
-```powershell
-python agents/task.py stage <N> escalated --note "три раунда не сошлись"
+```bash
+agents/pipeline stage <N> escalated --note "три раунда не сошлись"
 ```
 
 `stage escalated` требует три раунда (или `--force`) и добавляет `needs-human`. Escalator объясняет человеку, что осталось.
 
 ### Финальный PR эпика
 
-`epic_watch.py` срабатывает на закрытие ребёнка:
+`agents/pipeline epic-watch` срабатывает на закрытие ребёнка:
 
 1. находит родительский эпик;
 2. проверяет, что все дети закрыты;
@@ -110,13 +110,13 @@ Finalizer собирает PR и пруф, передаёт человеку и 
 
 ### Merge bot
 
-`agents/merge.py` мержит только `state:approved` + `MERGEABLE` + зелёные проверки. Не мержит:
+`agents/pipeline merge` мержит только `state:approved` + `MERGEABLE` + зелёные проверки. Не мержит:
 
 - финальный PR эпика;
 - `visual`-задачу;
 - PR с `needs-human`, конфликтом или красными проверками.
 
-`visual` и финальный PR уходят человеку через `python agents/task.py pr-human`.
+`visual` и финальный PR уходят человеку через `agents/pipeline pr-human`.
 
 ### Ошибки
 

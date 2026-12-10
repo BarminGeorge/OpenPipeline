@@ -18,7 +18,7 @@ issue: #12
 pr: #34
 Прочитай agents/<role>/role.md и agents/rules/agent-pipeline.md.
 role.md назовёт нужные правила и skill; загружай их по одному, не все сразу.
-Сделай работу, поставь следующий state:* командой python agents/task.py stage и заверши сессию.
+Сделай работу, поставь следующий state:* командой agents/pipeline stage и заверши сессию.
 ```
 
 Если harness умеет роль-агента (`opencode run --agent <role>`), `role.md` уже в system prompt: первым сообщением достаточно `issue: #12. Загрузи skill <id> и выполни переход.` Остальное — в скилле.
@@ -30,11 +30,11 @@ role.md назовёт нужные правила и skill; загружай и
 | `state:ready` | `author` |
 | `state:review` | `reviewer` |
 | `state:fix` | `fixer` |
-| `state:approved` | `python agents/merge.py --issue <N>` |
+| `state:approved` | `agents/pipeline merge --issue <N>` |
 | `state:epic-final` | `finalizer` |
 | `state:rework` | `planner` |
 | `state:escalated` | `escalator` |
-| issue closed | `python agents/epic_watch.py --issue <N>` |
+| issue closed | `agents/pipeline epic-watch --issue <N>` |
 
 ## Лимиты
 

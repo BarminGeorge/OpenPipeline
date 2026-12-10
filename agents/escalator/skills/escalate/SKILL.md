@@ -7,8 +7,8 @@ description: Объясняет человеку, почему задача за
 
 ## 1. Собери факты
 
-```powershell
-python agents/task.py show <N> --json
+```bash
+agents/pipeline show <N> --json
 gh pr view <PR> --json body,comments,reviews,reviewDecision,statusCheckRollup
 gh api "repos/{owner}/{repo}/pulls/<PR>/comments" --paginate
 ```
@@ -34,12 +34,12 @@ human: 2026-12-10T12:00:00Z — после трёх раундов не сход
 
 ## 3. Передай
 
-Есть PR — `python agents/task.py pr-human <PR> --note "..."`. Нет PR — `python agents/task.py human <N> --note "..."`.
+Есть PR — `agents/pipeline pr-human <PR> --note "..."`. Нет PR — `agents/pipeline human <N> --note "..."`.
 
 Сними claim:
 
-```powershell
-python agents/task.py release <N>
+```bash
+agents/pipeline release <N>
 ```
 
 Не запускай другие роли и не мержи PR.

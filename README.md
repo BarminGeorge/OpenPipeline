@@ -30,12 +30,12 @@ flowchart LR
 
 ## Установка
 
-Нужны Python 3.10+, Git и GitHub CLI (`gh`).
+Нужны Bash 4+, Git, GitHub CLI (`gh`) и `jq`. Python не нужен.
 
 ```bash
 git clone https://github.com/BarminGeorge/OpenPipeline.git
 cd OpenPipeline
-python install.py --target ../my-project
+bash install.sh --target ../my-project
 ```
 
 Свои git-правила: добавь `--git-rules project` — установщик создаст `agents/rules/git.project.md` из дефолта и направит на него `agents/rules/git.md`.
@@ -46,9 +46,9 @@ python install.py --target ../my-project
 
 1. Добавить свои инструкции для агентов под свой harness — `AGENTS.md`, `CLAUDE.md` или аналог. Шаблон их не навязывает.
 2. Настроить триггеры по [agents/rules/events.md](agents/rules/events.md) и [agents/harness/README.md](agents/harness/README.md).
-3. `python agents/labels.py --apply` — создать метки из `.github/labels.json`.
+3. `agents/pipeline labels --apply` — создать метки из `.github/labels.json`.
 4. Подключить GitHub Project по `.github/project.json.example` — на нём живёт дорожная карта; нужны поле `Wave` и milestone `MVP`.
-5. Проверить: `python -m compileall -q agents`, `python agents/check_docs.py`, затем `python agents/labels.py --check`.
+5. Проверить: `agents/pipeline check-docs`, затем `agents/pipeline labels --check`.
 
 ## Что в проекте
 
@@ -63,12 +63,13 @@ agents/
   shared/       skills/ (visual-proof, pr-review, pr-fix)
   rules/        пайплайн, события, git, GitHub и стиль текста
   harness/      примеры запуска: Orca, Claude Code, Codex, OpenCode, Actions
-  *.py          task.py, merge.py, epic_watch.py, pr_guard.py, proof.py, ...
+  pipeline     CLI: задачи, боты, guard, proof, roadmap, labels
+  lib.sh       общие парсеры и проверки (обычный bash)
 .github/        формы задачи/эпика/бага, PR-шаблон, метки, workflows
 pipeline.config.json
 ```
 
-Тесты лежат в `tests/` этого репозитория и проверяют скрипты. При инициализации проекта они не копируются.
+Тесты лежат в `tests/` этого репозитория и проверяют скрипты. При инициализации проекта они не копируются. Запуск: `bash tests/run.sh`.
 
 ## Состояния и роли
 
@@ -84,11 +85,11 @@ pipeline.config.json
 
 Роль меняет состояние командой и этим закрывает свой exit criteria:
 
-```powershell
-python agents/task.py stage 12 review
-python agents/task.py stage 12 fix
-python agents/task.py stage 12 approved
-python agents/task.py stage 12 escalated
+```bash
+agents/pipeline stage 12 review
+agents/pipeline stage 12 fix
+agents/pipeline stage 12 approved
+agents/pipeline stage 12 escalated
 ```
 
 ## Harness
@@ -99,11 +100,11 @@ python agents/task.py stage 12 escalated
 
 ## Команды
 
-- `python agents/task.py stage <N> <stage>` — сменить состояние.
-- `python agents/merge.py --issue <issue>` или `python agents/merge.py --pr <PR>` — merge bot.
-- `python agents/epic_watch.py --issue <issue>` — проверить, закрыт ли эпик.
-- `python agents/proof.py --issue <N>`, `python agents/roadmap.py --sync`, `python agents/labels.py --check`.
-- Полный список — `python agents/task.py --help`.
+- `agents/pipeline stage <N> <stage>` — сменить состояние.
+- `agents/pipeline merge --issue <issue>` или `agents/pipeline merge --pr <PR>` — merge bot.
+- `agents/pipeline epic-watch --issue <issue>` — проверить, закрыт ли эпик.
+- `agents/pipeline proof --issue <N>`, `agents/pipeline roadmap --sync`, `agents/pipeline labels --check`.
+- Полный список — `agents/pipeline --help`.
 
 ## Настройки
 
@@ -120,7 +121,7 @@ Git-конвенции: `agents/rules/git.md` — единственная то�
 
 ## Улучшения шаблона
 
-Шаблон — MIT: форкай и меняй под свой проект. Если улучшаешь сам пайплайн (`agents/`, workflows, `install.py`), отправь изменение PR в этот репозиторий. В инициализированном проекте эта просьба лежит в `agents/CONTRIBUTING.md` и `agents/LICENSE`, для разработки самого шаблона — [CONTRIBUTING.md](CONTRIBUTING.md).
+Шаблон — MIT: форкай и меняй под свой проект. Если улучшаешь сам пайплайн (`agents/`, workflows, `install.sh`), отправь изменение PR в этот репозиторий. В инициализированном проекте эта просьба лежит в `agents/CONTRIBUTING.md` и `agents/LICENSE`, для разработки самого шаблона — [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Лицензия
 

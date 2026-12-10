@@ -47,27 +47,27 @@ description: Собирает визуальную приёмку проекта
 
 ## Артефакт
 
-- Путь: `$env:TEMP\{{TEMP_SLUG}}\proof\<N>.md`.
+- Путь: `${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/<N>.md`.
 - В репозиторий не коммитится. В PR или issue — markdown-комментарий.
 - Сборка детерминированная: одинаковый issue, diff и входные файлы дают одинаковый пруф.
 
 ## Сборка
 
-```powershell
+```bash
 # Архитектура: mermaid-схема
-python agents/proof.py --issue 10 --base origin/main --mermaid arch=docs/architecture.mmd
+agents/pipeline proof --issue 10 --base origin/main --mermaid arch=docs/architecture.mmd
 
 # UI: прикрепи скриншот к PR и передай URL
-python agents/proof.py --issue 42 --base origin/main --shot after=https://github.com/.../image.png
+agents/pipeline proof --issue 42 --base origin/main --shot after=https://github.com/.../image.png
 
 # Общий пруф с логом Verify и diff
-python agents/proof.py --issue 42 --base origin/main --verify "$env:TEMP\{{TEMP_SLUG}}\verify.txt"
+agents/pipeline proof --issue 42 --base origin/main --verify "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/verify.txt"
 ```
 
 Скрипт печатает путь к файлу. Опубликуй пруф комментарием:
 
-```powershell
-gh pr comment <PR> --body-file "$env:TEMP\{{TEMP_SLUG}}\proof\<N>.md"
+```bash
+gh pr comment <PR> --body-file "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/<N>.md"
 ```
 
 ## Для ролей

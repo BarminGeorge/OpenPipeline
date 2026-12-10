@@ -26,4 +26,4 @@ jobs:
       - name: release stale claims
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 agents/task.py stale --apply
+        run: bash agents/pipeline stale --apply

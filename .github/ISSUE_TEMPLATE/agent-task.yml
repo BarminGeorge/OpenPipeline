@@ -10,7 +10,7 @@ body:
         работать без уточнений: что сделать, где границы, как проверить.
 
         После заполнения человек или агент-триаж ставит `state:ready`:
-        `python agents/task.py promote <N>` переносит Size/Area в Project и выдаёт задачу агенту.
+        `agents/pipeline promote <N>` переносит Size/Area в Project и выдаёт задачу агенту.
         Агенты берут любую `state:ready` задачу; если её нельзя отдавать агенту,
         человек ставит `needs-human`.
 
@@ -74,13 +74,13 @@ body:
       label: Visual proof
       description: |
         Первое слово задаёт режим: `visual` — пруф, `none — причина` — показать нечего,
-        `covered by epic #N` — приёмка на эпике. Для `visual` дай команду `agents/proof.py`.
+        `covered by epic #N` — приёмка на эпике. Для `visual` дай команду `agents/pipeline proof`.
         По умолчанию — markdown для GitHub (рендерит Goal, mermaid, diff).
         Скриншоты — только для реального визуального изменения; схемы — mermaid.
       placeholder: |
         visual
-        python agents/proof.py --issue 42 --base origin/main --mermaid arch=docs/architecture.mmd
-        $env:TEMP\{{TEMP_SLUG}}\proof\42.md: отрендеренный Goal, mermaid-схема, diff с подсветкой; постится комментарием к PR.
+        agents/pipeline proof --issue 42 --base origin/main --mermaid arch=docs/architecture.mmd
+        ${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/42.md: отрендеренный Goal, mermaid-схема, diff с подсветкой; постится комментарием к PR.
     validations:
       required: true
 

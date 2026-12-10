@@ -15,9 +15,9 @@ Orca Bots умеют запускать автоматизацию по GitHub-�
 
 Для merge и epic-watch проще не LLM-бот, а команда:
 
-```powershell
-python agents/merge.py --pr <PR>
-python agents/epic_watch.py --issue <N>
+```bash
+agents/pipeline merge --pr <PR>
+agents/pipeline epic-watch --issue <N>
 ```
 
 ## Промпт бота
@@ -36,6 +36,6 @@ agents/rules/events.md и скиллы роли.
 
 Если запускаешь вручную:
 
-```powershell
+```bash
 orca run --prompt "Ты author в OpenPipeline. issue: #12. Прочитай agents/author/role.md и сделай переход."
 ```

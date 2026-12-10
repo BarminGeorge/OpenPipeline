@@ -25,7 +25,7 @@ jobs:
           path: pr
 
       # The guard script itself is taken from the trusted base branch, so a PR
-      # cannot weaken the checks by editing agents/pr_guard.py in place.
+      # cannot weaken the checks by editing agents/pipeline in place.
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.base_ref }}
@@ -37,7 +37,7 @@ jobs:
         run: git fetch --no-tags origin "+${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
 
       - name: Validate task contract
-        if: hashFiles('trusted/agents/pr_guard.py') != ''
+        if: hashFiles('trusted/agents/pipeline') != ''
         working-directory: pr
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,12 +45,12 @@ jobs:
           PR_BRANCH: ${{ github.event.pull_request.head.ref }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE: ${{ github.base_ref }}
-        run: python3 "$GITHUB_WORKSPACE/trusted/agents/pr_guard.py"
+        run: bash "$GITHUB_WORKSPACE/trusted/agents/pipeline" pr-guard
 
       # Bootstrapping only: the base branch does not have the guard yet (the
       # very PR that introduces it). After merge this step never runs.
       - name: Validate task contract (bootstrap fallback)
-        if: hashFiles('trusted/agents/pr_guard.py') == ''
+        if: hashFiles('trusted/agents/pipeline') == ''
         working-directory: pr
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,4 +58,4 @@ jobs:
           PR_BRANCH: ${{ github.event.pull_request.head.ref }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE: ${{ github.base_ref }}
-        run: python3 agents/pr_guard.py
+        run: bash agents/pipeline pr-guard

@@ -1,0 +1,1903 @@
+#!/usr/bin/env bash
+# OpenPipeline CLI.  One entry point for tasks, the merge bot, the PR guard,
+# labels, proofs, the roadmap and docs checks.
+#
+# Requires: bash 4+, git, gh, jq.
+
+set -o pipefail
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib.sh
+source "$SCRIPT_DIR/lib.sh"
+
+ISSUE_FIELDS_BASE="number,title,labels,body,assignees,url,updatedAt,blockedBy,parent"
+ISSUE_FIELDS_STATE="number,title,body,labels,assignees,url,state,updatedAt,blockedBy,parent"
+TABLE_HEADER="| # | Этап | PR | Заметка |"
+TABLE_SEPARATOR="|---|---|----|---------|"
+
+REPO=""
+REPO_ARGS=()
+
+usage() {
+  cat <<'EOF'
+OpenPipeline
+
+  agents/pipeline <command> [options]
+
+Задачи:
+  ready [--json]                  задачи, которые можно брать
+  show <N> [--json]               контракт задачи
+  promote <N>                     выставить state:ready
+  claim <N> [--role R] [--force]  взять задачу
+  stage <N> <stage> [--force]     сменить состояние
+  review <N>                      перевести в state:review
+  release <N> [--note TEXT]       отпустить задачу
+  block <N> --by 7,8              заблокировать
+  human <N> [--note TEXT]         позвать человека
+  pr-human <PR> [--note TEXT]     позвать человека в PR
+  resume <N> [--note TEXT]        вернуть после ответа человека
+  done <N>                        закрыть в Project
+  status [--json]                 сводка
+  stale [--apply]                 снять протухшие claim
+  children <N> [--json]           открытые подзадачи эпика
+  project-sync [--apply]          синхронизировать Project
+  table <N> [--auto|--body TEXT|--body-file FILE] [--json]
+  note <N> --issue <M> --note TEXT [--json]
+
+Боты:
+  merge --issue <N> | --pr <PR>
+  epic-watch --issue <N> | --epic <N>
+
+Проверки:
+  pr-guard                        проверить PR по контракту issue
+  labels [--check|--apply]        синхронизировать метки
+  proof --issue <N> [--base REF]  собрать visual proof
+  roadmap [--sync|--check]        карта эпиков
+  check-docs                      проверить относительные ссылки
+  config [key|json]               настройки проекта
+
+Глобально: --repo OWNER/REPO
+EOF
+}
+
+# ---------------------------------------------------------------------------
+# GitHub helpers
+# ---------------------------------------------------------------------------
+
+gh_issue_view() {
+  local number="$1" fields="${2:-$ISSUE_FIELDS_BASE}"
+  gh issue view "$number" --json "$fields" "${REPO_ARGS[@]}"
+}
+
+gh_issue_list() {
+  local state="$1"; shift
+  local labels=("$@")
+  local cmd=(issue list --state "$state" --limit 200)
+  local label
+  for label in "${labels[@]}"; do cmd+=(--label "$label"); done
+  cmd+=(--json "$ISSUE_FIELDS_BASE" "${REPO_ARGS[@]}")
+  gh "${cmd[@]}"
+}
+
+issue_edit() {
+  local number="$1"; shift
+  local args=(issue edit "$number")
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --add-label|--remove-label|--add-assignee|--remove-assignee|--add-blocked-by)
+        args+=("$1" "$2"); shift 2 ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  gh "${args[@]}" "${REPO_ARGS[@]}"
+}
+
+post_comment() {
+  local kind="$1" number="$2" body="$3"
+  gh "$kind" comment "$number" --body "$body" "${REPO_ARGS[@]}"
+}
+
+remove_assignees() {
+  local issue_json="$1"
+  jq -r '.assignees[]?.login' <<<"$issue_json"
+}
+
+related_prs() {
+  local number="$1"
+  gh pr list --state open --limit 100 --json number,body,headRefName "${REPO_ARGS[@]}" \
+    | jq -r --argjson n "$number" '.[] | select(
+        ((.body // "") | test("Closes[[:space:]]+#" + ($n | tostring) + "\\b"; "i"))
+        or (.headRefName == ($n | tostring))
+        or (.headRefName | startswith(($n | tostring) + "/"))
+        or (.headRefName | startswith(($n | tostring) + "-"))
+      ) | .number'
+}
+
+open_prs_json() {
+  gh pr list --state open --limit 200 --json number,body,headRefName "${REPO_ARGS[@]}"
+}
+
+pr_refs_issue() {
+  local body="$1" head="$2" number="$3"
+  grep -qiE "Closes[[:space:]]+#${number}\b" <<<"$body" && return 0
+  [[ "$head" == "$number" || "$head" == "$number"/* || "$head" == "$number"-* ]] && return 0
+  return 1
+}
+
+# ---------------------------------------------------------------------------
+# Project helpers
+# ---------------------------------------------------------------------------
+
+project_meta() {
+  local path="$PIPELINE_ROOT/.github/project.json"
+  [[ -f "$path" ]] && cat "$path"
+}
+
+project_item_id() {
+  local meta="$1" number="$2"
+  gh project item-list "$(jq -r '.number' <<<"$meta")" \
+    --owner "$(jq -r '.owner' <<<"$meta")" \
+    --format json --limit 1000 2>/dev/null \
+    | jq -r --argjson n "$number" '.items[]? | select(.content.number == $n) | .id' \
+    | head -1
+}
+
+project_add() {
+  local meta="$1" number="$2"
+  local owner repo url
+  owner=$(jq -r '.owner' <<<"$meta")
+  repo=$(jq -r '.repo' <<<"$meta")
+  url="https://github.com/$owner/$repo/issues/$number"
+  gh project item-add "$(jq -r '.number' <<<"$meta")" --owner "$owner" \
+    --url "$url" --format json 2>/dev/null | jq -r '.id // empty'
+}
+
+project_set() {
+  local meta="$1" item="$2" field="$3"; shift 3
+  local option="" text="" number="" clear=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --option) option="$2"; shift 2 ;;
+      --text) text="$2"; shift 2 ;;
+      --number) number="$2"; shift 2 ;;
+      --clear) clear=1; shift ;;
+      *) shift ;;
+    esac
+  done
+  local field_id
+  field_id=$(jq -r --arg f "$field" '.fields[$f].id // empty' <<<"$meta")
+  [[ -z "$field_id" ]] && return 0
+  local args=(project item-edit --id "$item"
+    --project-id "$(jq -r '.id' <<<"$meta")" --field-id "$field_id")
+  if [[ -n "$option" ]]; then
+    local option_id
+    option_id=$(jq -r --arg f "$field" --arg o "$option" '.fields[$f].options[$o] // empty' <<<"$meta")
+    [[ -z "$option_id" ]] && return 0
+    args+=(--single-select-option-id "$option_id")
+  fi
+  [[ -n "$text" ]] && args+=(--text "$text")
+  [[ -n "$number" ]] && args+=(--number "$number")
+  [[ "$clear" == 1 ]] && args+=(--clear)
+  gh "${args[@]}" 2>/dev/null
+}
+
+sync_project() {
+  local number="$1"; shift
+  local status="" agent="" branch="" size="" area="" priority="" wave=""
+  local ensure=0 clear_priority=0 clear_agent=0 clear_branch=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --status) status="$2"; shift 2 ;;
+      --agent) agent="$2"; shift 2 ;;
+      --branch) branch="$2"; shift 2 ;;
+      --size) size="$2"; shift 2 ;;
+      --area) area="$2"; shift 2 ;;
+      --priority) priority="$2"; shift 2 ;;
+      --wave) wave="$2"; shift 2 ;;
+      --ensure) ensure=1; shift ;;
+      --clear-priority) clear_priority=1; shift ;;
+      --clear-agent) clear_agent=1; shift ;;
+      --clear-branch) clear_branch=1; shift ;;
+      *) shift ;;
+    esac
+  done
+  local meta
+  meta=$(project_meta) || return 0
+  [[ -z "$meta" ]] && return 0
+  local item
+  item=$(project_item_id "$meta" "$number")
+  if [[ -z "$item" && "$ensure" == 1 ]]; then item=$(project_add "$meta" "$number"); fi
+  [[ -z "$item" ]] && return 0
+
+  [[ -n "$status" ]] && project_set "$meta" "$item" "Status" --option "$status"
+  [[ -n "$size" && "$size" != "?" ]] && project_set "$meta" "$item" "Size" --option "$size"
+  [[ -n "$area" && "$area" != "?" ]] && project_set "$meta" "$item" "Area" --option "$area"
+  if [[ -n "$priority" ]]; then
+    project_set "$meta" "$item" "Priority" --option "$priority"
+  elif [[ "$clear_priority" == 1 ]]; then
+    project_set "$meta" "$item" "Priority" --clear
+  fi
+  [[ -n "$wave" ]] && project_set "$meta" "$item" "Wave" --number "$wave"
+  if [[ -n "$agent" ]]; then
+    local key
+    key=$(jq -r --arg a "$agent" '
+      (.fields.Agent.options // {}) | keys[] | select(ascii_downcase == ($a | ascii_downcase))' <<<"$meta" | head -1)
+    [[ -n "$key" ]] && project_set "$meta" "$item" "Agent" --option "$key"
+  fi
+  [[ -n "$branch" ]] && project_set "$meta" "$item" "Branch" --text "$branch"
+  [[ "$clear_agent" == 1 ]] && project_set "$meta" "$item" "Agent" --clear
+  [[ "$clear_branch" == 1 ]] && project_set "$meta" "$item" "Branch" --clear
+}
+
+# ---------------------------------------------------------------------------
+# task commands
+# ---------------------------------------------------------------------------
+
+cmd_ready() {
+  local json=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --json) json=1; shift ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  local td; td=$(mktemp -d)
+  local data index
+  data=$(gh_issue_list open state:ready) || die "не удалось прочитать issues"
+  index="$td/index"
+  : >"$index"
+  while IFS= read -r obj; do
+    [[ -z "$obj" ]] && continue
+    load_task "$obj"
+    [[ "$T_AUTONOMY" == agent-ok ]] || continue
+    [[ "$T_STATE" == state:ready ]] || continue
+    [[ -z "$T_CLAIM" ]] || continue
+    [[ -z "$T_BLOCKED_BY" ]] || continue
+    local p=9 s=9
+    case "$T_PRIORITY" in P0) p=0 ;; P1) p=1 ;; P2) p=2 ;; P3) p=3 ;; esac
+    case "$T_SIZE" in S) s=0 ;; M) s=1 ;; L) s=2 ;; esac
+    printf '%s\t%s\t%s\n' "$p" "$s" "$T_NUMBER" >>"$index"
+    printf '%s' "$obj" >"$td/$T_NUMBER.json"
+  done < <(jq -c '.[]' <<<"$data")
+
+  if [[ "$json" == 1 ]]; then
+    : >"$td/out"
+    while IFS=$'\t' read -r _p _s number; do
+      load_task "$(cat "$td/$number.json")"
+      task_json | jq -c . >>"$td/out"
+    done < <(sort -t$'\t' -k1,1n -k2,2n -k3,3n "$index")
+    if [[ -s "$td/out" ]]; then jq -s '.' "$td/out"; else echo '[]'; fi
+    rm -rf "$td"; return 0
+  fi
+
+  if [[ ! -s "$index" ]]; then
+    echo "Нет готовых задач. Проверь state:triage, state:ready и blocked-by."
+    rm -rf "$td"; return 0
+  fi
+  while IFS=$'\t' read -r _p _s number; do
+    load_task "$(cat "$td/$number.json")"
+    render_task
+  done < <(sort -t$'\t' -k1,1n -k2,2n -k3,3n "$index")
+  rm -rf "$td"
+}
+
+cmd_show() {
+  local number="" json=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --json) json=1; shift ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) number="$1"; shift ;;
+    esac
+  done
+  [[ -n "$number" ]] || die "show: нужен номер issue"
+  local obj
+  obj=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE,comments") || die "не удалось прочитать issue #$number"
+  load_task "$obj"
+  if [[ "$json" == 1 ]]; then task_json; return 0; fi
+  printf '#%s %s\n%s\n' "$T_NUMBER" "$T_TITLE" "$T_URL"
+  printf 'state=%s priority=%s size=%s area=%s autonomy=%s\n' \
+    "$T_STATE" "${T_PRIORITY:--}" "$T_SIZE" "$T_AREA" "${T_AUTONOMY:--}"
+  printf 'states=%s assignees=%s\n' "$(lines_of "$T_STATES" | paste -sd, - || true)" "$(lines_of "$T_ASSIGNEES" | paste -sd, - || true)"
+  printf 'branch=%s\n' "$T_BRANCH"
+  local pair name value
+  for pair in "Goal:goal" "Context:context" "Scope:scope" "Non-goals:non_goals" \
+              "Acceptance:acceptance" "Visual proof:visual_proof" "Verify:verify" "Agent notes:notes"; do
+    name="${pair%%:*}"; value="${pair##*:}"
+    value="${!value}"
+    [[ -z "$value" ]] && continue
+    printf '\n--- %s ---\n%s\n' "$name" "$value"
+  done
+  [[ -n "$T_CLAIM" ]] && printf '\nclaim: %s\n' "$T_CLAIM"
+  if [[ -n "$T_VERDICT_REVIEW" ]]; then
+    printf 'review: %s (раундов changes: %s)\n' "$T_VERDICT_REVIEW" "$T_VERDICT_ROUNDS"
+  fi
+}
+
+cmd_promote() {
+  local number="" ; local -a extra=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) number="$1"; shift ;;
+    esac
+  done
+  [[ -n "$number" ]] || die "promote: нужен номер issue"
+  local obj; obj=$(gh_issue_view "$number") || die "issue #$number не найден"
+  load_task "$obj"
+  if [[ "$T_IS_EPIC" == 1 ]]; then
+    sync_project "$number" --status Todo --size "$T_SIZE" --area "$T_AREA" --priority "$T_PRIORITY" --ensure
+    printf '#%s: эпик — очередь не трогаем, поля Project обновлены\n' "$number"
+    return 0
+  fi
+  local -a add=() remove=()
+  local status
+  if [[ "$T_AUTONOMY" == needs-human ]]; then
+    grep -Fxq needs-human <<<"$T_LABELS" || add+=(needs-human)
+    grep -Fxq state:ready <<<"$T_LABELS" && remove+=(state:ready)
+    if ! grep -Fxq state:review <<<"$T_LABELS" && ! grep -Fxq state:triage <<<"$T_LABELS"; then
+      add+=(state:triage)
+    fi
+    status=Todo
+  else
+    grep -Fxq state:ready <<<"$T_LABELS" || add+=(state:ready)
+    grep -Fxq state:triage <<<"$T_LABELS" && remove+=(state:triage)
+    grep -Fxq needs-human <<<"$T_LABELS" && remove+=(needs-human)
+    status=Ready
+  fi
+  if ((${#add[@]} || ${#remove[@]})); then
+    local args=(issue edit "$number")
+    local l
+    for l in "${add[@]}"; do args+=(--add-label "$l"); done
+    for l in "${remove[@]}"; do args+=(--remove-label "$l"); done
+    gh "${args[@]}" "${REPO_ARGS[@]}" || die "не удалось обновить issue #$number"
+  fi
+  sync_project "$number" --status "$status" --size "$T_SIZE" --area "$T_AREA" --ensure
+  local added removed
+  added=$(printf '%s\n' "${add[@]:-}" | awk 'NF' | paste -sd, -)
+  removed=$(printf '%s\n' "${remove[@]:-}" | awk 'NF' | paste -sd, -)
+  printf '#%s: added=%s removed=%s status=%s\n' "$number" \
+    "${added:--}" "${removed:--}" "$status"
+}
+
+cmd_claim() {
+  local number="" role=author agent="" branch="" force=0 json=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --role) role="$2"; shift 2 ;;
+      --agent) agent="$2"; shift 2 ;;
+      --branch) branch="$2"; shift 2 ;;
+      --force) force=1; shift ;;
+      --json) json=1; shift ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) number="$1"; shift ;;
+    esac
+  done
+  [[ -n "$number" ]] || die "claim: нужен номер issue"
+  case "$role" in author|fixer|reviewer) ;; *) die "--role: author, fixer или reviewer." ;; esac
+  local obj; obj=$(gh_issue_view "$number") || die "issue #$number не найден"
+  load_task "$obj"
+  if [[ -n "$T_CLAIM" && "$force" != 1 ]]; then
+    die "Задача уже взята: claim:$T_CLAIM. Освободи: agents/pipeline release $number"
+  fi
+  [[ "$T_AUTONOMY" == agent-ok ]] || die "needs-human: задачу не отдают автономному агенту."
+  [[ -z "$T_BLOCKED_BY" ]] || die "Открытые зависимости: $(lines_of "$T_BLOCKED_BY" | sed 's/^/#/' | paste -sd, -). Сначала закрой их."
+  [[ "$T_IS_EPIC" != 1 ]] || die "Эпик ведут события и finalizer: claim на эпик не ставится."
+  case "$role" in
+    reviewer) grep -Fxq state:review <<<"$T_LABELS" || die "reviewer берёт задачу только в state:review." ;;
+    fixer) grep -Fxq state:fix <<<"$T_LABELS" || grep -Fxq state:review <<<"$T_LABELS" \
+      || die "fixer берёт задачу только в state:fix или state:review." ;;
+    author) grep -Fxq state:ready <<<"$T_LABELS" \
+      || die "Задача не в state:ready (сейчас $T_STATE). Сначала agents/pipeline promote $number." ;;
+  esac
+  [[ -n "$branch" ]] || branch="$T_BRANCH"
+  local args=(issue edit "$number" --add-label "claim:$role" --add-assignee @me)
+  if [[ -n "$T_CLAIM" && "$T_CLAIM" != "$role" ]]; then
+    args+=(--remove-label "claim:$T_CLAIM")
+  fi
+  gh "${args[@]}" "${REPO_ARGS[@]}" || die "не удалось взять #$number"
+  [[ -n "$agent" ]] || agent="$role"
+  local -a sync_args=(--status "In Progress" --agent "$agent")
+  [[ "$role" == author || "$role" == fixer ]] && sync_args+=(--branch "$branch")
+  sync_project "$number" "${sync_args[@]}"
+  load_task "$obj"
+  T_CLAIM="$role"
+  if [[ "$json" == 1 ]]; then
+    jq -n --argjson number "$number" --arg role "$role" --arg branch "$branch" \
+      '{number:$number, role:$role, branch:$branch}'
+    return 0
+  fi
+  printf 'Взял #%s как %s.\n' "$number" "$role"
+  [[ "$role" == author || "$role" == fixer ]] && printf '  git switch -c %s\n' "$branch"
+  render_task
+  printf '\nОсвободить: agents/pipeline release %s\n' "$number"
+}
+
+cmd_review() {
+  local number=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) number="$1"; shift ;;
+    esac
+  done
+  [[ -n "$number" ]] || die "review: нужен номер issue"
+  local obj; obj=$(gh_issue_view "$number") || die "issue #$number не найден"
+  load_task "$obj"
+  local args=(issue edit "$number" --add-label state:review)
+  local l
+  for l in state:ready state:fix state:triage "${CLAIM_LABELS[@]}"; do
+    grep -Fxq "$l" <<<"$T_LABELS" && args+=(--remove-label "$l")
+  done
+  gh "${args[@]}" "${REPO_ARGS[@]}" || die "не удалось обновить #$number"
+  sync_project "$number" --status Review --clear-agent --clear-branch
+  printf '#%s: state:review, Project=Review\n' "$number"
+}
+
+cmd_stage() {
+  local number="" stage="" note="" force=0 json=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --note) note="$2"; shift 2 ;;
+      --force) force=1; shift ;;
+      --json) json=1; shift ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) if [[ -z "$number" ]]; then number="$1"; else stage="$1"; fi; shift ;;
+    esac
+  done
+  [[ -n "$number" && -n "$stage" ]] || die "stage: нужен номер и stage"
+  local to from status
+  case "$stage" in
+    ready) from="state:triage"; to="state:ready"; status=Ready ;;
+    review) from="state:ready state:fix"; to="state:review"; status=Review ;;
+    fix) from="state:review"; to="state:fix"; status="In Progress" ;;
+    approved) from="state:review"; to="state:approved"; status=Review ;;
+    epic-final) from="*"; to="state:epic-final"; status=Review ;;
+    rework) from="*"; to="state:rework"; status="In Progress" ;;
+    escalated) from="state:review"; to="state:escalated"; status="In Progress" ;;
+    *) die "неизвестный stage: $stage" ;;
+  esac
+  local obj; obj=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE,comments") || die "issue #$number не найден"
+  load_task "$obj"
+  if [[ "$stage" == epic-final || "$stage" == rework ]]; then
+    [[ "$T_IS_EPIC" == 1 ]] || die "state:$stage ставится только на эпик."
+  fi
+  if [[ "$stage" == epic-final ]]; then
+    local -a kids=() open_kids=()
+    mapfile -t kids < <(epic_children_numbers "$number")
+    local k
+    for k in "${kids[@]}"; do
+      load_task "$(gh_issue_view "$k" "$ISSUE_FIELDS_STATE")"
+      [[ "$T_STATE_VALUE" == CLOSED ]] || open_kids+=("$k")
+    done
+    if ((${#open_kids[@]})) && [[ "$force" != 1 ]]; then
+      die "У эпика остались открытые дети: $(printf '%s\n' "${open_kids[@]}" | sed 's/^/#/' | paste -sd, -)"
+    fi
+  fi
+  if [[ "$stage" == escalated && "$force" != 1 && "$T_VERDICT_ROUNDS" -lt 3 ]]; then
+    die "state:escalated ставится после трёх раундов review: changes."
+  fi
+  if [[ "$from" != "*" && "$force" != 1 ]] && ! grep -Fxq "$T_STATE" <<<"$(tr ' ' '\n' <<<"$from")"; then
+    die "Переход $T_STATE -> $to запрещён. Сначала проверь метку или используй --force."
+  fi
+  local args=(issue edit "$number" --add-label "$to") l
+  for l in "${STATE_LABELS[@]}" "${CLAIM_LABELS[@]}"; do
+    grep -Fxq "$l" <<<"$T_LABELS" && args+=(--remove-label "$l")
+  done
+  [[ "$stage" == escalated ]] && args+=(--add-label needs-human)
+  gh "${args[@]}" "${REPO_ARGS[@]}" || die "не удалось обновить #$number"
+  sync_project "$number" --status "$status" --clear-agent --clear-branch
+  [[ -n "$note" ]] && post_comment issue "$number" "stage: $stage — $note"
+  if [[ "$json" == 1 ]]; then
+    jq -n --argjson number "$number" --arg stage "$stage" --arg label "$to" \
+      '{number:$number, stage:$stage, label:$label}'
+  else
+    printf '#%s: %s\n' "$number" "$to"
+  fi
+}
+
+cmd_release() {
+  local number="" note=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --note) note="$2"; shift 2 ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) number="$1"; shift ;;
+    esac
+  done
+  [[ -n "$number" ]] || die "release: нужен номер issue"
+  local obj; obj=$(gh_issue_view "$number") || die "issue #$number не найден"
+  load_task "$obj"
+  local args=(issue edit "$number") changed=0 l
+  for l in "${CLAIM_LABELS[@]}"; do
+    grep -Fxq "$l" <<<"$T_LABELS" && { args+=(--remove-label "$l"); changed=1; }
+  done
+  local keep=" state:review state:fix state:approved state:epic-final state:rework state:escalated "
+  if [[ "$keep" != *" $T_STATE "* && "$T_STATE" != state:ready ]]; then
+    args+=(--add-label state:ready)
+    grep -Fxq state:triage <<<"$T_LABELS" && args+=(--remove-label state:triage)
+    T_STATE=state:ready; changed=1
+  fi
+  local login
+  while IFS= read -r login; do
+    [[ -z "$login" ]] && continue
+    args+=(--remove-assignee "$login"); changed=1
+  done <<<"$(remove_assignees "$obj")"
+  if [[ "$changed" == 1 ]]; then gh "${args[@]}" "${REPO_ARGS[@]}" || die "не удалось обновить #$number"; fi
+  local status
+  case "$T_STATE" in
+    state:review|state:approved|state:epic-final) status=Review ;;
+    state:fix|state:escalated|state:rework) status="In Progress" ;;
+    *) status=Ready ;;
+  esac
+  sync_project "$number" --status "$status" --clear-agent --clear-branch
+  local suffix=""; [[ -n "$note" ]] && suffix=" — $note"
+  printf 'Отпустил #%s, state: %s%s\n' "$number" "$T_STATE" "$suffix"
+}
+
+cmd_block() {
+  local number="" by="" note=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --by) by="$2"; shift 2 ;;
+      --note) note="$2"; shift 2 ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) number="$1"; shift ;;
+    esac
+  done
+  [[ -n "$number" ]] || die "block: нужен номер issue"
+  local -a numbers=()
+  mapfile -t numbers < <(parse_depends "$by")
+  ((${#numbers[@]})) || die "BY пустой: перечисли номера блокеров через запятую."
+  local obj; obj=$(gh_issue_view "$number") || die "issue #$number не найден"
+  load_task "$obj"
+  local had_claim=0 l login
+  for l in "${CLAIM_LABELS[@]}"; do grep -Fxq "$l" <<<"$T_LABELS" && had_claim=1; done
+  local joined; joined=$(IFS=,; echo "${numbers[*]}")
+  local args=(issue edit "$number" --add-blocked-by "$joined")
+  for l in "${CLAIM_LABELS[@]}"; do
+    grep -Fxq "$l" <<<"$T_LABELS" && args+=(--remove-label "$l")
+  done
+  while IFS= read -r login; do
+    [[ -n "$login" ]] && args+=(--remove-assignee "$login")
+  done <<<"$(remove_assignees "$obj")"
+  gh "${args[@]}" "${REPO_ARGS[@]}" || die "не удалось заблокировать #$number"
+  [[ "$had_claim" == 1 ]] && post_comment issue "$number" "release: $(iso_now) — blocked"
+  local dep_list; dep_list=$(printf '%s\n' "${numbers[@]}" | sed 's/^/#/' | paste -sd, -)
+  [[ -n "$note" ]] && note=" — $note"
+  printf '#%s заблокирован: %s%s\n' "$number" "$dep_list" "$note"
+}
+
+cmd_human() {
+  local number="" note=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --note) note="$2"; shift 2 ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) number="$1"; shift ;;
+    esac
+  done
+  [[ -n "$number" ]] || die "human: нужен номер issue"
+  local obj; obj=$(gh_issue_view "$number") || die "issue #$number не найден"
+  load_task "$obj"
+  local message="${note:-посмотри задачу — нужно твоё решение.}"
+  post_comment issue "$number" "human: $(iso_now) — $message"
+  local args=(issue edit "$number" --add-label needs-human) l login
+  local keep=" state:review state:fix state:approved state:epic-final state:rework state:escalated "
+  for l in "${CLAIM_LABELS[@]}"; do
+    grep -Fxq "$l" <<<"$T_LABELS" && args+=(--remove-label "$l")
+  done
+  if [[ "$keep" != *" $T_STATE "* ]]; then
+    for l in state:ready state:triage; do
+      grep -Fxq "$l" <<<"$T_LABELS" && args+=(--remove-label "$l")
+    done
+    args+=(--add-label state:triage)
+  fi
+  while IFS= read -r login; do
+    [[ -n "$login" ]] && args+=(--remove-assignee "$login")
+  done <<<"$(remove_assignees "$obj")"
+  gh "${args[@]}" "${REPO_ARGS[@]}" || die "не удалось обновить #$number"
+  gh issue edit "$number" --add-assignee "$HUMAN" "${REPO_ARGS[@]}" >/dev/null 2>&1 || true
+  post_comment issue "$number" "release: $(iso_now) — human"
+  sync_project "$number" --status Todo --clear-agent --clear-branch
+  printf '#%s: нужен человек, назначен %s — %s\n' "$number" "$HUMAN" "$message"
+}
+
+cmd_pr_human() {
+  local number="" note=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --note) note="$2"; shift 2 ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) number="$1"; shift ;;
+    esac
+  done
+  [[ -n "$number" ]] || die "pr-human: нужен номер PR"
+  local message="${note:-посмотри PR — нужно твоё решение.}"
+  post_comment pr "$number" "human: $(iso_now) — $message"
+  gh pr edit "$number" --add-assignee "$HUMAN" --add-label needs-human "${REPO_ARGS[@]}" \
+    || die "не удалось обновить PR #$number"
+  printf '#%s: PR передан человеку, назначен %s — %s\n' "$number" "$HUMAN" "$message"
+}
+
+clear_pr_human() {
+  local number="$1" obj labels args=(pr edit "$1") login
+  obj=$(gh pr view "$number" --json labels,assignees "${REPO_ARGS[@]}" 2>/dev/null) || return 0
+  labels=$(jq -r '.labels[]?.name' <<<"$obj")
+  grep -Fxq needs-human <<<"$labels" && args+=(--remove-label needs-human)
+  while IFS= read -r login; do
+    [[ -n "$login" ]] && args+=(--remove-assignee "$login")
+  done < <(jq -r '.assignees[]?.login' <<<"$obj")
+  ((${#args[@]} > 3)) && gh "${args[@]}" "${REPO_ARGS[@]}" >/dev/null 2>&1 || true
+}
+
+cmd_resume() {
+  local number="" note=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --note) note="$2"; shift 2 ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) number="$1"; shift ;;
+    esac
+  done
+  [[ -n "$number" ]] || die "resume: нужен номер issue"
+  local obj; obj=$(gh_issue_view "$number") || die "issue #$number не найден"
+  load_task "$obj"
+  local args=(issue edit "$number") status="" l login changed=0
+  if grep -Fxq needs-human <<<"$T_LABELS"; then args+=(--remove-label needs-human); changed=1; fi
+  if grep -Fxq state:review <<<"$T_LABELS"; then
+    status=Review
+  elif [[ "$T_IS_EPIC" == 1 ]]; then
+    if ! grep -Fxq state:triage <<<"$T_LABELS"; then args+=(--add-label state:triage); changed=1; fi
+    for l in state:ready state:review "${CLAIM_LABELS[@]}"; do
+      grep -Fxq "$l" <<<"$T_LABELS" && { args+=(--remove-label "$l"); changed=1; }
+    done
+    status=Todo
+  else
+    if ! grep -Fxq state:ready <<<"$T_LABELS"; then args+=(--add-label state:ready); changed=1; fi
+    for l in state:triage "${CLAIM_LABELS[@]}"; do
+      grep -Fxq "$l" <<<"$T_LABELS" && { args+=(--remove-label "$l"); changed=1; }
+    done
+    status=Ready
+  fi
+  while IFS= read -r login; do
+    [[ -n "$login" ]] && { args+=(--remove-assignee "$login"); changed=1; }
+  done <<<"$(remove_assignees "$obj")"
+  [[ "$changed" == 1 ]] && gh "${args[@]}" "${REPO_ARGS[@]}" || die "не удалось обновить #$number"
+  local -a prs=()
+  mapfile -t prs < <(related_prs "$number")
+  local pr
+  for pr in "${prs[@]}"; do clear_pr_human "$pr"; done
+  local suffix=""; [[ -n "$note" ]] && suffix=" — $note"
+  post_comment issue "$number" "resume: $(iso_now)$suffix"
+  local clear=0; [[ "$status" == Ready ]] && clear=1
+  sync_project "$number" --status "$status" ${clear:+--clear-agent --clear-branch}
+  printf '#%s: снова %s%s\n' "$number" "$status" "$suffix"
+  ((${#prs[@]})) && printf '  снят needs-human/assignee с PR: %s\n' "$(printf '%s\n' "${prs[@]}" | sed 's/^/#/' | paste -sd, -)"
+}
+
+cmd_done() {
+  local number=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) number="$1"; shift ;;
+    esac
+  done
+  [[ -n "$number" ]] || die "done: нужен номер issue"
+  local obj; obj=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE") || die "issue #$number не найден"
+  load_task "$obj"
+  local args=(issue edit "$number") l login
+  for l in "${STATE_LABELS[@]}" "${CLAIM_LABELS[@]}" needs-human; do
+    grep -Fxq "$l" <<<"$T_LABELS" && args+=(--remove-label "$l")
+  done
+  while IFS= read -r login; do
+    [[ -n "$login" ]] && args+=(--remove-assignee "$login")
+  done <<<"$(remove_assignees "$obj")"
+  ((${#args[@]} > 3)) && gh "${args[@]}" "${REPO_ARGS[@]}"
+  post_comment issue "$number" "done: $(iso_now)"
+  sync_project "$number" --status Done --clear-agent --clear-branch
+  if [[ "$T_STATE_VALUE" != CLOSED ]]; then
+    printf '#%s: Project=Done, но issue ещё OPEN — закрой merge с `Closes #N`.\n' "$number"
+  else
+    printf '#%s: Project=Done\n' "$number"
+  fi
+}
+
+cmd_status() {
+  local json=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --json) json=1; shift ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  local issues; issues=$(gh_issue_list open) || die "не удалось прочитать issues"
+  local -A counts=()
+  local l
+  for l in "${STATE_LABELS[@]}"; do counts[$l]=0; done
+
+  local -a row_numbers=() row_titles=() row_states=() row_roles=() row_assignees=() \
+    row_ages=() row_stale=() row_scopes=() row_rounds=() row_epics=()
+  local -a epics=()
+  local now; now=$(date -u +%s)
+  while IFS= read -r obj; do
+    [[ -z "$obj" ]] && continue
+    load_task "$obj"
+    [[ -n "${counts[$T_STATE]+x}" ]] && counts[$T_STATE]=$((counts[$T_STATE] + 1))
+    if [[ "$T_IS_EPIC" == 1 ]]; then epics+=("#$T_NUMBER $T_TITLE"); continue; fi
+    [[ -z "$T_CLAIM" ]] && continue
+    local age_min="" stale=0
+    if [[ -n "$T_UPDATED" ]]; then
+      local updated; updated=$(epoch_of "$T_UPDATED")
+      [[ -n "$updated" ]] && age_min=$(( (now - updated) / 60 ))
+      [[ -n "$age_min" && "$age_min" -gt $((CLAIM_TTL_HOURS * 60)) ]] && stale=1
+    fi
+    row_numbers+=("$T_NUMBER"); row_titles+=("$T_TITLE"); row_states+=("$T_STATE")
+    row_roles+=("$T_CLAIM"); row_assignees+=("$T_ASSIGNEES")
+    row_ages+=("$age_min"); row_stale+=("$stale"); row_scopes+=("$T_SCOPE_PATHS")
+    row_rounds+=("$T_VERDICT_ROUNDS"); row_epics+=("$T_EPIC")
+  done < <(jq -c '.[]' <<<"$issues")
+
+  local -a overlaps=()
+  local i j
+  for ((i = 0; i < ${#row_numbers[@]}; i++)); do
+    for ((j = i + 1; j < ${#row_numbers[@]}; j++)); do
+      if paths_overlap "${row_scopes[$i]}" "${row_scopes[$j]}"; then
+        overlaps+=("${row_numbers[$i]} ${row_numbers[$j]}")
+      fi
+    done
+  done
+  local max_parallel="${MAX_PARALLEL:-0}"
+  local active=${#row_numbers[@]}
+  local over=0
+  [[ "$max_parallel" != 0 && "$active" -gt "$max_parallel" ]] && over=1
+
+  if [[ "$json" == 1 ]]; then
+    local counts_json claimed='[]' epics_json='[]' overlaps_json='[]'
+    counts_json=$(for l in "${STATE_LABELS[@]}"; do
+      jq -n --arg k "$l" --argjson v "${counts[$l]}" '{($k):$v}'
+    done | jq -s 'add // {}')
+    for ((i = 0; i < ${#row_numbers[@]}; i++)); do
+      claimed=$(jq -n --argjson acc "$claimed" \
+        --argjson number "${row_numbers[$i]}" --arg title "${row_titles[$i]}" \
+        --arg state "${row_states[$i]}" --arg role "${row_roles[$i]}" \
+        --argjson assignees "$(json_lines_array "${row_assignees[$i]}")" \
+        --argjson age "${row_ages[$i]:-null}" --argjson stale "$( [[ "${row_stale[$i]}" == 1 ]] && echo true || echo false )" \
+        --argjson scope "$(json_lines_array "${row_scopes[$i]}")" \
+        --argjson rounds "${row_rounds[$i]}" --arg epic "${row_epics[$i]}" \
+        '$acc + [{number:$number,title:$title,state:$state,role:$role,assignees:$assignees,age_minutes:$age,stale:$stale,scope:$scope,review_rounds:$rounds,epic:(if $epic=="" then null else ($epic|tonumber) end)}]')
+    done
+    epics_json=$(printf '%s\n' "${epics[@]:-}" | awk 'NF' | jq -R -s \
+      'split("\n") | map(select(length>0) | capture("^#(?<n>[0-9]+) (?<t>.*)$") | {number:(.n|tonumber),title:.t})')
+    overlaps_json=$(printf '%s\n' "${overlaps[@]:-}" | awk 'NF' | jq -R -s \
+      'split("\n") | map(select(length>0) | split(" ") | map(tonumber))')
+    jq -n --argjson counts "$counts_json" --argjson claimed "$claimed" \
+      --argjson epics "$epics_json" --argjson active "$active" \
+      --argjson max_parallel "$max_parallel" \
+      --argjson over "$( [[ "$over" == 1 ]] && echo true || echo false )" \
+      --argjson overlaps "$overlaps_json" \
+      '{counts:$counts, claimed:$claimed, epics:$epics, active:$active,
+        max_parallel:$max_parallel, max_parallel_unlimited:($max_parallel==0),
+        over_max_parallel:$over, scope_overlaps:$overlaps}'
+    return 0
+  fi
+
+  printf 'Состояния: '
+  local first=1
+  for l in "${STATE_LABELS[@]}"; do
+    [[ "$first" == 1 ]] || printf ', '
+    printf '%s=%s' "$l" "${counts[$l]}"; first=0
+  done
+  printf '\n'
+  local limit="∞"; [[ "$max_parallel" != 0 ]] && limit="$max_parallel"
+  printf 'В работе: %s/%s%s\n' "$active" "$limit" "$( [[ "$over" == 1 ]] && echo ' OVER' )"
+  for ((i = 0; i < ${#row_numbers[@]}; i++)); do
+    local age="?"; [[ -n "${row_ages[$i]}" ]] && age="${row_ages[$i]}m"
+    local flag=""; [[ "${row_stale[$i]}" == 1 ]] && flag=" STALE"
+    local who; who=$(lines_of "${row_assignees[$i]}" | paste -sd, - || true)
+    [[ -z "$who" ]] && who="-"
+    local rounds=""; [[ "${row_rounds[$i]}" -gt 0 ]] && rounds=" changes=${row_rounds[$i]}"
+    printf '  #%s %s %s %s%s%s [%s] %s\n' "${row_numbers[$i]}" "${row_roles[$i]}" \
+      "$age" "$who" "$flag" "$rounds" "${row_states[$i]}" "${row_titles[$i]}"
+  done
+  local e; for e in "${epics[@]:-}"; do [[ -n "$e" ]] && printf '  epic %s\n' "$e"; done
+  local pair; for pair in "${overlaps[@]:-}"; do
+    [[ -n "$pair" ]] && printf '  scope overlap: #%s ↔ #%s\n' ${pair}
+  done
+}
+
+cmd_stale() {
+  local apply=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --apply) apply=1; shift ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  local issues prs now
+  issues=$(gh_issue_list open) || die "не удалось прочитать issues"
+  prs=$(gh pr list --state open --limit 200 --json number,body,headRefName,updatedAt "${REPO_ARGS[@]}")
+  now=$(date -u +%s)
+  local -a actions=()
+  while IFS= read -r obj; do
+    [[ -z "$obj" ]] && continue
+    load_task "$obj"
+    [[ -z "$T_CLAIM" ]] && continue
+    local last="" updated
+    updated=$(epoch_of "$T_UPDATED"); [[ -n "$updated" ]] && last="$updated"
+    local pr
+    while IFS=$'\t' read -r pr body head pr_updated; do
+      [[ -z "$pr" ]] && continue
+      pr_refs_issue "$body" "$head" "$T_NUMBER" || continue
+      local at; at=$(epoch_of "$pr_updated")
+      [[ -n "$at" ]] && { [[ -z "$last" || "$at" -gt "$last" ]] && last="$at"; }
+    done < <(jq -r '.[] | [.number, (.body // ""), .headRefName, (.updatedAt // "")] | @tsv' <<<"$prs")
+    [[ -z "$last" ]] && continue
+    local age=$((now - last))
+    [[ "$age" -le $((CLAIM_TTL_HOURS * 3600)) ]] && continue
+    actions+=("$T_NUMBER|$T_CLAIM|$last")
+  done < <(jq -c '.[]' <<<"$issues")
+
+  if ((${#actions[@]} == 0)); then echo "Протухших claims нет."; return 0; fi
+  local action number role last
+  for action in "${actions[@]}"; do
+    IFS='|' read -r number role last <<<"$action"
+    printf '  #%s claim:%s без активности %sч (последняя %s)\n' "$number" "$role" \
+      "$(( (now - last) / 3600 ))" "$(date -u -d "@$last" +%Y-%m-%dT%H:%M:%S+00:00)"
+  done
+  if [[ "$apply" != 1 ]]; then echo "Dry-run. Применить: agents/pipeline stale --apply"; return 0; fi
+  for action in "${actions[@]}"; do
+    IFS='|' read -r number role last <<<"$action"
+    local obj; obj=$(gh_issue_view "$number") || continue
+    load_task "$obj"
+    local args=(issue edit "$number") l login
+    for l in "${CLAIM_LABELS[@]}"; do
+      grep -Fxq "$l" <<<"$T_LABELS" && args+=(--remove-label "$l")
+    done
+    local has_state=0
+    for l in "${STATE_LABELS[@]}"; do grep -Fxq "$l" <<<"$T_LABELS" && has_state=1; done
+    if [[ "$T_IS_EPIC" != 1 && "$has_state" == 0 ]]; then
+      args+=(--add-label state:ready)
+      grep -Fxq state:triage <<<"$T_LABELS" && args+=(--remove-label state:triage)
+    fi
+    while IFS= read -r login; do
+      [[ -n "$login" ]] && args+=(--remove-assignee "$login")
+    done <<<"$(remove_assignees "$obj")"
+    gh "${args[@]}" "${REPO_ARGS[@]}" || continue
+    post_comment issue "$number" "released: stale claim:$role, последняя активность $(date -u -d "@$last" +%Y-%m-%dT%H:%M:%S+00:00)"
+    local status=Ready; grep -Fxq state:review <<<"$T_LABELS" && status=Review
+    sync_project "$number" --status "$status" --clear-agent --clear-branch
+  done
+  printf 'Снято claim: %s\n' "${#actions[@]}"
+}
+
+cmd_children() {
+  local number="" json=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --json) json=1; shift ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) number="$1"; shift ;;
+    esac
+  done
+  [[ -n "$number" ]] || die "children: нужен номер эпика"
+  local td; td=$(mktemp -d)
+  local index="$td/index"; : >"$index"
+  local issues
+  issues=$(gh_issue_list open) || die "не удалось прочитать issues"
+  while IFS= read -r obj; do
+    [[ -z "$obj" ]] && continue
+    load_task "$obj"
+    [[ "$T_EPIC" == "$number" ]] || continue
+    local p=9 s=9
+    case "$T_PRIORITY" in P0) p=0 ;; P1) p=1 ;; P2) p=2 ;; P3) p=3 ;; esac
+    case "$T_SIZE" in S) s=0 ;; M) s=1 ;; L) s=2 ;; esac
+    printf '%s\t%s\t%s\n' "$p" "$s" "$T_NUMBER" >>"$index"
+    printf '%s' "$obj" >"$td/$T_NUMBER.json"
+  done < <(jq -c '.[]' <<<"$issues")
+  if [[ ! -s "$index" ]]; then
+    if [[ "$json" == 1 ]]; then echo '[]'; else printf 'у эпика #%s нет открытых подзадач (native parent).\n' "$number"; fi
+    rm -rf "$td"; return 0
+  fi
+  if [[ "$json" == 1 ]]; then
+    : >"$td/out"
+    while IFS=$'\t' read -r _p _s n; do
+      load_task "$(cat "$td/$n.json")"; task_json | jq -c . >>"$td/out"
+    done < <(sort -t$'\t' -k1,1n -k2,2n -k3,3n "$index")
+    jq -s '.' "$td/out"; rm -rf "$td"; return 0
+  fi
+  while IFS=$'\t' read -r _p _s n; do
+    load_task "$(cat "$td/$n.json")"; render_task
+  done < <(sort -t$'\t' -k1,1n -k2,2n -k3,3n "$index")
+  rm -rf "$td"
+}
+
+epic_children_numbers() {
+  local epic="$1" state obj
+  for state in open closed; do
+    gh issue list --state "$state" --limit 200 \
+      --json "$ISSUE_FIELDS_STATE,comments" "${REPO_ARGS[@]}" \
+      | jq -c '.[]' | while IFS= read -r obj; do
+          load_task "$obj"
+          [[ "$T_EPIC" == "$epic" ]] || continue
+          local p=9 s=9
+          case "$T_PRIORITY" in P0) p=0 ;; P1) p=1 ;; P2) p=2 ;; P3) p=3 ;; esac
+          case "$T_SIZE" in S) s=0 ;; M) s=1 ;; L) s=2 ;; esac
+          printf '%s\t%s\t%s\n' "$p" "$s" "$T_NUMBER"
+        done
+  done | sort -t$'\t' -k1,1n -k2,2n -k3,3n | cut -f3
+}
+
+cmd_project_sync() {
+  local apply=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --apply) apply=1; shift ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  local issues; issues=$(gh_issue_list open) || die "не удалось прочитать issues"
+  local rows=0
+  while IFS= read -r obj; do
+    [[ -z "$obj" ]] && continue
+    load_task "$obj"
+    local status
+    if [[ -n "$T_CLAIM" ]]; then status="In Progress"
+    else
+      case "$T_STATE" in
+        state:triage) status=Todo ;;
+        state:ready) status=Ready ;;
+        state:review) status=Review ;;
+        *) status=Todo ;;
+      esac
+    fi
+    rows=$((rows + 1))
+    if [[ "$apply" != 1 ]]; then
+      printf '  #%s [%s] %s size=%s area=%s priority=%s %s\n' "$T_NUMBER" \
+        "$( [[ "$T_IS_EPIC" == 1 ]] && echo epic || echo task )" "$status" \
+        "$T_SIZE" "$T_AREA" "${T_PRIORITY:--}" "$T_TITLE"
+    else
+      local -a sync_args=(--status "$status" --size "$T_SIZE" --area "$T_AREA" --ensure)
+      if [[ "$T_IS_EPIC" == 1 ]]; then
+        [[ -n "$T_PRIORITY" ]] && sync_args+=(--priority "$T_PRIORITY")
+      else
+        sync_args+=(--clear-priority)
+      fi
+      sync_project "$T_NUMBER" "${sync_args[@]}"
+    fi
+  done < <(jq -c '.[]' <<<"$issues")
+  if [[ "$apply" == 1 ]]; then
+    printf 'Project синхронизирован: %s записей\n' "$rows"
+  else
+    printf 'Dry-run. Применить: agents/pipeline project-sync --apply (записей: %s)\n' "$rows"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# epic dispatch table
+# ---------------------------------------------------------------------------
+
+dispatch_marker() { printf '<!-- %s:dispatch-table:%s -->\n' "$TEMP_SLUG" "$1"; }
+
+dispatch_body() {
+  local number="$1" table="$2"
+  table=$(printf '%s' "$table" | sed 's/[[:space:]]*$//')
+  printf '%s\n\n### Диспетчеризация эпика #%s\n\n%s\n' "$(dispatch_marker "$number")" "$number" "$table"
+}
+
+render_table() {
+  local epic="$1"
+  local comment_body="${2:-}"
+  local -A note_map=()
+  while IFS=$'\t' read -r n text; do
+    [[ -n "$n" ]] && note_map[$n]="$text"
+  done < <(parse_table_notes "$comment_body")
+  printf '%s\n%s\n' "$TABLE_HEADER" "$TABLE_SEPARATOR"
+  local prs; prs=$(open_prs_json)
+  local number
+  while IFS= read -r number; do
+    [[ -z "$number" ]] && continue
+    load_task "$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE,comments")"
+    local stage; stage=$(derive_stage)
+    local pr=""
+    while IFS=$'\t' read -r pn body head; do
+      [[ -z "$pn" ]] && continue
+      if pr_refs_issue "$body" "$head" "$number"; then pr="$pn"; break; fi
+    done < <(jq -r '.[] | [.number, (.body // ""), .headRefName] | @tsv' <<<"$prs")
+    printf '| #%s | %s | %s | %s |\n' "$number" "$stage" "${pr:+#$pr}" \
+      "$(escape_cell "${note_map[$number]:-}")"
+  done < <(epic_children_numbers "$epic")
+}
+
+derive_stage() {
+  if [[ "$T_NEEDS_HUMAN" == 1 ]]; then echo human; return; fi
+  if [[ -n "$T_BLOCKED_BY" ]]; then echo blocked; return; fi
+  if [[ "$T_STATE_VALUE" == CLOSED ]]; then echo "done"; return; fi
+  if grep -Fxq state:escalated <<<"$T_STATES"; then echo human; return; fi
+  if grep -Fxq state:epic-final <<<"$T_STATES"; then echo epic-final; return; fi
+  if grep -Fxq state:rework <<<"$T_STATES"; then echo rework; return; fi
+  if grep -Fxq state:approved <<<"$T_STATES"; then echo merge; return; fi
+  if grep -Fxq state:fix <<<"$T_STATES"; then echo fix; return; fi
+  if grep -Fxq state:review <<<"$T_STATES"; then
+    [[ "$T_VERDICT_REVIEW" == changes ]] && echo fix || echo review
+    return
+  fi
+  case "$T_CLAIM" in author|fixer) echo author ;; reviewer) echo review ;; *) echo queued ;; esac
+}
+
+table_comment_json() {
+  local number="$1" marker
+  marker=$(dispatch_marker "$number")
+  gh api "repos/{owner}/{repo}/issues/$number/comments" --paginate --jq '.[]' 2>/dev/null \
+    | jq -c --arg m "$marker" 'select((.body // "") | contains($m))' | head -1
+}
+
+write_table() {
+  local number="$1" content="$2" repo
+  repo=$(api_repo)
+  local target id url
+  target=$(table_comment_json "$number")
+  if [[ -n "$target" ]]; then
+    id=$(jq -r '.id' <<<"$target")
+    url=$(jq -r '.html_url // ""' <<<"$target")
+    if [[ "$(jq -r '.body // ""' <<<"$target" | sed 's/[[:space:]]*$//')" \
+          != "$(printf '%s' "$content" | sed 's/[[:space:]]*$//')" ]]; then
+      url=$(gh api -X PATCH "repos/$repo/issues/comments/$id" -f "body=$content" --jq '.html_url' 2>/dev/null || echo "$url")
+    fi
+    jq -n --argjson number "$number" --argjson created false --arg url "$url" \
+      '{number:$number, created:$created, url:$url}'
+  else
+    url=$(gh api "repos/$repo/issues/$number/comments" -f "body=$content" --jq '.html_url' 2>/dev/null || true)
+    jq -n --argjson number "$number" --argjson created true --arg url "$url" \
+      '{number:$number, created:$created, url:$url}'
+  fi
+}
+
+cmd_table() {
+  local number="" auto=0 body="" body_file="" json=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --auto) auto=1; shift ;;
+      --body) body="$2"; shift 2 ;;
+      --body-file) body_file="$2"; shift 2 ;;
+      --json) json=1; shift ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) number="$1"; shift ;;
+    esac
+  done
+  [[ -n "$number" ]] || die "table: нужен номер эпика"
+  if [[ "$auto" == 1 ]]; then
+    local target target_body inner
+    target=$(table_comment_json "$number")
+    target_body=""
+    [[ -n "$target" ]] && target_body=$(jq -r '.body // ""' <<<"$target")
+    inner=$(printf '%s\n' "$target_body" | extract_inner_table)
+    body=$(render_table "$number" "$inner")
+  elif [[ -n "$body_file" ]]; then
+    body=$(cat "$body_file")
+  elif [[ -z "$body" ]]; then
+    body=$(cat)
+  fi
+  [[ -n "$(printf '%s' "$body" | tr -d '[:space:]')" ]] \
+    || die "Пустая таблица: передай --auto, --body или --body-file."
+  local payload; payload=$(write_table "$number" "$(dispatch_body "$number" "$body")")
+  if [[ "$json" == 1 ]]; then printf '%s\n' "$payload"; return 0; fi
+  local action="обновлена"; [[ "$(jq -r '.created' <<<"$payload")" == true ]] && action="создана"
+  printf 'таблица эпика #%s %s: %s\n' "$number" "$action" "$(jq -r '.url // "-"' <<<"$payload")"
+}
+
+cmd_note() {
+  local number="" issue="" note="" json=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --issue) issue="$2"; shift 2 ;;
+      --note) note="$2"; shift 2 ;;
+      --json) json=1; shift ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) number="$1"; shift ;;
+    esac
+  done
+  [[ -n "$number" && -n "$issue" && -n "$note" ]] || die "note: нужны эпик, --issue и --note"
+  local target
+  target=$(table_comment_json "$number")
+  [[ -n "$target" ]] || die "таблица эпика #$number не найдена; сначала agents/pipeline table $number --auto"
+  local inner updated
+  inner=$(jq -r '.body // ""' <<<"$target" | extract_inner_table)
+  updated=$(update_table_note "$inner" "$issue" "$note") || die "#$issue нет в таблице эпика #$number"
+  local content; content=$(dispatch_body "$number" "$updated")
+  local id url
+  id=$(jq -r '.id' <<<"$target"); url=$(jq -r '.html_url // ""' <<<"$target")
+  if [[ "$(jq -r '.body // ""' <<<"$target" | sed 's/[[:space:]]*$//')" \
+        != "$(printf '%s' "$content" | sed 's/[[:space:]]*$//')" ]]; then
+    local repo; repo=$(api_repo)
+    url=$(gh api -X PATCH "repos/$repo/issues/comments/$id" -f "body=$content" --jq '.html_url' 2>/dev/null || echo "$url")
+  fi
+  if [[ "$json" == 1 ]]; then
+    jq -n --argjson number "$number" --argjson issue "$issue" --arg note "$note" --arg url "$url" \
+      '{number:$number, issue:$issue, note:$note, url:$url}'
+  else
+    printf 'заметка #%s в таблице эпика #%s обновлена: %s\n' "$issue" "$number" "${url:--}"
+  fi
+}
+
+api_repo() {
+  if [[ -n "$REPO" ]]; then printf '%s\n' "$REPO"
+  else gh repo view --json nameWithOwner --jq '.nameWithOwner' 2>/dev/null || true; fi
+}
+
+# ---------------------------------------------------------------------------
+# merge bot
+# ---------------------------------------------------------------------------
+
+cmd_merge() {
+  local pr="" issue=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --pr) pr="$2"; shift 2 ;;
+      --issue) issue="$2"; shift 2 ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  if [[ -z "$pr" ]]; then
+    [[ -n "$issue" ]] || die "merge: нужен --pr или --issue"
+    local -a related=()
+    mapfile -t related < <(related_prs "$issue")
+    ((${#related[@]})) || die "merge: у issue #$issue нет открытого PR"
+    pr="${related[0]}"
+  fi
+  local pr_json
+  pr_json=$(gh pr view "$pr" --json number,body,headRefName,baseRefName,mergeable,isDraft,statusCheckRollup "${REPO_ARGS[@]}") \
+    || die "merge: PR #$pr не найден"
+  local number
+  number=$(grep -oiE 'Closes[[:space:]]+#[0-9]+' <<<"$(jq -r '.body // ""' <<<"$pr_json")" | head -1 | grep -oE '[0-9]+')
+  [[ -n "$number" ]] || die "merge: PR #$pr не содержит Closes #N"
+  local issue_json
+  issue_json=$(gh issue view "$number" --json number,title,body,labels,assignees,url,state,comments "${REPO_ARGS[@]}") \
+    || die "merge: issue #$number не найден"
+  load_task "$issue_json"
+  local checks; checks=$(checks_state "$(jq -c '{statusCheckRollup:.statusCheckRollup}' <<<"$pr_json")")
+  local final_pr=0
+  [[ "$(jq -r '.headRefName' <<<"$pr_json")" == epic/* ]] && final_pr=1
+  local decision action reason
+  decision=$(merge_decision "$T_STATE" "$T_NEEDS_HUMAN" "$(visual_mode "$T_VISUAL_PROOF")" \
+    "$final_pr" "$(jq -r '.mergeable // "UNKNOWN"' <<<"$pr_json")" "$checks" \
+    "$(jq -r 'if .isDraft then 1 else 0 end' <<<"$pr_json")")
+  action="${decision%%$'\t'*}"; reason="${decision#*$'\t'}"
+  printf 'merge: PR #%s #%s: %s — %s\n' "$pr" "$number" "$action" "$reason"
+  case "$action" in
+    skip) return 0 ;;
+    human) cmd_pr_human "$pr" --note "$reason"; return 0 ;;
+  esac
+  gh pr merge "$pr" --squash --delete-branch "${REPO_ARGS[@]}" || die "merge: не удалось смержить PR #$pr"
+  if [[ "$(jq -r '.baseRefName' <<<"$pr_json")" != main ]]; then
+    gh issue close "$number" "${REPO_ARGS[@]}" >/dev/null 2>&1 || true
+  fi
+  cmd_done "$number"
+}
+
+# ---------------------------------------------------------------------------
+# epic watcher
+# ---------------------------------------------------------------------------
+
+cmd_epic_watch() {
+  local issue="" epic=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --issue) issue="$2"; shift 2 ;;
+      --epic) epic="$2"; shift 2 ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  if [[ -z "$epic" ]]; then
+    [[ -n "$issue" ]] || die "epic-watch: нужен --issue или --epic"
+    local child; child=$(gh_issue_view "$issue" "$ISSUE_FIELDS_STATE") || die "issue #$issue не найден"
+    epic=$(jq -r '.parent.number // empty' <<<"$child")
+    if [[ -z "$epic" ]]; then printf 'epic-watch: #%s не ребёнок эпика\n' "$issue"; return 0; fi
+  fi
+  local obj; obj=$(gh_issue_view "$epic" "$ISSUE_FIELDS_STATE,comments") || die "эпик #$epic не найден"
+  load_task "$obj"
+  if [[ "$T_IS_EPIC" != 1 ]]; then printf 'epic-watch: #%s не эпик\n' "$epic"; return 0; fi
+  if [[ "$T_STATE_VALUE" == CLOSED || "$T_NEEDS_HUMAN" == 1 ]]; then
+    printf 'epic-watch: эпик #%s ещё не готов\n' "$epic"; return 0
+  fi
+  if grep -Fxq state:epic-final <<<"$T_STATES" || grep -Fxq state:rework <<<"$T_STATES"; then
+    printf 'epic-watch: эпик #%s ещё не готов\n' "$epic"; return 0
+  fi
+  local -a kids=()
+  mapfile -t kids < <(epic_children_numbers "$epic")
+  ((${#kids[@]})) || { printf 'epic-watch: эпик #%s ещё не готов\n' "$epic"; return 0; }
+  local k
+  for k in "${kids[@]}"; do
+    load_task "$(gh_issue_view "$k" "$ISSUE_FIELDS_STATE")"
+    if [[ "$T_STATE_VALUE" != CLOSED ]]; then
+      printf 'epic-watch: эпик #%s ещё не готов\n' "$epic"; return 0
+    fi
+  done
+  local prs
+  prs=$(open_prs_json)
+  while IFS=$'\t' read -r _pn body head; do
+    if pr_refs_issue "$body" "$head" "$epic"; then
+      printf 'epic-watch: эпик #%s ещё не готов\n' "$epic"; return 0
+    fi
+  done < <(jq -r '.[] | [.number, (.body // ""), .headRefName] | @tsv' <<<"$prs")
+  cmd_stage "$epic" epic-final --note "все дети закрыты"
+  printf 'epic-watch: эпик #%s помечен state:epic-final\n' "$epic"
+}
+
+# ---------------------------------------------------------------------------
+# labels
+# ---------------------------------------------------------------------------
+
+cmd_labels() {
+  local apply=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --apply) apply=1; shift ;;
+      --check) shift ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  local file="$PIPELINE_ROOT/.github/labels.json"
+  [[ -f "$file" ]] || die "labels: нет $file"
+  local desired existing
+  desired=$(jq -r '.[] | [.name, .color, (.description // "")] | @tsv' "$file")
+  existing=$(gh label list --limit 300 --json name,color,description "${REPO_ARGS[@]}" 2>/dev/null \
+    | jq -r '.[] | [.name, .color, (.description // "")] | @tsv') \
+    || die "labels: не удалось прочитать метки"
+  local -A want=() have=()
+  local name color desc
+  while IFS=$'\t' read -r name color desc; do [[ -n "$name" ]] && want[$name]="$color"$'\t'"$desc"; done <<<"$desired"
+  while IFS=$'\t' read -r name color desc; do [[ -n "$name" ]] && have[$name]="$color"$'\t'"$desc"; done <<<"$existing"
+  local -a missing=() extra=() changed=()
+  for name in "${!want[@]}"; do
+    if [[ -z "${have[$name]+x}" ]]; then missing+=("$name")
+    elif [[ "${want[$name],,}" != "${have[$name],,}" ]]; then changed+=("$name"); fi
+  done
+  for name in "${!have[@]}"; do
+    [[ -z "${want[$name]+x}" ]] && extra+=("$name")
+  done
+  if ((${#missing[@]} + ${#extra[@]} + ${#changed[@]} == 0)); then
+    printf 'labels: ok, %s меток\n' "${#want[@]}"; return 0
+  fi
+  if [[ "$apply" != 1 ]]; then
+    for name in "${missing[@]}"; do printf '  создать: %s\n' "$name"; done
+    for name in "${changed[@]}"; do printf '  обновить: %s\n' "$name"; done
+    for name in "${extra[@]}"; do printf '  удалить: %s\n' "$name"; done
+    printf 'Применить: agents/pipeline labels --apply\n'
+    return 1
+  fi
+  for name in "${missing[@]}" "${changed[@]}"; do
+    IFS=$'\t' read -r color desc <<<"${want[$name]}"
+    gh label create "$name" --color "$color" --description "$desc" --force "${REPO_ARGS[@]}" \
+      && printf '  ok: %s\n' "$name"
+  done
+  for name in "${extra[@]}"; do
+    gh label delete "$name" --yes "${REPO_ARGS[@]}" && printf '  удалена: %s\n' "$name"
+  done
+  printf 'labels: применено, %s меток\n' "${#want[@]}"
+}
+
+# ---------------------------------------------------------------------------
+# docs
+# ---------------------------------------------------------------------------
+
+cmd_check_docs() {
+  local -a files=()
+  local root="$PIPELINE_ROOT"
+  [[ -f "$root/README.md" ]] && files+=("$root/README.md")
+  [[ -f "$root/CONTRIBUTING.md" ]] && files+=("$root/CONTRIBUTING.md")
+  while IFS= read -r f; do files+=("$f"); done < <(
+    find "$root/docs" "$root/agents" "$root/.github" -name '*.md' -type f 2>/dev/null \
+      | grep -vE '/(node_modules|\.git|target|dist|build)/' | sort
+  )
+  local errors=0 f dir target
+  for f in "${files[@]}"; do
+    dir=$(dirname "$f")
+    while IFS= read -r target; do
+      [[ -z "$target" ]] && continue
+      target="${target#<}"; target="${target%>}"
+      target="${target%%#*}"; target="${target%%\?*}"
+      target="${target#"${target%%[![:space:]]*}"}"; target="${target%"${target##*[![:space:]]}"}"
+      [[ -z "$target" ]] && continue
+      case "$target" in http://*|https://*|mailto:*|tel:*|\#*|data:*) continue ;; esac
+      [[ "$target" == *'{{'* || "$target" == *'}}'* || "$target" == *'$'* || "$target" == *'\'* || "$target" == *' '* ]] && continue
+      if [[ "$target" == /* ]]; then
+        [[ -e "$target" ]] || { printf 'error: %s: битая ссылка -> %s\n' "$f" "$target" >&2; errors=$((errors+1)); }
+      elif [[ ! -e "$dir/$target" ]]; then
+        printf 'error: %s: битая ссылка -> %s\n' "$f" "$target" >&2; errors=$((errors+1))
+      fi
+    done < <(awk '
+      /^[[:space:]]*```/ { fence = !fence; next }
+      fence { next }
+      {
+        line = $0
+        while (match(line, /!?\[[^]]*\]\([^)]+\)/)) {
+          s = substr(line, RSTART, RLENGTH)
+          sub(/^.*\]\(/, "", s); sub(/\)$/, "", s)
+          print s
+          line = substr(line, RSTART + RLENGTH)
+        }
+      }' "$f")
+  done
+  if ((errors)); then
+    printf 'docs: %s битых ссылок.\n' "$errors" >&2
+    return 1
+  fi
+  printf 'docs: ok, проверено файлов: %s.\n' "${#files[@]}"
+}
+
+# ---------------------------------------------------------------------------
+# proof
+# ---------------------------------------------------------------------------
+
+cmd_proof() {
+  local issue="" base="origin/main" out="" root="" verify=""
+  local -a shots=() assets=() mermaids=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --issue) issue="$2"; shift 2 ;;
+      --base) base="$2"; shift 2 ;;
+      --out) out="$2"; shift 2 ;;
+      --shot) shots+=("$2"); shift 2 ;;
+      --asset) assets+=("$2"); shift 2 ;;
+      --mermaid) mermaids+=("$2"); shift 2 ;;
+      --verify) verify="$2"; shift 2 ;;
+      --repo) root="$2"; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  [[ -n "$issue" ]] || die "proof: нужен --issue"
+  [[ -n "$root" ]] || root="$PIPELINE_ROOT"
+  local issue_json
+  issue_json=$( (cd "$root" && gh issue view "$issue" --json title,body,labels,url,state) ) \
+    || die "proof: не удалось прочитать issue #$issue"
+  local body; body=$(jq -r '.body // ""' <<<"$issue_json")
+  local title; title=$(jq -r '.title // "issue"' <<<"$issue_json")
+  local url; url=$(jq -r '.url // ""' <<<"$issue_json")
+  local state; state=$(jq -r '.state // ""' <<<"$issue_json")
+  local labels; labels=$(jq -r '.labels[]?.name | "`" + . + "`"' <<<"$issue_json" | paste -sd, -)
+
+  local stat raw names entries
+  if stat=$(git -C "$root" diff --stat "$base...HEAD" 2>/dev/null); then
+    raw=$(git -C "$root" diff "$base...HEAD")
+    names=$(git -C "$root" diff --name-status "$base...HEAD")
+  else
+    stat=$(git -C "$root" diff --stat HEAD 2>/dev/null || true)
+    raw=$(git -C "$root" diff HEAD 2>/dev/null || true)
+    names=$(git -C "$root" diff --name-status HEAD 2>/dev/null || true)
+  fi
+  entries=$(awk -F'\t' '
+    NF < 2 { next }
+    { s = substr($1, 1, 1)
+      if ((s == "R" || s == "C") && NF >= 3) { print s "\t" $2; print s "\t" $3 }
+      else print s "\t" $NF }' <<<"$names")
+
+  local slug sha
+  slug=$( (cd "$root" && gh repo view --json nameWithOwner --jq '.nameWithOwner' 2>/dev/null) || true )
+  sha=$(git -C "$root" rev-parse HEAD 2>/dev/null || true)
+  local blob_base=""
+  [[ -n "$slug" && -n "$sha" ]] && blob_base="https://github.com/$slug/blob/$sha"
+
+  local verify_text=""
+  if [[ -n "$verify" && -f "$verify" ]]; then
+    verify_text=$(cat "$verify")
+  elif [[ -n "$verify" ]]; then
+    warn "proof: не удалось прочитать --verify: $verify"
+  fi
+
+  local -a shot_urls=()
+  local pair label value
+  for pair in "${shots[@]:-}"; do
+    [[ -z "$pair" ]] && continue
+    if [[ "$pair" == *=* ]]; then value="${pair#*=}"; else value="$pair"; fi
+    case "$value" in
+      http://*|https://*) shot_urls+=("$value") ;;
+      *) warn "proof: локальный скриншот $value не встраивается в markdown. Прикрепи картинку к PR и передай URL." ;;
+    esac
+  done
+
+  [[ -n "$out" ]] || out="${TMPDIR:-/tmp}/$TEMP_SLUG/proof/$issue.md"
+  mkdir -p "$(dirname "$out")"
+  : >"$out"
+
+  local marker="<!-- $TEMP_SLUG:proof:$issue -->"
+  {
+    printf '%s\n\n# Visual proof #%s: %s\n\n' "$marker" "$issue" "$title"
+    printf '**issue:** [#%s](%s) · state: %s' "$issue" "$url" "$state"
+    [[ -n "$labels" ]] && printf ' · %s' "$labels"
+    printf '\n\n'
+
+    local name
+    for pair in "Goal:$(section "$body" Goal)" \
+                "Acceptance criteria:$(section "$body" "Acceptance criteria" Acceptance)" \
+                "Scope:$(section "$body" Scope)" \
+                "Agent notes:$(section "$body" "Agent notes")"; do
+      name="${pair%%:*}"; value="${pair#*:}"
+      [[ -z "$value" ]] && continue
+      printf '## %s\n\n%s\n\n' "$name" "$value"
+    done
+
+    if [[ -n "$entries" ]]; then
+      printf '## Изменения\n\n%s\n\n' "$(printf '%s' "$stat" | sed 's/[[:space:]]*$//')"
+      while IFS=$'\t' read -r label value; do
+        [[ -z "$value" ]] && continue
+        if [[ -n "$blob_base" ]]; then
+          printf -- '- `%s` [%s](%s/%s)\n' "$label" "$value" "$blob_base" "$value"
+        else
+          printf -- '- `%s` `%s`\n' "$label" "$value"
+        fi
+      done <<<"$entries"
+      printf '\n'
+    fi
+
+    local source
+    for pair in "${mermaids[@]:-}"; do
+      [[ -z "$pair" ]] && continue
+      if [[ "$pair" == *=* ]]; then label="${pair%%=*}"; source="${pair#*=}"; else label=$(basename "${pair%.*}"); source="$pair"; fi
+      [[ -f "$source" ]] || { warn "proof: не удалось прочитать mermaid $source"; continue; }
+      source=$(cat "$source")
+      [[ -n "$source" ]] && printf '## Схема: %s\n\n```mermaid\n%s\n```\n\n' "$label" "$source"
+    done
+
+    if ((${#assets[@]})); then
+      printf '## Ассеты\n\n'
+      for pair in "${assets[@]}"; do
+        [[ -z "$pair" ]] && continue
+        if [[ "$pair" == *=* ]]; then label="${pair%%=*}"; value="${pair#*=}"; else label=$(basename "${pair%.*}"); value="$pair"; fi
+        if [[ -n "$blob_base" ]]; then
+          printf -- '- %s: [%s](%s/%s)\n' "$label" "$value" "$blob_base" "$value"
+        else
+          printf -- '- %s: `%s`\n' "$label" "$value"
+        fi
+      done
+      printf '\n'
+    fi
+
+    if ((${#shot_urls[@]})); then
+      printf '## Скриншоты\n\n'
+      local shot
+      for shot in "${shot_urls[@]}"; do
+        printf '![%s](%s)\n\n' "$(basename "${shot%%\?*}" | sed 's/\.[^.]*$//')" "$shot"
+      done
+    fi
+
+    if [[ -n "$(printf '%s' "$verify_text" | tr -d '[:space:]')" ]]; then
+      printf '## Verify\n\n```text\n%s\n```\n\n' "$(printf '%s' "$verify_text" | sed 's/[[:space:]]*$//')"
+    fi
+
+    if [[ -n "$(printf '%s' "$raw" | tr -d '[:space:]')" ]]; then
+      printf '## Diff\n\n```diff\n%s\n```\n\n' "$(printf '%s' "$raw" | sed 's/[[:space:]]*$//')"
+    fi
+
+    local needs_run=0 status path
+    while IFS=$'\t' read -r status path; do
+      [[ -z "$path" || "${path,,}" == *.md ]] && continue
+      case "${path,,}" in
+        *.py|*.js|*.mjs|*.ts|*.tsx|*.jsx|*.go|*.rb|*.java|*.kt|*.cs|*.rs|*.c|*.cc|*.cpp|*.h|*.hpp|*.swift|*.php|*.sh|*.ps1|*.sql|*.toml|*.lock|*.yml|*.yaml) needs_run=1 ;;
+      esac
+      case "$path" in src/*|app/*|lib/*|tools/*|agents/*|public/*) needs_run=1 ;; esac
+    done <<<"$entries"
+    local commands
+    commands=$(verify_lines "$body" | grep -v 'proof' || true)
+    if [[ "$needs_run" == 1 && -n "$commands" ]]; then
+      printf '## Как проверить\n\nЗапусти команды и сверь результат с Acceptance criteria.\n\n```powershell\n%s\n```\n\n' "$commands"
+    fi
+  } >"$out"
+  printf '%s\n' "$out"
+}
+
+# ---------------------------------------------------------------------------
+# roadmap
+# ---------------------------------------------------------------------------
+
+cmd_roadmap() {
+  local sync=0 check=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --sync) sync=1; shift ;;
+      --check) check=1; shift ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  local -A EPIC_TITLE=() EPIC_URL=() EPIC_CLOSED=() EPIC_SIZE=() EPIC_PRIORITY=()
+  local -A EPIC_AREA=() EPIC_MILESTONE=() EPIC_DEMO=() EPIC_SCOPE=() EPIC_DEPS=()
+  local -A CHILDREN=()
+  local -a EPICS=()
+  local obj labels body number
+  while IFS= read -r obj; do
+    [[ -z "$obj" ]] && continue
+    number=$(jq -r '.number' <<<"$obj")
+    labels=$(jq -r '.labels[]?.name' <<<"$obj")
+    body=$(jq -r '.body // ""' <<<"$obj")
+    if grep -Fxq kind:epic <<<"$labels"; then
+      EPICS+=("$number")
+      EPIC_TITLE[$number]=$(jq -r '.title' <<<"$obj" | sed -E 's/^(\[EPIC\]|epic:)[[:space:]]*//I')
+      EPIC_URL[$number]=$(jq -r '.url // ""' <<<"$obj")
+      EPIC_CLOSED[$number]=$(jq -r 'if .state == "CLOSED" then 1 else 0 end' <<<"$obj")
+      EPIC_SIZE[$number]=$(label_value "$labels" size: || choice_from_sections "$body" "$(printf '%s\n' "${SIZES[@]}")" M Size Размер)
+      EPIC_PRIORITY[$number]=$(label_value "$labels" priority: || choice_from_sections "$body" "$(printf '%s\n' "${PRIORITIES[@]}")" P2 Priority Приоритет)
+      EPIC_AREA[$number]=$(label_value "$labels" area: || choice_from_sections "$body" "$AREAS" "?" Area Область)
+      EPIC_MILESTONE[$number]=$(jq -r '.milestone.title // ""' <<<"$obj")
+      EPIC_DEMO[$number]=$(one_line "$(section "$body" Demo Демо)")
+      [[ -z "${EPIC_DEMO[$number]}" ]] && EPIC_DEMO[$number]=$(one_line "$(section "$body" Goal Цель)")
+      EPIC_SCOPE[$number]=$(section "$body" Scope Границы | parse_scope)
+      EPIC_DEPS[$number]=$(jq -r '[.blockedBy.nodes[]? | .number] | sort | .[]' <<<"$obj" | paste -sd' ' -)
+    else
+      local parent; parent=$(jq -r '.parent.number // empty' <<<"$obj")
+      [[ -z "$parent" ]] && continue
+      local closed state claimed scope
+      closed=$(jq -r 'if .state == "CLOSED" then 1 else 0 end' <<<"$obj")
+      state=$(state_of "$labels")
+      claimed=0; [[ -n "$(claim_label "$labels")" ]] && claimed=1
+      scope=$(section "$body" Scope Границы | parse_scope | paste -sd$'\n' -)
+      CHILDREN[$parent]+="$number|$closed|$state|$claimed|$scope"$'\n'
+    fi
+  done < <(gh issue list --state all --limit 1000 \
+      --json number,title,body,state,labels,url,parent,blockedBy,milestone "${REPO_ARGS[@]}" \
+      | jq -c '.[]')
+
+  local -A WAVES=() VISITING=()
+  assign_wave() {
+    local num="$1" max=0 dep w
+    [[ -n "${WAVES[$num]+x}" ]] && { printf '%s' "${WAVES[$num]}"; return; }
+    [[ -n "${VISITING[$num]+x}" ]] && { printf '1'; return; }
+    VISITING[$num]=1
+    for dep in ${EPIC_DEPS[$num]:-}; do
+      [[ -z "${EPIC_CLOSED[$dep]+x}" ]] && continue
+      [[ "${EPIC_CLOSED[$dep]}" == 1 ]] && continue
+      w=$(assign_wave "$dep")
+      ((w > max)) && max=$w
+    done
+    unset "VISITING[$num]"
+    WAVES[$num]=$((max + 1))
+    printf '%s' "${WAVES[$num]}"
+  }
+  local e
+  for e in "${EPICS[@]}"; do [[ "${EPIC_CLOSED[$e]}" == 0 ]] && assign_wave "$e" >/dev/null; done
+
+  local -A CHILD_COUNT=() CHILD_DONE=()
+  for e in "${EPICS[@]}"; do
+    local total=0 done=0 rec
+    while IFS= read -r rec; do
+      [[ -z "$rec" ]] && continue
+      total=$((total + 1))
+      [[ "${rec%%|*}" != "" && "${rec#*|}" == 1\|* ]] && done=$((done + 1))
+    done < <(printf '%s' "${CHILDREN[$e]:-}" | awk 'NF')
+    CHILD_COUNT[$e]=$total; CHILD_DONE[$e]=$done
+  done
+
+  status_of_epic() {
+    local num="$1" total="${CHILD_COUNT[$1]:-0}" done="${CHILD_DONE[$1]:-0}" rec
+    [[ "${EPIC_CLOSED[$num]}" == 1 ]] && { echo "готов"; return; }
+    ((total == 0)) && { echo "план"; return; }
+    ((done == total)) && { echo "приёмка"; return; }
+    if ((done > 0)); then echo "в работе"; return; fi
+    while IFS= read -r rec; do
+      [[ -z "$rec" ]] && continue
+      local rest="${rec#*|}" st claimed
+      st="${rest#*|}"; st="${st%%|*}"
+      claimed="${rest#*|*|}"; claimed="${claimed%%|*}"
+      [[ "$st" == state:review || "$claimed" == 1 ]] && { echo "в работе"; return; }
+    done < <(printf '%s' "${CHILDREN[$num]:-}" | awk 'NF')
+    echo "расписан"
+  }
+
+  scope_of_epic() {
+    local num="$1" rec
+    printf '%s\n' "${EPIC_SCOPE[$num]:-}"
+    while IFS= read -r rec; do
+      [[ -z "$rec" ]] && continue
+      printf '%s\n' "${rec##*|}"
+    done < <(printf '%s' "${CHILDREN[$num]:-}" | awk 'NF')
+  }
+
+  shared_path() {
+    local left="$1" right="$2" a b
+    while IFS= read -r a; do
+      [[ -z "$a" ]] && continue
+      while IFS= read -r b; do
+        [[ -z "$b" ]] && continue
+        if [[ "$a" == "$b" || "$a" == "$b"/* ]]; then echo "$b"; return; fi
+        if [[ "$b" == "$a"/* ]]; then echo "$a"; return; fi
+      done <<<"$right"
+    done <<<"$left"
+  }
+
+  local -a FRONTIER=()
+  for e in "${EPICS[@]}"; do
+    [[ "${EPIC_CLOSED[$e]}" == 1 ]] && continue
+    local blocked=0 dep
+    for dep in ${EPIC_DEPS[$e]:-}; do
+      [[ -n "${EPIC_CLOSED[$dep]+x}" && "${EPIC_CLOSED[$dep]}" == 0 ]] && blocked=1
+    done
+    [[ "$blocked" == 0 ]] && FRONTIER+=("$e")
+  done
+
+  if [[ "$check" == 1 ]]; then
+    local meta; meta=$(project_meta) || { echo 'roadmap: нет .github/project.json' >&2; return 1; }
+    jq -e '.fields.Wave' >/dev/null <<<"$meta" || { echo 'roadmap: в Project нет поля Wave' >&2; return 1; }
+    local present missing=()
+    present=$(gh project item-list "$(jq -r '.number' <<<"$meta")" --owner "$(jq -r '.owner' <<<"$meta")" \
+      --format json --limit 1000 2>/dev/null | jq -r '.items[]?.content.number')
+    for e in "${EPICS[@]}"; do
+      [[ "${EPIC_CLOSED[$e]}" == 1 ]] && continue
+      grep -Fxq "$e" <<<"$present" || missing+=("$e")
+    done
+    if ((${#missing[@]})); then
+      printf 'roadmap: эпиков нет в Project: %s. Обнови: agents/pipeline roadmap --sync\n' \
+        "$(printf '%s\n' "${missing[@]}" | sed 's/^/#/' | paste -sd, -)" >&2
+      return 1
+    fi
+    echo 'roadmap: все открытые эпики в Project'; return 0
+  fi
+
+  local -a OPEN_EPICS=() CLOSED_EPICS=()
+  for e in "${EPICS[@]}"; do
+    if [[ "${EPIC_CLOSED[$e]}" == 1 ]]; then CLOSED_EPICS+=("$e"); else OPEN_EPICS+=("$e"); fi
+  done
+  order_key() {
+    local n="$1" p=9
+    case "${EPIC_PRIORITY[$n]}" in P0) p=0 ;; P1) p=1 ;; P2) p=2 ;; P3) p=3 ;; esac
+    printf '%03d\t%03d\t%s\n' "${WAVES[$n]:-0}" "$p" "$n"
+  }
+  local -a open_sorted=() closed_sorted=()
+  mapfile -t open_sorted < <(for e in "${OPEN_EPICS[@]:-}"; do [[ -n "$e" ]] && order_key "$e"; done | sort -t$'\t' -k1,1n -k2,2n -k3,3n | cut -f3)
+  mapfile -t closed_sorted < <(printf '%s\n' "${CLOSED_EPICS[@]:-}" | awk 'NF' | sort -nr)
+
+  if [[ "$sync" == 1 ]]; then
+    local meta; meta=$(project_meta) || { echo 'roadmap: нет .github/project.json — настрой Project по agents/rules/github.md' >&2; return 1; }
+    jq -e '.fields.Wave' >/dev/null <<<"$meta" || { echo 'roadmap: в Project нет поля Wave' >&2; return 1; }
+    ((${#open_sorted[@]})) || { echo 'roadmap: открытых эпиков нет'; return 0; }
+    for e in "${open_sorted[@]}"; do
+      sync_project "$e" --ensure --size "${EPIC_SIZE[$e]}" --area "${EPIC_AREA[$e]}" \
+        --priority "${EPIC_PRIORITY[$e]}" --wave "${WAVES[$e]:-1}"
+      printf '  #%s wave=%s %s\n' "$e" "${WAVES[$e]:-1}" "${EPIC_TITLE[$e]}"
+    done
+    printf 'Project синхронизирован: %s эпиков\n' "${#open_sorted[@]}"
+    return 0
+  fi
+
+  printf 'Обновлено: %s\n\n### Фронт работ\n\n' "$(date +%Y-%m-%d)"
+  if ((${#FRONTIER[@]})); then
+    local parts=()
+    for e in "${FRONTIER[@]}"; do
+      if [[ -n "${EPIC_URL[$e]}" ]]; then parts+=("[#$e](${EPIC_URL[$e]}) ${EPIC_AREA[$e]}")
+      else parts+=("#$e ${EPIC_AREA[$e]}"); fi
+    done
+    local IFS=', '
+    printf -- '- **Сейчас:** %s\n' "${parts[*]}"
+    unset IFS
+  else
+    printf -- '- **Сейчас:** нет — все эпики закрыты или заблокированы\n'
+  fi
+  local blocked_parts=()
+  for e in "${EPICS[@]}"; do
+    [[ "${EPIC_CLOSED[$e]}" == 1 ]] && continue
+    local infront=0 f
+    for f in "${FRONTIER[@]}"; do [[ "$f" == "$e" ]] && infront=1; done
+    [[ "$infront" == 1 ]] && continue
+    local deps=""
+    for f in ${EPIC_DEPS[$e]:-}; do [[ -n "${EPIC_CLOSED[$f]+x}" ]] && deps+="#$f "; done
+    local link="#$e"; [[ -n "${EPIC_URL[$e]}" ]] && link="[$e](${EPIC_URL[$e]})"
+    blocked_parts+=("$link ждёт ${deps% }")
+  done
+  if ((${#blocked_parts[@]})); then local IFS='; '; printf -- '- **Заблокировано:** %s\n' "${blocked_parts[*]}"; unset IFS; fi
+  local conflict_parts=()
+  local i j
+  for ((i = 0; i < ${#FRONTIER[@]}; i++)); do
+    for ((j = i + 1; j < ${#FRONTIER[@]}; j++)); do
+      local a="${FRONTIER[$i]}" b="${FRONTIER[$j]}" sa sb
+      sa=$(scope_of_epic "$a"); sb=$(scope_of_epic "$b")
+      if paths_overlap "$sa" "$sb"; then
+        local shared; shared=$(shared_path "$sa" "$sb")
+        [[ "$shared" != */* ]] && continue
+        conflict_parts+=("$([ -n "${EPIC_URL[$a]}" ] && echo "[#$a](${EPIC_URL[$a]})" || echo "#$a") ↔ $([ -n "${EPIC_URL[$b]}" ] && echo "[#$b](${EPIC_URL[$b]})" || echo "#$b") — общий \`$shared\`")
+      fi
+    done
+  done
+  if ((${#conflict_parts[@]})); then local IFS='; '; printf -- '- **Не параллельно:** %s\n' "${conflict_parts[*]}"; unset IFS; fi
+
+  printf '\n### Эпики\n\n'
+  printf '| эпик | демо | milestone | Size | зависит от | волна | статус | задачи |\n'
+  printf '|---|---|---|---|---|---|---|---|\n'
+  if ((${#EPICS[@]} == 0)); then
+    printf '| — | эпиков пока нет | — | — | — | — | — | — |\n'
+  fi
+  for e in "${open_sorted[@]:-}" "${closed_sorted[@]:-}"; do
+    [[ -z "$e" ]] && continue
+    local link="#$e"; [[ -n "${EPIC_URL[$e]}" ]] && link="[$e](${EPIC_URL[$e]})"
+    local deps="" dep w status tasks
+    for dep in ${EPIC_DEPS[$e]:-}; do deps+="#$dep "; done
+    if [[ -z "$deps" ]]; then deps="—"; else deps="${deps% }"; fi
+    w="—"; [[ "${EPIC_CLOSED[$e]}" == 0 ]] && w="${WAVES[$e]:-—}"
+    status=$(status_of_epic "$e")
+    if ((${CHILD_COUNT[$e]:-0} > 0)); then tasks="${CHILD_DONE[$e]}/${CHILD_COUNT[$e]}"; else tasks="—"; fi
+    printf '| %s %s | %s | %s | %s | %s | %s | %s | %s |\n' \
+      "$link" "$(cell "${EPIC_TITLE[$e]}")" \
+      "$(short "${EPIC_DEMO[$e]}")" "$(cell "${EPIC_MILESTONE[$e]:-—}")" \
+      "${EPIC_SIZE[$e]}" "$deps" "$w" "$status" "$tasks"
+  done
+}
+
+# ---------------------------------------------------------------------------
+# pr guard
+# ---------------------------------------------------------------------------
+
+cmd_pr_guard() {
+  local body="${PR_BODY:-}" branch="${PR_BRANCH:-}" base="${BASE:-$DEFAULT_BRANCH}" number="${PR_NUMBER:-}"
+  local -a failures=() warnings=()
+  local issue_number
+  issue_number=$(linked_issue "$body")
+  if [[ -z "$issue_number" ]]; then
+    echo '::error::В PR нет ссылки `Closes #<issue>`. Issue — контракт задачи.'
+    return 1
+  fi
+  local issue
+  issue=$(gh issue view "$issue_number" --json body,labels,state,title 2>/dev/null) \
+    || { echo "::error::Не удалось прочитать issue #$issue_number"; return 1; }
+  local labels is_epic
+  labels=$(jq -r '.labels[]?.name' <<<"$issue")
+  is_epic=0; grep -Fxq kind:epic <<<"$labels" && is_epic=1
+  local issue_body; issue_body=$(jq -r '.body // ""' <<<"$issue")
+
+  if [[ "$is_epic" == 1 ]]; then
+    warnings+=("PR эпика: проверены ветка, поля, защищённые пути, ассеты и секреты; Scope детей проверяется в их PR.")
+    [[ "$branch" =~ ^epic/"$issue_number"(-|$) ]] \
+      || failures+=("Ветка \`$branch\` не соответствует эпику #$issue_number: нужна \`epic/$issue_number-<slug>\`.")
+  else
+    local branch_number; branch_number=$(branch_issue "$branch")
+    [[ "$branch_number" == "$issue_number" ]] \
+      || failures+=("Ветка \`$branch\` не соответствует issue #$issue_number: нужна \`$issue_number/<slug>\`.")
+  fi
+
+  local -a required=(goal context "acceptance criteria" "visual proof")
+  [[ "$is_epic" != 1 ]] && required+=(scope verify)
+  local name
+  for name in "${required[@]}"; do
+    [[ -n "$(section "$issue_body" "$name")" ]] || failures+=("В issue #$issue_number пустое поле \`$name\`.")
+  done
+  if [[ "$is_epic" != 1 ]] && ! grep -Eq '^state:(ready|review)$' <<<"$labels"; then
+    failures+=("Issue #$issue_number не в работе: нет state:ready/claimed/review (сейчас $(sort <<<"$labels" | paste -sd, -)).")
+  fi
+  grep -Fxq needs-human <<<"$labels" && warnings+=("Issue #$issue_number помечен needs-human.")
+
+  local scope=""
+  [[ "$is_epic" != 1 ]] && scope=$(parse_scope <<<"$(section "$issue_body" scope)")
+  if [[ "$is_epic" != 1 && -z "$scope" ]]; then
+    failures+=("В issue #$issue_number не удалось разобрать Scope.")
+  fi
+
+  local entries=""
+  if ! entries=$(git diff --name-status "origin/$base...HEAD" | awk -F'\t' '
+      NF < 2 { next }
+      { s = substr($1, 1, 1)
+        if ((s == "R" || s == "C") && NF >= 3) { print s "\t" $2; print s "\t" $3 }
+        else print s "\t" $NF }'); then
+    failures+=("Не удалось получить diff: origin/$base...HEAD")
+  fi
+  local -a scope_failures=() protected_failures=() asset_failures=()
+  local status path
+  while IFS=$'\t' read -r status path; do
+    [[ -z "$path" ]] && continue
+    if is_build_artifact "$path"; then
+      failures+=("В diff попал артефакт сборки: $path"); continue
+    fi
+    if [[ -n "$scope" ]] && ! allowed "$path" $scope; then
+      scope_failures+=("Файл вне Scope: \`$path\`")
+    fi
+    is_protected "$path" && protected_failures+=("Изменён защищённый файл пайплайна: \`$path\`")
+  done <<<"$entries"
+  local l
+  while IFS= read -r l; do [[ -n "$l" ]] && asset_failures+=("$l"); done < <(added_assets "$entries")
+  local diff_text=""
+  diff_text=$(git diff "origin/$base...HEAD" 2>/dev/null || true)
+  local -a secret_failures=() proof_failures=()
+  while IFS= read -r l; do [[ -n "$l" ]] && secret_failures+=("$l"); done < <(scan_secrets "$diff_text")
+  while IFS= read -r l; do [[ -n "$l" ]] && proof_failures+=("$l"); done < <(none_violations "$(section "$issue_body" "visual proof")" "$entries")
+
+  local override=0
+  if [[ -n "$number" ]]; then
+    local pr_labels
+    pr_labels=$(gh pr view "$number" --json labels --jq '.labels[].name' 2>/dev/null || true)
+    grep -Fxq scope:override <<<"$pr_labels" && override=1
+  fi
+  if [[ "$override" == 1 ]]; then
+    warnings+=("Включён scope:override — Scope и защищённые пути проверены вручную.")
+    for l in "${scope_failures[@]:-}"; do [[ -n "$l" ]] && warnings+=("$l"); done
+    for l in "${protected_failures[@]:-}"; do [[ -n "$l" ]] && warnings+=("$l"); done
+    for l in "${asset_failures[@]:-}"; do [[ -n "$l" ]] && warnings+=("$l"); done
+  else
+    for l in "${protected_failures[@]:-}"; do [[ -n "$l" ]] && failures+=("$l"); done
+    for l in "${asset_failures[@]:-}"; do [[ -n "$l" ]] && failures+=("$l"); done
+    if ((${#scope_failures[@]})); then
+      if [[ -n "$(deviation_reason "$body")" ]]; then
+        warnings+=("Diff шире ожидаемого Scope — причина указана в PR:")
+        for l in "${scope_failures[@]}"; do warnings+=("$l"); done
+      else
+        failures+=("Diff выходит за ожидаемый Scope. Не правь issue: добавь в PR раздел \`## Изменения Scope\` с причиной.")
+        for l in "${scope_failures[@]}"; do failures+=("$l"); done
+      fi
+    fi
+  fi
+  for l in "${secret_failures[@]:-}"; do [[ -n "$l" ]] && failures+=("$l"); done
+  for l in "${proof_failures[@]:-}"; do [[ -n "$l" ]] && failures+=("$l"); done
+
+  local msg
+  for msg in "${warnings[@]:-}"; do [[ -n "$msg" ]] && printf '::warning::%s\n' "$msg"; done
+  for msg in "${failures[@]:-}"; do [[ -n "$msg" ]] && printf '::error::%s\n' "$msg"; done
+  local count=0
+  for msg in "${failures[@]:-}"; do [[ -n "$msg" ]] && count=$((count + 1)); done
+  if ((count)); then
+    printf '\nPR guard: %s ошибок.\n' "$count"; return 1
+  fi
+  local kind="issue"; [[ "$is_epic" == 1 ]] && kind="эпик"
+  printf 'PR guard: ok, %s #%s, изменено файлов: %s.\n' "$kind" "$issue_number" \
+    "$(awk 'NF' <<<"$entries" | wc -l | tr -d ' ')"
+}
+
+# ---------------------------------------------------------------------------
+# config + dispatcher
+# ---------------------------------------------------------------------------
+
+cmd_config() {
+  local key="${1:-json}"
+  if [[ "$key" == json ]]; then printf '%s\n' "$CONFIG_JSON"; return 0; fi
+  if ! jq -e --arg k "$key" 'has($k)' <<<"$CONFIG_JSON" >/dev/null; then
+    printf 'unknown key: %s\n' "$key" >&2; return 1
+  fi
+  cfg "$key"
+}
+
+main() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      --repo=*) REPO="${1#*=}"; REPO_ARGS=(--repo "$REPO"); shift ;;
+      --help|-h) usage; return 0 ;;
+      *) break ;;
+    esac
+  done
+  local command_name="${1:-}"
+  [[ -n "$command_name" ]] || { usage; return 0; }
+  shift
+  case "$command_name" in
+    ready) cmd_ready "$@" ;;
+    show) cmd_show "$@" ;;
+    promote) cmd_promote "$@" ;;
+    claim) cmd_claim "$@" ;;
+    stage) cmd_stage "$@" ;;
+    review) cmd_review "$@" ;;
+    release) cmd_release "$@" ;;
+    block) cmd_block "$@" ;;
+    human) cmd_human "$@" ;;
+    pr-human|pr_human) cmd_pr_human "$@" ;;
+    resume) cmd_resume "$@" ;;
+    done) cmd_done "$@" ;;
+    status) cmd_status "$@" ;;
+    stale) cmd_stale "$@" ;;
+    project-sync|project_sync) cmd_project_sync "$@" ;;
+    children) cmd_children "$@" ;;
+    table) cmd_table "$@" ;;
+    note) cmd_note "$@" ;;
+    merge) cmd_merge "$@" ;;
+    epic-watch|epic_watch) cmd_epic_watch "$@" ;;
+    labels) cmd_labels "$@" ;;
+    check-docs|check_docs) cmd_check_docs "$@" ;;
+    proof) cmd_proof "$@" ;;
+    roadmap) cmd_roadmap "$@" ;;
+    pr-guard|pr_guard) cmd_pr_guard "$@" ;;
+    config) cmd_config "$@" ;;
+    help) usage ;;
+    *) printf 'unknown command: %s\n' "$command_name" >&2; usage >&2; return 1 ;;
+  esac
+}
+
+main "$@"

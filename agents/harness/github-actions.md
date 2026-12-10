@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python agents/merge.py --issue ${{ github.event.issue.number }}
+      - run: agents/pipeline merge --issue ${{ github.event.issue.number }}
         env:
           GH_TOKEN: ${{ secrets.PIPELINE_TOKEN }}
 ```

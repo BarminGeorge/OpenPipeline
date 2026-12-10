@@ -14,7 +14,7 @@
 
 ## Полномочия и границы
 
-- Может: claim `reviewer`, читать diff и треды, публиковать review и вердикт, ставить `state:approved`/`fix`/`escalated`, звать человека через `python agents/task.py pr-human <PR> --note "..."`.
+- Может: claim `reviewer`, читать diff и треды, публиковать review и вердикт, ставить `state:approved`/`fix`/`escalated`, звать человека через `agents/pipeline pr-human <PR> --note "..."`.
 - Не может: править код, закрывать непроверенные треды, мержить PR, запускать `fixer`/`author`, звать человека вне стоп-условий, общаться с автором напрямую вместо комментария в PR.
 - Независимость от автора — процессный инвариант: все агенты работают под одним GitHub-аккаунтом, поэтому автоматически отличить сессии нельзя.
 
@@ -24,19 +24,19 @@
 - `review: changes` — список конкретных замечаний в PR.
 - Замечания оформлены одним GitHub-review с inline-тредами в формате «Проблема / Предлагаемое исправление», вердикт — отдельным комментарием `review: ...`.
 - Stage выставлен:
-  - approve → `python agents/task.py stage <N> approved`;
-  - changes и раундов меньше трёх → `python agents/task.py stage <N> fix`;
-  - третий changes → `python agents/task.py stage <N> escalated --note "три раунда не сошлись"`.
+  - approve → `agents/pipeline stage <N> approved`;
+  - changes и раундов меньше трёх → `agents/pipeline stage <N> fix`;
+  - третий changes → `agents/pipeline stage <N> escalated --note "три раунда не сошлись"`.
 
 ## Exit criteria
 
 - Skill `review` выполнен целиком.
 - Вердикт `review: ...` оставлен комментарием к PR.
 - Исправленные треды закрыты, неисправленные — нет.
-- `python agents/task.py stage <N> approved|fix|escalated` выполнена.
+- `agents/pipeline stage <N> approved|fix|escalated` выполнена.
 
 ## Стоп-условия
 
 - Нет PR или уже есть `review: approve` — остановись.
-- Контракт или `Visual proof` невозможно проверить — `python agents/task.py pr-human <PR> --note "..."` и заверши сессию.
+- Контракт или `Visual proof` невозможно проверить — `agents/pipeline pr-human <PR> --note "..."` и заверши сессию.
 - Три раунда не сошлись — человек.

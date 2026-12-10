@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Offline gh stub for tests. Answers from $FAKE_GH_DIR.
+set -o pipefail
+
+DIR="${FAKE_GH_DIR:?}"
+JQ=""
+args=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --jq) JQ="$2"; shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+set -- "${args[@]+"${args[@]}"}"
+
+emit() {
+  local file="$1"
+  if [[ -f "$file" ]]; then
+    if [[ -n "$JQ" ]]; then jq -r "$JQ" "$file"; else cat "$file"; fi
+  else
+    if [[ -n "$JQ" ]]; then printf '{}\n' | jq -r "$JQ" 2>/dev/null || true
+    else printf '{}\n'; fi
+  fi
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  issue)
+    sub="${1:-}"; shift || true
+    case "$sub" in
+      view) emit "$DIR/issue-${1:-0}.json" ;;
+      list)
+        state=""
+        while [[ $# -gt 0 ]]; do
+          case "$1" in --state) state="$2"; shift 2 ;; *) shift ;; esac
+        done
+        emit "$DIR/issues-${state:-open}.json" ;;
+      edit) printf 'issue edit %s\n' "$*" >>"$DIR/actions" ;;
+      comment) printf 'issue comment %s\n' "$*" >>"$DIR/actions" ;;
+      close) printf 'issue close %s\n' "$*" >>"$DIR/actions" ;;
+    esac
+    ;;
+  pr)
+    sub="${1:-}"; shift || true
+    case "$sub" in
+      view) emit "$DIR/pr-${1:-0}.json" ;;
+      list) emit "$DIR/prs.json" ;;
+      edit) printf 'pr edit %s\n' "$*" >>"$DIR/actions" ;;
+      comment) printf 'pr comment %s\n' "$*" >>"$DIR/actions" ;;
+      merge) printf 'pr merge %s\n' "$*" >>"$DIR/actions" ;;
+    esac
+    ;;
+  label)
+    sub="${1:-}"; shift || true
+    case "$sub" in
+      list) emit "$DIR/labels-remote.json" ;;
+      create|delete) printf 'label %s %s\n' "$sub" "$*" >>"$DIR/actions" ;;
+    esac
+    ;;
+  repo) emit "$DIR/repo.json" ;;
+  api) emit "$DIR/api.json" ;;
+  project) printf '{}\n' ;;
+  *) : ;;
+esac

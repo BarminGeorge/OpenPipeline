@@ -26,6 +26,6 @@
 ## Exit criteria
 
 - Skill `finalize-epic` выполнен целиком.
-- `python agents/task.py pr-human <PR> --note "..."` выполнена.
+- `agents/pipeline pr-human <PR> --note "..."` выполнена.
 - `gh issue edit <эпик> --remove-label state:epic-final` выполнена.
 - Новый эпик и новая ветка не созданы.

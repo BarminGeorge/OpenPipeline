@@ -10,7 +10,7 @@
 
 ## Поток
 
-Дорожная карта — отдельная задача человека, а не шаг планирования эпика: она живёт на GitHub — эпики-issues в Project, волны в поле `Wave`, граница MVP в milestone `MVP` и README Project. Её строит и пересматривает skill `roadmap`; без карты планирование эпика (`plan-epic`) не начинается. Волны пересчитывает `python agents/roadmap.py --sync`.
+Дорожная карта — отдельная задача человека, а не шаг планирования эпика: она живёт на GitHub — эпики-issues в Project, волны в поле `Wave`, граница MVP в milestone `MVP` и README Project. Её строит и пересматривает skill `roadmap`; без карты планирование эпика (`plan-epic`) не начинается. Волны пересчитывает `agents/pipeline roadmap --sync`.
 
 | # | Кто | Вход | Выход | Следующий триггер |
 |---|-----|------|-------|-------------------|
@@ -24,11 +24,11 @@
 | 7 | человек | финальный PR эпика | merge и закрытие эпика, review или `state:rework` | конец / `state:rework` |
 | 8 | planner | `state:rework` | разбор отзыва, новые дети, снятие `state:rework` | `state:ready` |
 
-Очередь — задачи в `state:ready` без `needs-human`, без claim и без открытых blocked-by. GitHub Project — отображение (`Ready`/`In Progress`/`Review`/`Done`), а не источник истины: его догоняет `python agents/task.py project-sync`.
+Очередь — задачи в `state:ready` без `needs-human`, без claim и без открытых blocked-by. GitHub Project — отображение (`Ready`/`In Progress`/`Review`/`Done`), а не источник истины: его догоняет `agents/pipeline project-sync`.
 
 ## Эпики и приёмка
 
-Эпик — issue с `kind:epic` и одним видимым результатом (`.github/ISSUE_TEMPLATE/epic.yml`). У него нет `Verify` и есть грубый `Scope` с `Size`: они нужны только карте (`python agents/roadmap.py --sync`), а не `PR guard` и не автору. Ветка `epic/<N>-<slug>` создаётся при первом ребёнке; дети PR-ят в неё. Эпик не получает `state:ready` и не попадает в очередь автора.
+Эпик — issue с `kind:epic` и одним видимым результатом (`.github/ISSUE_TEMPLATE/epic.yml`). У него нет `Verify` и есть грубый `Scope` с `Size`: они нужны только карте (`agents/pipeline roadmap --sync`), а не `PR guard` и не автору. Ветка `epic/<N>-<slug>` создаётся при первом ребёнке; дети PR-ят в неё. Эпик не получает `state:ready` и не попадает в очередь автора.
 
 `Visual proof` задачи начинается с одного из:
 
@@ -36,7 +36,7 @@
 - `none — <причина>` — показать нечего; PR может смержить merge bot;
 - `covered by epic #N` — визуальная приёмка на эпике; подзадачу мержит merge bot.
 
-Правила пруфа и запрет `none` на путях из `visual_proof_required_for` — `agents/shared/skills/visual-proof/SKILL.md`. Когда все дети закрыты, `epic_watch.py` ставит `state:epic-final`, finalizer собирает финальный PR ветки эпика в `main` с markdown-пруфом и передаёт человеку через `python agents/task.py pr-human`. Человек смотрит пруф и мержит PR; merge закрывает эпик.
+Правила пруфа и запрет `none` на путях из `visual_proof_required_for` — `agents/shared/skills/visual-proof/SKILL.md`. Когда все дети закрыты, `agents/pipeline epic-watch` ставит `state:epic-final`, finalizer собирает финальный PR ветки эпика в `main` с markdown-пруфом и передаёт человеку через `agents/pipeline pr-human`. Человек смотрит пруф и мержит PR; merge закрывает эпик.
 
 ## Отклонение эпика
 
@@ -45,18 +45,18 @@
 1. Человек оставляет review или комментарий `review: changes <что не так>` и ставит эпику `state:rework`.
 2. Planner читает отзыв, публикует план, обновляет эпик и заводит недостающих детей.
 3. Planner снимает `state:rework`; новые дети уходят в `state:ready`.
-4. Когда дети закрыты, `epic_watch.py` снова ставит `state:epic-final`, finalizer обновляет тот же PR.
+4. Когда дети закрыты, `agents/pipeline epic-watch` снова ставит `state:epic-final`, finalizer обновляет тот же PR.
 
 Метку `needs-human` и assignee снимает `human-resume.yml` по review или комментарию человека. Если человек закрыл PR без merge, planner переоткрывает его, а не создаёт новый.
 
 ## Merge bot
 
-`agents/merge.py` срабатывает на `state:approved` и мержит только:
+`agents/pipeline merge` срабатывает на `state:approved` и мержит только:
 
 - подзадачу эпика — в ветку эпика;
 - прямую задачу с `Visual proof: none` или `covered by epic` — в `main`.
 
-Не мержит `visual`-задачи, финальный PR эпика, PR с `needs-human`, конфликтом, красными проверками или без `state:approved`. Такие PR уходят человеку через `python agents/task.py pr-human`.
+Не мержит `visual`-задачи, финальный PR эпика, PR с `needs-human`, конфликтом, красными проверками или без `state:approved`. Такие PR уходят человеку через `agents/pipeline pr-human`.
 
 ## Эскалация
 
@@ -69,7 +69,7 @@
 - предпочтительно — machine user / GitHub App: `PIPELINE_NOTIFIER_TOKEN` и комментарий `@<человек>` от второго аккаунта;
 - запасной вариант — workflow `.github/workflows/notify-human.yml` на метку `needs-human`, если Actions доступны.
 
-Поэтому `python agents/task.py human` и `python agents/task.py pr-human` ставят `needs-human`. Причина пишется обычными словами: что случилось и что нужно от человека.
+Поэтому `agents/pipeline human` и `agents/pipeline pr-human` ставят `needs-human`. Причина пишется обычными словами: что случилось и что нужно от человека.
 
 ## Ревью-цикл
 
@@ -83,7 +83,7 @@
 
 ## Инварианты
 
-- Diff остаётся в ожидаемом `Scope`; выход за него допускается, если автор записал причину и пути в `## Изменения Scope` PR. `agents/task.py`, `agents/pr_guard.py`, `agents/common.py`, `agents/merge.py`, `agents/epic_watch.py` и `.github/workflows/**` — защищённые, их правка требует `scope:override`.
+- Diff остаётся в ожидаемом `Scope`; выход за него допускается, если автор записал причину и пути в `## Изменения Scope` PR. `agents/pipeline`, `agents/lib.sh`, `install.sh` и `.github/workflows/**` — защищённые, их правка требует `scope:override`.
 - Перед PR проходят тесты, `Verify`; `Visual proof` воспроизводится либо `none` законен.
 - Ревью идёт в чистой сессии; автор не ревьюит свой PR.
 - `reviewer` не правит код, `fixer` не принимает замечания вслепую.
@@ -101,7 +101,7 @@
 - Отклонённый финальный PR переделан в той же ветке и PR.
 - Diff в ожидаемом `Scope` или выход объяснён в `## Изменения Scope`.
 - Нет секретов, новых внешних ассетов и временных файлов.
-- `python agents/task.py done <N>` перевёл Project в `Done`.
+- `agents/pipeline done <N>` перевёл Project в `Done`.
 
 ## Связанные файлы
 
@@ -120,12 +120,12 @@
 - `.github/pull_request_template.md` — шаблон PR.
 - `.github/workflows/delete-branch.yml` — удаление head-ветки после merge.
 - `.github/workflows/claims.yml` — часовой сброс протухших `claim:*`, если Actions доступны.
-- `agents/merge.py` — merge bot.
-- `agents/epic_watch.py` — watcher эпика.
-- `agents/task.py` — stage, claim, stale, deps, review, done, release, status.
-- `agents/pr_guard.py` — проверка контракта, Scope, ассетов и секретов в PR.
-- `agents/common.py` — общий парсер контракта для CLI и guard.
-- `agents/check_docs.py` — проверка относительных ссылок в документации.
+- `agents/pipeline merge` — merge bot.
+- `agents/pipeline epic-watch` — watcher эпика.
+- `agents/pipeline` — stage, claim, stale, deps, review, done, release, status.
+- `agents/pipeline pr-guard` — проверка контракта, Scope, ассетов и секретов в PR.
+- `agents/lib.sh` — общий парсер контракта для CLI и guard.
+- `agents/pipeline check-docs` — проверка относительных ссылок в документации.
 - `agents/planner/skills/task-authoring/SKILL.md` — контракт и публикация задач.
 - `agents/shared/skills/visual-proof/SKILL.md` — что считается визуальной приёмкой.
-- [agents/proof.py](../../agents/proof.py) — сборка markdown-пруфа.
+- [agents/pipeline](../../agents/pipeline) — CLI и сборка markdown-пруфа (`proof`).

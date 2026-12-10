@@ -55,13 +55,13 @@ description: Строит или пересматривает дорожную �
    - создай пустые эпики с коротким body: `Goal`, `Scope`, `Size`, `Priority`; `Context`, `Acceptance criteria` и `Visual proof` пока не нужны — их добавит `plan-epic`;
    - MVP-эпикам поставь `--milestone MVP`, post-MVP — без milestone;
    - зависимости: `gh issue edit <N> --add-blocked-by <эпики>`;
-   - `python agents/roadmap.py --sync` — добавит эпики в Project и выставит `Wave`, `Size`, `Area`, `Priority`;
+   - `agents/pipeline roadmap --sync` — добавит эпики в Project и выставит `Wave`, `Size`, `Area`, `Priority`;
    - текст плана запиши в README Project: `gh project edit <N> --owner <login> --readme "<markdown>"`;
    - детальные задачи эпиков не создавай: это отдельная задача «эпик».
 
 Пример пустого эпика:
 
-```powershell
+```bash
 gh issue create --title "[EPIC] ui — тайлы и анимации" `
   --label kind:epic --label state:triage `
   --milestone MVP --body-file "$env:TEMP\epic-ui.md"
@@ -113,7 +113,7 @@ P1
 - Два агента могут начать по волне 1 и не задать ни одного вопроса.
 - Post-MVP не пуст: это доказательство границы.
 - Эпики одной волны не пересекаются по `Scope`.
-- `python agents/roadmap.py --check` проходит: все открытые эпики в Project.
+- `agents/pipeline roadmap --check` проходит: все открытые эпики в Project.
 
 ## Пересмотр
 

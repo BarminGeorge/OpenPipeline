@@ -66,7 +66,7 @@ description: Составляет эпики и задачи (GitHub Issues) д�
 - «новый формат/ассет + логика + UI» в одной задаче;
 - задачу нельзя проверить одним скриншотом или одной командой.
 
-Автору не нужно ждать: если по ходу выяснилось, что `Scope` шире бюджета, он делает `python agents/task.py human` с предложением разбить, а не дожимает.
+Автору не нужно ждать: если по ходу выяснилось, что `Scope` шире бюджета, он делает `agents/pipeline human` с предложением разбить, а не дожимает.
 
 ## Visual proof
 
@@ -228,13 +228,13 @@ visual — markdown-пруф финального состояния (mermaid д
 
 Задача:
 
-```powershell
+```bash
 gh issue create --title "ui: ..." --body-file "$env:TEMP\{{TEMP_SLUG}}\task.md" --label state:triage
 ```
 
 Эпик:
 
-```powershell
+```bash
 gh issue create --title "[EPIC] ..." --body-file "$env:TEMP\{{TEMP_SLUG}}\epic.md" --label state:triage --label kind:epic
 ```
 
@@ -242,9 +242,9 @@ gh issue create --title "[EPIC] ..." --body-file "$env:TEMP\{{TEMP_SLUG}}\epic.m
 
 Подзадача и блокеры — нативные связи GitHub, в теле их нет:
 
-```powershell
+```bash
 gh issue edit <ребёнок> --parent <эпик>
 gh issue edit <ребёнок> --add-blocked-by <блокер>,<блокер>
 ```
 
-Когда задача готова к агенту, запусти `python agents/task.py promote <N>`: он выставит `state:ready`, снимет `state:triage` и синхронизирует Area/Size с Project. Если задачу нельзя отдавать агенту, человек ставит `needs-human` — промоут вернёт её в `state:triage`.
+Когда задача готова к агенту, запусти `agents/pipeline promote <N>`: он выставит `state:ready`, снимет `state:triage` и синхронизирует Area/Size с Project. Если задачу нельзя отдавать агенту, человек ставит `needs-human` — промоут вернёт её в `state:triage`.

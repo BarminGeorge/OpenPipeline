@@ -9,11 +9,11 @@ description: Review procedure — what to verify in a PR, how to post the verdic
 
 ## Claim
 
-`python agents/task.py claim <N> --role reviewer` (метка `claim:reviewer`). Отдельно снимать не нужно: `stage` снимает claim вместе со старым `state:*`.
+`agents/pipeline claim <N> --role reviewer` (метка `claim:reviewer`). Отдельно снимать не нужно: `stage` снимает claim вместе со старым `state:*`.
 
 ## Что проверить
 
-- **Scope.** `Scope` — ожидание, а не контракт: diff вне его допускается, если в PR есть `## Изменения Scope` с путями и причиной. Причина по делу (общий код, тест рядом, тип) — не блокер; «так вышло» без объяснения — `review: changes`. Защищённые пути (`agents/task.py`, `agents/pr_guard.py`, `agents/common.py`, `.github/workflows/**`) без `scope:override` — блокер.
+- **Scope.** `Scope` — ожидание, а не контракт: diff вне его допускается, если в PR есть `## Изменения Scope` с путями и причиной. Причина по делу (общий код, тест рядом, тип) — не блокер; «так вышло» без объяснения — `review: changes`. Защищённые пути (`agents/pipeline`, `agents/lib.sh`, `install.sh`, `pipeline.config.json`, `.github/workflows/**`) без `scope:override` — блокер.
 - **Финальный PR эпика.** У эпика `Scope` грубый, только для карты: проверь, что diff не добавляет новые пути сверх уже изменённых в PR и не трогает защищённые пути. Новый путь — это `review: changes` с отсылкой к `planner`, а не к `fixer`. Отзыв человека может быть обычным комментарием после `human:`, а не inline-тредом: сверь, что закрыт каждый пункт.
 - **Acceptance criteria.** Закрой каждый пункт по факту, а не по описанию PR.
 - **Visual proof.**
@@ -26,7 +26,7 @@ description: Review procedure — what to verify in a PR, how to post the verdic
 
 ## Как оформить
 
-Замечания публикуй одним **GitHub review** (`pulls/{pr}/reviews`), а не россыпью комментариев: так GitHub показывает inline-треды по строкам и заголовок ревью. Итоговый вердикт для `task.py` — отдельный комментарий (см. п. 5).
+Замечания публикуй одним **GitHub review** (`pulls/{pr}/reviews`), а не россыпью комментариев: так GitHub показывает inline-треды по строкам и заголовок ревью. Итоговый вердикт для `agents/pipeline` — отдельный комментарий (см. п. 5).
 
 1. Собери замечания с `path` и номером строки из diff (`gh pr diff <PR>`). Строка должна попадать в изменённый хунк, иначе GitHub вернёт `Line could not be resolved`; для новой строки `side: "RIGHT"`, для удалённой — `"LEFT"`.
 2. Тело каждого замечания — ровно в этом формате:
@@ -43,7 +43,7 @@ description: Review procedure — what to verify in a PR, how to post the verdic
 
 4. Отправь review (PowerShell):
 
-```powershell
+```bash
 $payload = @{
   commit_id = "<head sha>"
   event     = "COMMENT"   # или APPROVE / REQUEST_CHANGES, если автор PR — другой аккаунт
@@ -64,11 +64,11 @@ gh api "repos/<owner>/<repo>/pulls/<PR>/reviews" --input $file
 
    Если строка не резолвится — перенеси это замечание обычным абзацем в `body` review, остальные оставь inline.
 
-5. После review оставь отдельный комментарий `review: approve` или `review: changes <краткое summary>`: его читает `task.py` (тела reviews в issue-комментарии не попадают). Без него пайплайн не сдвинется.
-6. Запросить ревью у человека нельзя, если он автор PR; человека зовёт роль через `python agents/task.py pr-human` (assignee + бот-упоминание).
+5. После review оставь отдельный комментарий `review: approve` или `review: changes <краткое summary>`: его читает `agents/pipeline` (тела reviews в issue-комментарии не попадают). Без него пайплайн не сдвинется.
+6. Запросить ревью у человека нельзя, если он автор PR; человека зовёт роль через `agents/pipeline pr-human` (assignee + бот-упоминание).
 7. На повторном ревью закрой исправленные треды и треды с принятым `fix: rejected`:
 
-```powershell
+```bash
 gh api graphql -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}' -f id=<threadId>
 ```
 

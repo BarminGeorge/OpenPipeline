@@ -22,15 +22,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
+      - name: deps
+        run: jq --version && gh --version
 
-      - name: compile
-        run: python -m compileall -q agents tests
+      - name: syntax
+        run: bash -n agents/lib.sh agents/pipeline install.sh tests/run.sh
 
       - name: tests
-        run: python -m unittest discover -s tests
+        run: bash tests/run.sh
 
       - name: docs
-        run: python agents/check_docs.py
+        run: agents/pipeline check-docs
