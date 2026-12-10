@@ -23,7 +23,7 @@
 - Человек в assignee, стоит `needs-human`.
 - `state:epic-final` снят.
 
-## Exit criteria
+## Критерии выхода
 
 - Skill `finalize-epic` выполнен целиком.
 - `agents/pipeline pr-human <PR> --note "..."` выполнена.

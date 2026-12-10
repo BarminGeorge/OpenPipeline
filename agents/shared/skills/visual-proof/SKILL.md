@@ -1,6 +1,6 @@
 ---
 name: visual-proof
-description: Собирает визуальную приёмку проекта как GitHub-rendered markdown из issue и diff — mermaid для схем, подсвеченный diff, ссылки на файлы, логи Verify. Use when authoring a task's Visual proof or an epic's proof, when deciding whether a change has a visible artifact, or when a change has no proof and must be marked `none`.
+description: Собирает визуальную приёмку проекта как GitHub-rendered markdown из issue и diff: mermaid для схем, подсвеченный diff, ссылки на файлы, логи Verify. Используй, когда автору или finalizer нужно собрать пруф задачи или эпика, решить, есть ли видимый артефакт, или поставить `none`, когда показать нечего.
 ---
 
 # Visual proof

@@ -1,6 +1,6 @@
 ---
 name: escalate
-description: Объясняет человеку, почему задача застряла после трёх раундов review: changes. Use when a task has state:escalated.
+description: Объясняет человеку, почему задача застряла после трёх раундов `review: changes`: что не сходится, что пробовали и что нужно решить. Используй, когда у задачи `state:escalated`.
 ---
 
 # Эскалация

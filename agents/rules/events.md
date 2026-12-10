@@ -44,7 +44,7 @@ agents/pipeline stage <N> escalated
 agents/pipeline stage <эпик> rework
 ```
 
-`stage` снимает старые `state:*` и `claim:*`, ставит новую метку и обновляет Project. В `Exit criteria` каждой роли эта команда обязательна.
+`stage` снимает старые `state:*` и `claim:*`, ставит новую метку и обновляет Project. В разделе «Критерии выхода» каждой роли эта команда обязательна.
 
 ## Триггеры
 

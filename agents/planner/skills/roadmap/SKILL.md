@@ -1,6 +1,6 @@
 ---
 name: roadmap
-description: Строит или пересматривает дорожную карту на GitHub — эпики-issues, Project v2 с полем Wave и milestone MVP. Отдельная задача человека; epic planning never starts it.
+description: Строит или пересматривает дорожную карту на GitHub: эпики-issues, Project v2 с полем `Wave` и milestone `MVP`. Используй, когда человек запускает задачу «карта»: просит составить или изменить карту; планирование одного эпика (`plan-epic`) без неё не начинается.
 ---
 
 # Дорожная карта
@@ -67,7 +67,7 @@ gh issue create --title "[EPIC] ui — тайлы и анимации" `
   --milestone MVP --body-file "$env:TEMP\epic-ui.md"
 ```
 
-Body:
+Тело:
 
 ```markdown
 ### Goal

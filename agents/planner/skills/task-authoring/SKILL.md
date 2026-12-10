@@ -1,6 +1,6 @@
 ---
 name: task-authoring
-description: Составляет эпики и задачи (GitHub Issues) для проекта по контракту репозитория так, чтобы агент выполнил задачу за одну сессию, а человек проверил видимое изменение по markdown-пруфу на GitHub. Use when the planner asks to turn a clarified request into epics or tasks, or when drafting, creating, or rewriting a task, issue, or GitHub Project item for the project.
+description: Составляет эпики и задачи (GitHub Issues) для проекта по контракту репозитория так, чтобы агент выполнил задачу за одну сессию, а человек проверил видимое изменение по markdown-пруфу на GitHub. Используй, когда planner превращает уточнённый запрос в эпики или задачи, а также когда нужно создать, поправить или переписать issue, задачу или элемент GitHub Project.
 ---
 
 # Эпики, задачи и визуальная приёмка

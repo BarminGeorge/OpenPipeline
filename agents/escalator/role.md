@@ -21,7 +21,7 @@
 - Один комментарий `human: <UTC> — <причина>` с понятным объяснением.
 - Claim снят.
 
-## Exit criteria
+## Критерии выхода
 
 - Skill `escalate` выполнен целиком.
 - `agents/pipeline human <N> --note "..."` или `agents/pipeline pr-human <PR> --note "..."` выполнена.

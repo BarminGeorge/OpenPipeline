@@ -1,9 +1,9 @@
 ---
 name: author
-description: Author procedure — claim an issue, ask blocking questions, implement test-first in scope, run Verify, build Visual proof, open a PR. Use by the author role.
+description: Процедура автора: взять issue, задать блокирующие вопросы, реализовать по тестам в `Scope`, прогнать `Verify`, собрать `Visual proof` и открыть PR. Используй, когда роль author ведёт задачу из `state:ready` до `state:review`.
 ---
 
-# Author
+# Автор
 
 Контракт issue — `.github/ISSUE_TEMPLATE/agent-task.yml`; PR и коммиты — `agents/rules/git.md`; визуальная приёмка — skill `visual-proof`.
 

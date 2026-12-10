@@ -1,9 +1,9 @@
 ---
 name: review
-description: Review procedure — what to verify in a PR, how to post the verdict and review threads. Use when a reviewer reviews a project pull request.
+description: Процедура ревью: что проверить в PR, как опубликовать вердикт и треды замечаний. Используй, когда роль reviewer ревьюит PR проекта.
 ---
 
-# Review
+# Ревью
 
 Как читать PR (найти, получить diff, inline-треды) — скилл `pr-review`. Здесь — что проверять в PR проекта и как оформить результат. Публикуй сразу: в пайплайне отдельное подтверждение не нужно. `Visual proof` не проверяй: пруф собирается для человека, а `none` на путях проекта ловит `PR guard`.
 

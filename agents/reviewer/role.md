@@ -29,7 +29,7 @@
   - changes и раундов меньше трёх → `agents/pipeline stage <N> fix`;
   - третий changes → `agents/pipeline stage <N> escalated --note "три раунда не сошлись"`.
 
-## Exit criteria
+## Критерии выхода
 
 - Skill `review` выполнен целиком.
 - Вердикт `review: ...` оставлен комментарием к PR.

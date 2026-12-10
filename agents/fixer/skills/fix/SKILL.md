@@ -1,9 +1,9 @@
 ---
 name: fix
-description: Fixer procedure — validate review threads, fix in scope, reply and mark fixed threads, push the PR branch. Use when a fixer addresses review comments on a project pull request.
+description: Процедура fixer: проверить треды ревью, исправить в `Scope`, ответить и пометить исправленные треды, запушить ветку PR. Используй, когда роль fixer разбирает замечания в PR с `state:fix`.
 ---
 
-# Fix
+# Исправление
 
 Как читать PR и треды, ставить реакцию 👍 и пушить — скилл `pr-fix`. Здесь — что делать в PR проекта и как оформить результат. Публикуй и пуш сразу: в пайплайне отдельное подтверждение не нужно, его заменяет событие `state:fix`.
 

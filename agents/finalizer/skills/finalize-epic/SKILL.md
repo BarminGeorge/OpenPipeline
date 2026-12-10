@@ -1,6 +1,6 @@
 ---
 name: finalize-epic
-description: Собирает финальный PR эпика и markdown-пруф для человека. Use when an epic has state:epic-final and all children are closed.
+description: Собирает финальный PR ветки эпика и markdown-пруф для человека. Используй, когда эпик в `state:epic-final`, а все его дети закрыты.
 ---
 
 # Финализация эпика

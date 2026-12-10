@@ -83,7 +83,7 @@ pipeline.config.json
 - `state:escalated` — три раунда не сошлись, нужен escalator.
 - `needs-human` — человек должен решить.
 
-Роль меняет состояние командой и этим закрывает свой exit criteria:
+Роль меняет состояние командой и этим закрывает свои критерии выхода:
 
 ```bash
 agents/pipeline stage 12 review
