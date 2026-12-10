@@ -32,6 +32,26 @@ agents/rules/events.md и скиллы роли.
 
 `SOUL.md` бота может быть коротким: роль, проект, где читать правила. `MEMORY.md` Orca ведёт сам.
 
+## Sweep после простоя
+
+Webhook не переигрывает старые события. Пока Orca выключена, задачи в `state:*` ждут без запуска. Периодический `agents/pipeline sweep` догоняет текущее состояние:
+
+```bash
+orca automations create \
+  --bot pipeline \
+  --name "pipeline: sweep" \
+  --trigger "*/5 * * * *" \
+  --precheck "bash agents/pipeline sweep --check" \
+  --precheck-timeout 120 \
+  --prompt "bash agents/pipeline sweep --apply" \
+  --runs-in new \
+  --results-to none
+```
+
+`--check` возвращает 0 только когда есть задачи без claim. `--apply` переставляет `state:*` и запускает нужную роль через webhook. `--min-age` (5 минут) не даёт расписанию зациклиться на одной задаче.
+
+Это schedule-автоматизация, а не webhook: она работает, даже если приложение было закрыто. Пропущенные запуски Orca выполняет по `missedRunPolicy`.
+
 ## CLI
 
 Если запускаешь вручную:

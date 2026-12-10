@@ -25,6 +25,8 @@ OpenPipeline
 
 Задачи:
   ready [--json]                  задачи, которые можно брать
+  sweep [--check|--apply] [--json] [--min-age MINUTES]
+                                  переиграть текущие state:* без claim
   show <N> [--json]               контракт задачи
   promote <N>                     выставить state:ready
   claim <N> [--role R] [--force]  взять задачу
@@ -71,10 +73,10 @@ gh_issue_view() {
 gh_issue_list() {
   local state="$1"; shift
   local labels=("$@")
-  local cmd=(issue list --state "$state" --limit 200)
+  local cmd=(issue list --state "$state" --limit "${GH_ISSUE_LIMIT:-200}")
   local label
   for label in "${labels[@]}"; do cmd+=(--label "$label"); done
-  cmd+=(--json "$ISSUE_FIELDS_BASE" "${REPO_ARGS[@]}")
+  cmd+=(--json "${GH_ISSUE_FIELDS:-$ISSUE_FIELDS_BASE}" "${REPO_ARGS[@]}")
   gh "${cmd[@]}"
 }
 
@@ -280,6 +282,184 @@ cmd_ready() {
   rm -rf "$td"
 }
 
+SWEEP_STATES=" state:ready state:review state:fix state:approved state:epic-final state:rework state:escalated "
+
+role_for_state() {
+  case "$1" in
+    state:ready) printf 'author\n' ;;
+    state:review) printf 'reviewer\n' ;;
+    state:fix) printf 'fixer\n' ;;
+    state:approved) printf 'merge\n' ;;
+    state:epic-final) printf 'finalizer\n' ;;
+    state:rework) printf 'planner\n' ;;
+    state:escalated) printf 'escalator\n' ;;
+  esac
+}
+
+# sweep [--check|--apply] [--json] [--min-age MINUTES]
+#
+# Переигрывает текущее состояние: метка state:* без claim получает событие
+# labeled ещё раз. Старые события не переигрываются, смотрится только GitHub.
+cmd_sweep() {
+  local apply=0 check=0 json=0 min_age=5
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --apply) apply=1; shift ;;
+      --check) check=1; shift ;;
+      --json) json=1; shift ;;
+      --min-age) min_age="$2"; shift 2 ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  [[ "$min_age" =~ ^[0-9]+$ ]] || die "--min-age: нужно целое число минут."
+  [[ "$check" == 1 && "$apply" == 1 ]] && die "sweep: --check и --apply вместе не работают."
+
+  local issues prs now
+  issues=$(GH_ISSUE_FIELDS="$ISSUE_FIELDS_STATE" GH_ISSUE_LIMIT=1000 gh_issue_list all) \
+    || die "sweep: не удалось прочитать issues"
+  prs=$(open_prs_json) || prs='[]'
+  now=$(date -u +%s)
+
+  local -A child_total=() child_open=()
+  local obj
+  while IFS= read -r obj; do
+    [[ -z "$obj" ]] && continue
+    load_task "$obj"
+    [[ -z "$T_EPIC" ]] && continue
+    child_total[$T_EPIC]=$(( ${child_total[$T_EPIC]:-0} + 1 ))
+    [[ "$T_STATE_VALUE" == CLOSED ]] || child_open[$T_EPIC]=1
+  done < <(jq -c '.[]' <<<"$issues")
+
+  local td; td=$(mktemp -d)
+  local findings="$td/findings"; : >"$findings"
+  local seen=" " number state role action reason updated
+  while IFS= read -r obj; do
+    [[ -z "$obj" ]] && continue
+    load_task "$obj"
+    [[ "$T_STATE_VALUE" == OPEN ]] || continue
+    number="$T_NUMBER"; state="$T_STATE"; role=$(role_for_state "$state")
+    action="relabel"; reason=""
+    if [[ "$T_IS_EPIC" != 1 && "$SWEEP_STATES" != *" $state "* ]]; then
+      continue
+    fi
+    if [[ "$T_IS_EPIC" == 1 ]]; then
+      if [[ "$T_NEEDS_HUMAN" == 1 ]]; then
+        reason="needs-human"
+      elif [[ -n "$T_CLAIM" ]]; then
+        reason="claimed"
+      elif [[ "$state" == state:epic-final || "$state" == state:rework ]]; then
+        :
+      elif (( ${child_total[$number]:-0} > 0 )) && [[ -z "${child_open[$number]:-}" ]]; then
+        if pr_refs_any_issue "$prs" "$number"; then
+          reason="final-pr"
+        else
+          role="epic-watch"; action="epic-watch"
+        fi
+      else
+        reason="epic"
+      fi
+    else
+      if [[ "$T_NEEDS_HUMAN" == 1 ]]; then
+        reason="needs-human"
+      elif [[ -n "$T_CLAIM" ]]; then
+        reason="claimed"
+      elif [[ "$state" == state:ready && -n "$T_BLOCKED_BY" ]]; then
+        reason="blocked"
+      fi
+    fi
+    if [[ -z "$reason" && "$min_age" -gt 0 ]]; then
+      updated=$(epoch_of "$T_UPDATED")
+      if [[ -n "$updated" && $(( (now - updated) / 60 )) -lt "$min_age" ]]; then
+        reason="recent"
+      fi
+    fi
+    [[ "$seen" == *" $number "* ]] && continue
+    seen+="$number "
+    printf '%s|%s|%s|%s|%s\n' "$number" "$state" "$role" "$action" "$reason" >>"$findings"
+  done < <(jq -c '.[]' <<<"$issues")
+
+  local launch=0
+  while IFS='|' read -r number state role action reason; do
+    [[ -n "$number" && -z "$reason" ]] && launch=$((launch + 1))
+  done <"$findings"
+
+  if [[ "$check" == 1 ]]; then
+    rm -rf "$td"
+    [[ "$launch" -gt 0 ]] && return 0
+    return 1
+  fi
+
+  if [[ "$json" == 1 ]]; then
+    : >"$td/out"
+    while IFS='|' read -r number state role action reason; do
+      [[ -z "$number" ]] && continue
+      jq -n --argjson number "$number" \
+        --arg state "$state" --arg role "$role" --arg action "$action" --arg reason "$reason" \
+        '{number:$number, state:(if $state=="" then null else $state end),
+          role:(if $role=="" then null else $role end),
+          action:(if $reason=="" then $action else null end),
+          launch:($reason==""),
+          reason:(if $reason=="" then null else $reason end)}' >>"$td/out"
+    done <"$findings"
+    jq -s '.' "$td/out"
+    rm -rf "$td"; return 0
+  fi
+
+  if [[ "$apply" != 1 ]]; then
+    while IFS='|' read -r number state role action reason; do
+      [[ -z "$number" || -n "$reason" ]] && continue
+      if [[ "$action" == "epic-watch" ]]; then
+        printf '#%s %s — все дети закрыты\n' "$number" "$role"
+      else
+        printf '#%s %s %s\n' "$number" "$state" "$role"
+      fi
+    done <"$findings"
+    if [[ "$launch" == 0 ]]; then
+      printf 'Задач для запуска нет.\n'
+    else
+      printf 'Dry-run: задач к запуску %s. Применить: agents/pipeline sweep --apply\n' "$launch"
+    fi
+    rm -rf "$td"; return 0
+  fi
+
+  local ok=0
+  while IFS='|' read -r number state role action reason; do
+    [[ -z "$number" || -n "$reason" ]] && continue
+    if [[ "$action" == "epic-watch" ]]; then
+      local -a call=()
+      [[ -n "$REPO" ]] && call+=(--repo "$REPO")
+      if "$SCRIPT_DIR/pipeline" epic-watch --epic "$number" "${call[@]+"${call[@]}"}"; then
+        ok=$((ok + 1))
+      else
+        warn "sweep: epic-watch #$number не сработал"
+      fi
+      continue
+    fi
+    if ! gh issue edit "$number" --remove-label "$state" "${REPO_ARGS[@]}" >/dev/null; then
+      warn "sweep: не удалось снять $state с #$number"
+      continue
+    fi
+    if ! gh issue edit "$number" --add-label "$state" "${REPO_ARGS[@]}" >/dev/null; then
+      warn "sweep: не удалось вернуть $state на #$number"
+      continue
+    fi
+    printf '#%s: перезапуск %s (%s)\n' "$number" "$state" "$role"
+    ok=$((ok + 1))
+  done <"$findings"
+  printf 'Перезапущено: %s\n' "$ok"
+  rm -rf "$td"
+}
+
+pr_refs_any_issue() {
+  local prs="$1" number="$2" pn body head
+  while IFS=$'\t' read -r pn body head; do
+    [[ -z "$pn" ]] && continue
+    pr_refs_issue "$body" "$head" "$number" && return 0
+  done < <(jq -r '.[] | [.number, (.body // ""), .headRefName] | @tsv' <<<"$prs")
+  return 1
+}
+
 cmd_show() {
   local number="" json=0
   while [[ $# -gt 0 ]]; do
@@ -473,6 +653,7 @@ cmd_stage() {
     if ((${#open_kids[@]})) && [[ "$force" != 1 ]]; then
       die "У эпика остались открытые дети: $(printf '%s\n' "${open_kids[@]}" | sed 's/^/#/' | paste -sd, -)"
     fi
+    load_task "$obj"
   fi
   if [[ "$stage" == escalated && "$force" != 1 && "$T_VERDICT_ROUNDS" -lt 3 ]]; then
     die "state:escalated ставится после трёх раундов review: changes."
@@ -1891,6 +2072,7 @@ main() {
   shift
   case "$command_name" in
     ready) cmd_ready "$@" ;;
+    sweep) cmd_sweep "$@" ;;
     show) cmd_show "$@" ;;
     promote) cmd_promote "$@" ;;
     claim) cmd_claim "$@" ;;

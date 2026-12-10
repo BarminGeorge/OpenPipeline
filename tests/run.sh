@@ -302,6 +302,112 @@ if run_pipeline labels --check >"$SMOKE/labels.out" 2>&1; then
 else ok; fi
 assert_contains "$(cat "$SMOKE/labels.out")" "создать" "smoke labels diff"
 
+# ---------------------------------------------------------------------------
+# sweep (issue #5)
+# ---------------------------------------------------------------------------
+
+SFIX="$SMOKE/sweep"
+mkdir -p "$SFIX"
+OLD="2026-01-01T00:00:00Z"
+NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+sweep_issue() {
+  local number="$1" title="$2" state="$3" labels="$4" parent="$5" blocked="$6" updated="$7"
+  jq -n --argjson number "$number" --arg title "$title" --arg state "$state" \
+    --argjson labels "$labels" --arg parent "$parent" --argjson blocked "$blocked" \
+    --arg updated "$updated" --arg body "$BODY" \
+    '{number:$number, title:$title, body:$body, url:("https://x/" + ($number|tostring)),
+      state:$state, updatedAt:$updated, labels:($labels | map({name:.})),
+      assignees:[], blockedBy:{nodes:($blocked | map({number:., state:"OPEN"}))},
+      parent:(if $parent=="" then null else {number:($parent|tonumber)} end),
+      comments:[]}' >"$SFIX/issue-$number.json"
+}
+
+sweep_issue 31 "ready" OPEN '["state:ready"]' "" '[]' "$OLD"
+sweep_issue 32 "review claimed" OPEN '["state:review","claim:reviewer"]' "" '[]' "$OLD"
+sweep_issue 33 "needs human" OPEN '["state:fix","needs-human"]' "" '[]' "$OLD"
+sweep_issue 34 "blocked" OPEN '["state:ready"]' "" '[99]' "$OLD"
+sweep_issue 35 "fresh" OPEN '["state:ready"]' "" '[]' "$NOW"
+sweep_issue 36 "epic ready to finish" OPEN '["kind:epic","state:triage"]' "" '[]' "$OLD"
+sweep_issue 37 "child closed" CLOSED '["state:approved"]' 36 '[]' "$OLD"
+sweep_issue 38 "child closed" CLOSED '["state:approved"]' 36 '[]' "$OLD"
+sweep_issue 39 "epic final" OPEN '["kind:epic","state:epic-final"]' "" '[]' "$OLD"
+sweep_issue 40 "epic rework" OPEN '["kind:epic","state:rework"]' "" '[]' "$OLD"
+sweep_issue 41 "escalated" OPEN '["state:escalated"]' "" '[]' "$OLD"
+sweep_issue 42 "approved" OPEN '["state:approved"]' "" '[]' "$OLD"
+sweep_issue 43 "review" OPEN '["state:review"]' "" '[]' "$OLD"
+sweep_issue 44 "epic with open child" OPEN '["kind:epic","state:triage"]' "" '[]' "$OLD"
+sweep_issue 45 "child ready" OPEN '["state:ready"]' 44 '[]' "$OLD"
+sweep_issue 46 "epic with final pr" OPEN '["kind:epic","state:epic-final"]' "" '[]' "$OLD"
+sweep_issue 47 "epic with pr" OPEN '["kind:epic","state:triage"]' "" '[]' "$OLD"
+sweep_issue 48 "child closed" CLOSED '["state:approved"]' 47 '[]' "$OLD"
+sweep_issue 50 "fix" OPEN '["state:fix"]' "" '[]' "$OLD"
+sweep_issue 99 "open blocker" OPEN '["state:triage"]' "" '[]' "$OLD"
+
+jq -s '.' "$SFIX"/issue-31.json "$SFIX"/issue-32.json "$SFIX"/issue-33.json \
+  "$SFIX"/issue-34.json "$SFIX"/issue-35.json "$SFIX"/issue-36.json \
+  "$SFIX"/issue-39.json "$SFIX"/issue-40.json "$SFIX"/issue-41.json \
+  "$SFIX"/issue-42.json "$SFIX"/issue-43.json "$SFIX"/issue-44.json \
+  "$SFIX"/issue-45.json "$SFIX"/issue-46.json "$SFIX"/issue-47.json \
+  "$SFIX"/issue-50.json "$SFIX"/issue-99.json >"$SFIX/issues-open.json"
+jq -s '.' "$SFIX"/issue-37.json "$SFIX"/issue-38.json "$SFIX"/issue-48.json \
+  >"$SFIX/issues-closed.json"
+jq -s '.' "$SFIX"/issue-*.json >"$SFIX/issues-all.json"
+jq -n '[{number:900, body:"Closes #46", headRefName:"epic/46-final"},
+        {number:901, body:"Closes #47", headRefName:"epic/47-final"}]' >"$SFIX/prs.json"
+
+run_sweep() { FAKE_GH_DIR="$SFIX" PATH="$SMOKE/bin:$PATH" agents/pipeline "$@"; }
+
+out=$(run_sweep sweep)
+assert_contains "$out" "#31 state:ready author" "sweep ready"
+assert_contains "$out" "#43 state:review reviewer" "sweep review"
+assert_contains "$out" "#50 state:fix fixer" "sweep fix"
+assert_contains "$out" "#42 state:approved merge" "sweep approved"
+assert_contains "$out" "#39 state:epic-final finalizer" "sweep epic final"
+assert_contains "$out" "#40 state:rework planner" "sweep rework"
+assert_contains "$out" "#41 state:escalated escalator" "sweep escalated"
+assert_contains "$out" "#36 epic-watch — все дети закрыты" "sweep epic watch"
+if [[ "$out" == *"#32"* || "$out" == *"#33"* || "$out" == *"#34"* || "$out" == *"#35"* ]]; then
+  bad "sweep dry-run lists skipped task"
+else ok; fi
+
+out=$(run_sweep sweep --json)
+assert_eq "author" "$(jq -r '.[] | select(.number==31) | .role' <<<"$out")" "sweep json role"
+assert_eq "reviewer" "$(jq -r '.[] | select(.number==32) | .role' <<<"$out")" "sweep json claimed role"
+assert_eq "claimed" "$(jq -r '.[] | select(.number==32) | .reason' <<<"$out")" "sweep json claimed"
+assert_eq "needs-human" "$(jq -r '.[] | select(.number==33) | .reason' <<<"$out")" "sweep json needs human"
+assert_eq "author" "$(jq -r '.[] | select(.number==34) | .role' <<<"$out")" "sweep json blocked role"
+assert_eq "0" "$(jq '[.[] | select(.number==99)] | length' <<<"$out")" "sweep json hides triage"
+assert_eq "blocked" "$(jq -r '.[] | select(.number==34) | .reason' <<<"$out")" "sweep json blocked"
+assert_eq "recent" "$(jq -r '.[] | select(.number==35) | .reason' <<<"$out")" "sweep json recent"
+assert_eq "epic" "$(jq -r '.[] | select(.number==44) | .reason' <<<"$out")" "sweep json epic"
+assert_eq "final-pr" "$(jq -r '.[] | select(.number==47) | .reason' <<<"$out")" "sweep json final pr"
+assert_eq "epic-watch" "$(jq -r '.[] | select(.number==36) | .action' <<<"$out")" "sweep json epic watch"
+assert_eq "true" "$(jq -r '.[] | select(.number==36) | .launch' <<<"$out")" "sweep json launch"
+
+out=$(run_sweep sweep --min-age 0)
+assert_contains "$out" "#35 state:ready author" "sweep min age zero"
+
+if run_sweep sweep --check; then ok; else bad "sweep check should find work"; fi
+EMPTY="$SMOKE/empty"; mkdir -p "$EMPTY"
+printf '[]\n' >"$EMPTY/issues-all.json"; printf '[]\n' >"$EMPTY/prs.json"
+if FAKE_GH_DIR="$EMPTY" PATH="$SMOKE/bin:$PATH" agents/pipeline sweep --check; then
+  bad "sweep check should be quiet without work"
+else ok; fi
+
+out=$(run_sweep sweep --apply)
+assert_contains "$out" "#36: state:epic-final" "sweep apply epic watch"
+assert_contains "$out" "Перезапущено" "sweep apply summary"
+ACTIONS=$(cat "$SFIX/actions")
+assert_contains "$ACTIONS" "issue edit 31 --remove-label state:ready" "sweep apply removes label"
+assert_contains "$ACTIONS" "issue edit 31 --add-label state:ready" "sweep apply adds label"
+assert_contains "$ACTIONS" "issue edit 36 --add-label state:epic-final --remove-label state:triage" "sweep apply sets epic final"
+if [[ "$ACTIONS" == *"issue edit 32"* || "$ACTIONS" == *"issue edit 33"* \
+      || "$ACTIONS" == *"issue edit 34"* || "$ACTIONS" == *"issue edit 35"* ]]; then
+  bad "sweep apply touched skipped task"
+else ok; fi
+assert_eq "2" "$(grep -c 'issue edit 31 ' "$SFIX/actions")" "sweep apply one pass per task"
+
 rm -rf "$SMOKE"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
