@@ -79,12 +79,12 @@ case "$cmd" in
         fi
         if [[ "$method" == "PATCH" ]]; then
           hook=$(printf '%s\n' "$args" | sed -nE 's#.*repos/[^ ]+/hooks/([0-9]+).*#\1#p')
-          printf 'hook patch %s\n' "$hook" >>"$DIR/actions"
+          printf 'hook patch %s %s\n' "$hook" "$args" >>"$DIR/actions"
           printf '{}\n'
           exit 0
         fi
         url=$(printf '%s\n' "$args" | sed -nE 's#.*config\[url\]=([^ ]+).*#\1#p')
-        printf 'hook create\n' >>"$DIR/actions"
+        printf 'hook create %s\n' "$args" >>"$DIR/actions"
         jq -n --arg url "$url" '[{id:501, active:true, config:{url:$url}, events:["issues"]}]' >"$DIR/hooks.json"
         if [[ -n "$JQ" ]]; then
           printf '{"id":501}\n' | jq -r "$JQ"

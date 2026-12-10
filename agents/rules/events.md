@@ -13,8 +13,8 @@
 | `state:approved` | ревью пройдено, нужен merge | reviewer |
 | `state:epic-final` | все дети закрыты, нужен финальный PR | epic-watch |
 | `state:rework` | финальный PR отклонён, нужен planner | человек / review-бот |
-| `state:escalated` | три раунда не сошлись, нужен человек | reviewer |
-| `needs-human` | человек должен решить | роли и человек |
+| `state:escalated` | три раунда не сошлись, нужен escalator | reviewer |
+| `needs-human` | человек должен решить | escalator, роли и человек |
 
 Claim — отдельная метка поверх состояния: `claim:author`, `claim:reviewer`, `claim:fixer`. Она защищает от параллельного запуска и снимается на выходе.
 
@@ -29,7 +29,8 @@ review --reviewer approve--> approved
 review --reviewer changes--> fix
 fix --fixer--> review
 approved --merge bot--> closed
-review --3-й changes--> escalated + needs-human
+review --3-й changes--> escalated
+escalated --escalator--> needs-human
 all children closed --epic-watch--> epic-final
 epic-final --finalizer--> needs-human
 needs-human --человек отклонил--> rework
@@ -75,7 +76,7 @@ Webhook и `github.labeled` видят только новое событие. �
 - `agents/pipeline sweep --json` — список задач с номером, состоянием, ролью, действием и причиной пропуска.
 - `--min-age <минуты>` (по умолчанию 5) пропускает задачи со свежим `updatedAt`. Это защищает от петли: после `--apply` метка обновляет issue, и следующий проход ждёт.
 
-Sweep пропускает `needs-human`, задачи с claim и `state:ready` с открытыми blocked-by. Эпики не идут в очередь, кроме `state:epic-final` и `state:rework`.
+Sweep пропускает `needs-human`, задачи с claim, задачи, чей PR уже помечен `needs-human` (иначе merge каждые 5 минут заново зовёт человека), и `state:ready` с открытыми blocked-by. Эпики не идут в очередь, кроме `state:epic-final` и `state:rework`.
 
 Эпик, у которого все дети закрыты и нет открытого финального PR, получает `agents/pipeline epic-watch --epic <N>`. `epic-watch` сам проверяет состояние и не ставит второй `state:epic-final`.
 
@@ -112,7 +113,7 @@ Reviewer считает раунды `review: changes` по `task-show`/`verdict
 agents/pipeline stage <N> escalated --note "три раунда не сошлись"
 ```
 
-`stage escalated` требует три раунда (или `--force`) и добавляет `needs-human`. Escalator объясняет человеку, что осталось.
+`stage escalated` требует три раунда (или `--force`) и ставит `state:escalated`. `needs-human` появляется только после того, как escalator объяснил человеку, что осталось. Если событие `state:escalated` потерялось (Orca была выключена), sweep перезапустит escalator — задача не останется без объяснения.
 
 ### Направление
 
@@ -143,4 +144,4 @@ Finalizer собирает PR и пруф, передаёт человеку и 
 
 ### Ошибки
 
-Если роль упала — `needs-human` с причиной или `state:failed` (если хочешь отдельную метку). Claim снимается вручную или workflow `claims.yml` по TTL 12 ч.
+Если роль не может завершить переход — `agents/pipeline fail <N> --note "<причина>"`: снимает claim, ставит `needs-human` и пишет причину. Не оставляй claim: иначе задача висит до TTL 12 ч, а `claims.yml` снимет его только после простоя. `state:failed` как отдельная метка не нужна.

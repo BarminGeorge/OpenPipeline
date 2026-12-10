@@ -19,6 +19,7 @@ pr: #34
 Прочитай agents/<role>/role.md и agents/rules/agent-pipeline.md.
 role.md назовёт нужные правила и skill; загружай их по одному, не все сразу.
 Сделай работу, поставь следующий state:* командой agents/pipeline stage и заверши сессию.
+Не можешь завершить переход — agents/pipeline fail <N> --note "<причина>" и заверши. Не оставляй claim.
 ```
 
 Если harness умеет роль-агента (`opencode run --agent <role>`), `role.md` уже в system prompt: первым сообщением достаточно `issue: #12. Загрузи skill <id> и выполни переход.` Остальное — в скилле.

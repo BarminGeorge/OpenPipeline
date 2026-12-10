@@ -79,7 +79,22 @@ mapfile -t REVIEWED_ASSETS < <(cfg_list reviewed_assets)
 iso_now() { date -u +%Y-%m-%dT%H:%M:%S+00:00; }
 
 epoch_of() {
-  date -u -d "$1" +%s 2>/dev/null || true
+  local value="$1" out clean
+  [[ -n "$value" ]] || return 0
+  # GNU date (Linux, Git Bash).
+  out=$(date -u -d "$value" +%s 2>/dev/null) && { printf '%s\n' "$out"; return 0; }
+  # BSD date (macOS): strip fractional seconds and the trailing Z.
+  clean="${value%%.*}"
+  clean="${clean%Z}"
+  date -u -j -f "%Y-%m-%dT%H:%M:%S" "$clean" +%s 2>/dev/null || true
+}
+
+iso_of_epoch() {
+  local value="$1" out
+  [[ -n "$value" ]] || return 0
+  out=$(date -u -d "@$value" +%Y-%m-%dT%H:%M:%S+00:00 2>/dev/null) \
+    && { printf '%s\n' "$out"; return 0; }
+  date -u -r "$value" +%Y-%m-%dT%H:%M:%S+00:00 2>/dev/null || true
 }
 
 # Trim leading/trailing blank lines.
@@ -455,6 +470,9 @@ update_table_note() {
 checks_state() {
   local rows status conclusion
   rows=$(jq -r '(.statusCheckRollup // [])[] | [(.status // .state // ""), (.conclusion // "")] | @tsv' <<<"$1")
+  # Нет checks — это не «зелено»: CI мог не запуститься. Merge ждёт.
+  [[ -n "$(printf '%s' "$rows" | tr -d '[:space:]')" ]] \
+    || { printf 'pending\n'; return 0; }
   while IFS=$'\t' read -r status conclusion; do
     [[ -z "$status$conclusion" ]] && continue
     case "${status^^}" in

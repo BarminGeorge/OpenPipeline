@@ -13,5 +13,6 @@
   "protected_prefixes": [".github/workflows/"],
   "build_artifacts": ["target/", "dist/", "build/", "node_modules/", "out/"],
   "visual_proof_required_for": ["src/", "app/", "lib/", "assets/", "public/"],
-  "reviewed_assets": []
+  "reviewed_assets": [],
+  "required_checks": ["pr-guard", "check"]
 }

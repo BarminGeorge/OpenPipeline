@@ -37,6 +37,7 @@ OpenPipeline
   human <N> [--note TEXT]         позвать человека
   pr-human <PR> [--note TEXT]     позвать человека в PR
   resume <N> [--note TEXT]        вернуть после ответа человека
+  fail <N> --note TEXT            свернуть роль: release + human
   done <N>                        закрыть в Project
   status [--json]                 сводка
   stale [--apply]                 снять протухшие claim
@@ -51,12 +52,14 @@ OpenPipeline
 
 Orca:
   orca check                      проверить CLI, версию и запуск
-  orca setup [--bot NAME] [--webhook-url URL] [--test-issue N]
-             [--skip-test] [--no-input]
+  orca setup [--bot NAME] [--webhook-url URL] [--webhook-secret SECRET]
+             [--test-issue N] [--skip-test] [--no-input]
                                   webhook, router и расписание sweep
 
 Проверки:
   pr-guard                        проверить PR по контракту issue
+  protect [--apply] [--branch B] [--contexts pr-guard,check]
+                                  правила защиты ветки (PR + checks)
   labels [--check|--apply]        синхронизировать метки
   proof --issue <N> [--base REF]  собрать visual proof
   roadmap [--sync|--check]        карта эпиков
@@ -121,7 +124,7 @@ related_prs() {
 }
 
 open_prs_json() {
-  gh pr list --state open --limit 200 --json number,body,headRefName "${REPO_ARGS[@]}"
+  gh pr list --state open --limit 200 --json number,body,headRefName,labels "${REPO_ARGS[@]}"
 }
 
 pr_refs_issue() {
@@ -370,6 +373,8 @@ cmd_sweep() {
         reason="needs-human"
       elif [[ -n "$T_CLAIM" ]]; then
         reason="claimed"
+      elif pr_human_refs_issue "$prs" "$number"; then
+        reason="human-pr"
       elif [[ "$state" == state:ready && -n "$T_BLOCKED_BY" ]]; then
         reason="blocked"
       fi
@@ -463,6 +468,18 @@ pr_refs_any_issue() {
     [[ -z "$pn" ]] && continue
     pr_refs_issue "$body" "$head" "$number" && return 0
   done < <(jq -r '.[] | [.number, (.body // ""), .headRefName] | @tsv' <<<"$prs")
+  return 1
+}
+
+# PR задачи уже передан человеку: sweep не должен перезапускать merge и
+# плодить повторные `human:`-комментарии каждые пять минут.
+pr_human_refs_issue() {
+  local prs="$1" number="$2" pn body head labels
+  while IFS=$'\t' read -r pn body head labels; do
+    [[ -z "$pn" ]] && continue
+    pr_refs_issue "$body" "$head" "$number" || continue
+    [[ ",$labels," == *",needs-human,"* ]] && return 0
+  done < <(jq -r '.[] | [.number, (.body // ""), .headRefName, ([.labels[]?.name] | join(","))] | @tsv' <<<"$prs")
   return 1
 }
 
@@ -564,6 +581,8 @@ cmd_claim() {
   case "$role" in author|fixer|reviewer) ;; *) die "--role: author, fixer или reviewer." ;; esac
   local obj; obj=$(gh_issue_view "$number") || die "issue #$number не найден"
   load_task "$obj"
+  [[ "$T_STATE_CONFLICT" != 1 ]] \
+    || die "Несколько state-меток: $(lines_of "$T_STATES" | paste -sd, -). Сними лишние перед claim."
   if [[ -n "$T_CLAIM" && "$force" != 1 ]]; then
     die "Задача уже взята: claim:$T_CLAIM. Освободи: agents/pipeline release $number"
   fi
@@ -670,7 +689,6 @@ cmd_stage() {
   for l in "${STATE_LABELS[@]}" "${CLAIM_LABELS[@]}"; do
     grep -Fxq "$l" <<<"$T_LABELS" && args+=(--remove-label "$l")
   done
-  [[ "$stage" == escalated ]] && args+=(--add-label needs-human)
   gh "${args[@]}" "${REPO_ARGS[@]}" || die "не удалось обновить #$number"
   sync_project "$number" --status "$status" --clear-agent --clear-branch
   [[ -n "$note" ]] && post_comment issue "$number" "stage: $stage — $note"
@@ -862,6 +880,23 @@ cmd_resume() {
   ((${#prs[@]})) && printf '  снят needs-human/assignee с PR: %s\n' "$(printf '%s\n' "${prs[@]}" | sed 's/^/#/' | paste -sd, -)"
 }
 
+# Сбой роли: одним действием снять claim и позвать человека, чтобы задача не
+# висела до истечения TTL. Причина обязательна — человек должен понимать, что
+# случилось.
+cmd_fail() {
+  local number="" note=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --note) note="$2"; shift 2 ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) number="$1"; shift ;;
+    esac
+  done
+  [[ -n "$number" ]] || die "fail: нужен номер issue"
+  [[ -n "$note" ]] || die "fail: нужен --note с причиной."
+  cmd_human "$number" --note "сбой: $note"
+}
+
 cmd_done() {
   local number=""
   while [[ $# -gt 0 ]]; do
@@ -1032,7 +1067,7 @@ cmd_stale() {
   for action in "${actions[@]}"; do
     IFS='|' read -r number role last <<<"$action"
     printf '  #%s claim:%s без активности %sч (последняя %s)\n' "$number" "$role" \
-      "$(( (now - last) / 3600 ))" "$(date -u -d "@$last" +%Y-%m-%dT%H:%M:%S+00:00)"
+      "$(( (now - last) / 3600 ))" "$(iso_of_epoch "$last")"
   done
   if [[ "$apply" != 1 ]]; then echo "Dry-run. Применить: agents/pipeline stale --apply"; return 0; fi
   for action in "${actions[@]}"; do
@@ -1053,7 +1088,7 @@ cmd_stale() {
       [[ -n "$login" ]] && args+=(--remove-assignee "$login")
     done <<<"$(remove_assignees "$obj")"
     gh "${args[@]}" "${REPO_ARGS[@]}" || continue
-    post_comment issue "$number" "released: stale claim:$role, последняя активность $(date -u -d "@$last" +%Y-%m-%dT%H:%M:%S+00:00)"
+    post_comment issue "$number" "released: stale claim:$role, последняя активность $(iso_of_epoch "$last")"
     local status=Ready; grep -Fxq state:review <<<"$T_LABELS" && status=Review
     sync_project "$number" --status "$status" --clear-agent --clear-branch
   done
@@ -2057,6 +2092,77 @@ cmd_pr_guard() {
 }
 
 # ---------------------------------------------------------------------------
+# branch protection
+# ---------------------------------------------------------------------------
+
+# Ruleset: PR + зелёные проверки на основной ветке. Без него агенты, которые
+# ходят под аккаунтом человека, могут пушить в main напрямую, а merge bot —
+# мержить PR без CI.
+cmd_protect() {
+  local apply=0 branch="$DEFAULT_BRANCH" contexts=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --apply) apply=1; shift ;;
+      --branch) branch="$2"; shift 2 ;;
+      --contexts) contexts="$2"; shift 2 ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  [[ -n "$branch" ]] || die "protect: нужна ветка"
+  if [[ -z "$contexts" ]]; then
+    contexts=$(jq -r '(.required_checks // []) | join(",")' <<<"$CONFIG_JSON" 2>/dev/null || true)
+  fi
+  [[ -n "$contexts" ]] || contexts="pr-guard,check"
+
+  local checks payload
+  checks=$(printf '%s\n' "$contexts" | tr ',' '\n' | sed '/^[[:space:]]*$/d' \
+    | jq -R 'gsub("^[[:space:]]+|[[:space:]]+$"; "") | select(length > 0) | {context:.}' \
+    | jq -s '.')
+  payload=$(jq -n --arg branch "refs/heads/$branch" --argjson checks "$checks" '{
+    name: "OpenPipeline",
+    target: "branch",
+    enforcement: "active",
+    conditions: { ref_name: { include: [$branch], exclude: [] } },
+    rules: [
+      { type: "pull_request", parameters: {
+          required_approving_review_count: 0,
+          dismiss_stale_reviews_on_push: false,
+          require_code_owner_review: false,
+          require_last_push_approval: false,
+          required_review_thread_resolution: false
+      } },
+      { type: "required_status_checks", parameters: {
+          strict_required_status_checks_policy: true,
+          required_status_checks: $checks
+      } },
+      { type: "non_fast_forward" },
+      { type: "deletion" }
+    ]
+  }')
+
+  if [[ "$apply" != 1 ]]; then
+    printf '%s\n' "$payload"
+    printf 'Dry-run. Применить: agents/pipeline protect --apply --branch %s\n' "$branch" >&2
+    return 0
+  fi
+
+  local slug; slug=$(api_repo) || die "protect: не удалось определить репозиторий."
+  local id
+  id=$(gh api "repos/$slug/rulesets?per_page=100" \
+    --jq '.[] | select(.name == "OpenPipeline") | .id' 2>/dev/null | head -1) || id=""
+  if [[ -n "$id" ]]; then
+    gh api -X PUT "repos/$slug/rulesets/$id" --input - <<<"$payload" >/dev/null \
+      || die "protect: не удалось обновить ruleset $id (нужны права admin)."
+    say "protect: правила для $branch обновлены."
+  else
+    gh api -X POST "repos/$slug/rulesets" --input - <<<"$payload" >/dev/null \
+      || die "protect: не удалось создать ruleset (нужны права admin)."
+    say "protect: правила для $branch созданы."
+  fi
+}
+
+# ---------------------------------------------------------------------------
 # config
 # ---------------------------------------------------------------------------
 
@@ -2181,7 +2287,8 @@ router_prompt() {
     "- label=state:rework -> planner" \
     "- label=state:escalated -> escalator" \
     "- action=closed -> epic-watch" \
-    "Прочитай agents/<role>/role.md, agents/rules/agent-pipeline.md, agents/rules/events.md и skill роли. Сделай один переход этой роли. Не запускай другие роли. Если событие не про state:* или это не $slug — выйди без изменений."
+    "Прочитай agents/<role>/role.md, agents/rules/agent-pipeline.md, agents/rules/events.md и skill роли. Сделай один переход этой роли. Не запускай другие роли. Если событие не про state:* или это не $slug — выйди без изменений." \
+    "Если роль не может завершить переход (ошибка, нет данных, тупик), выполни agents/pipeline fail <N> --note \"<причина>\" и заверши сессию. Не оставляй claim."
 }
 
 orca_upsert_automation() {
@@ -2215,33 +2322,28 @@ orca_upsert_automation() {
   fi
 }
 
-orca_hook_origin() {
-  printf '%s\n' "$1" | sed -E 's#^(https://[^/]+).*#\1#'
-}
-
 orca_sync_hook() {
-  local url="$1" slug rows id=""
+  local url="$1" secret="${2:-}" slug rows id=""
   slug=$(api_repo) || true
   [[ -n "$slug" ]] || { say "GitHub: не удалось определить репозиторий."; return 1; }
   if ! rows=$(gh api --paginate "repos/$slug/hooks?per_page=100" \
       --jq '.[] | [.id, (.config.url // ""), ((.events // []) | join(","))] | @tsv' 2>/dev/null); then
     say "GitHub: не удалось прочитать hooks; нужен scope repo."; return 1
   fi
-  local origin; origin=$(orca_hook_origin "$url")
-  local same_origin=""
   local hook url_check _events
   while IFS=$'\t' read -r hook url_check _events; do
     [[ -z "$hook" ]] && continue
     if [[ "$url_check" == "$url" ]]; then id="$hook"; break; fi
-    if [[ -z "$same_origin" && "$url_check" == "$origin/"* ]]; then same_origin="$hook"; fi
   done <<<"$rows"
-  [[ -z "$id" ]] && id="$same_origin"
+
+  local -a config=(-F "config[url]=$url" -f 'config[content_type]=json')
+  [[ -n "$secret" ]] && config+=(-f "config[secret]=$secret")
 
   local -a event_args=(-f 'events[]=issues')
   if [[ -n "$id" ]]; then
     local err; err=$(mktemp)
     if gh api -X PATCH "repos/$slug/hooks/$id" -F active=true "${event_args[@]}" \
-        -F "config[url]=$url" -f 'config[content_type]=json' >/dev/null 2>"$err"; then
+        "${config[@]}" >/dev/null 2>"$err"; then
       printf 'webhook:         обновлён hook %s\n' "$id"
       rm -f "$err"; return 0
     fi
@@ -2251,7 +2353,7 @@ orca_sync_hook() {
 
   local err; err=$(mktemp)
   if id=$(gh api -X POST "repos/$slug/hooks" -f name=web -F active=true \
-      "${event_args[@]}" -F "config[url]=$url" -f 'config[content_type]=json' \
+      "${event_args[@]}" "${config[@]}" \
       --jq '.id' 2>"$err"); then
     printf 'webhook:         создан hook %s\n' "$id"
     rm -f "$err"; return 0
@@ -2367,17 +2469,19 @@ cmd_orca() {
   case "$sub" in
     check) cmd_orca_check "$@" ;;
     setup) cmd_orca_setup "$@" ;;
-    help|"") printf 'orca check | orca setup [--bot NAME] [--webhook-url URL] [--test-issue N] [--skip-test] [--no-input]\n' ;;
+    help|"") printf 'orca check | orca setup [--bot NAME] [--webhook-url URL] [--webhook-secret SECRET] [--test-issue N] [--skip-test] [--no-input]\n' ;;
     *) die "orca: неизвестная подкоманда $sub" ;;
   esac
 }
 
 cmd_orca_setup() {
-  local bot="pipeline" webhook_url="" test_issue="" skip_test=0 no_input=0 timeout=180
+  local bot="pipeline" webhook_url="" webhook_secret="${PIPELINE_WEBHOOK_SECRET:-}"
+  local test_issue="" skip_test=0 no_input=0 timeout=180
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --bot) bot="$2"; shift 2 ;;
       --webhook-url) webhook_url="$2"; shift 2 ;;
+      --webhook-secret) webhook_secret="$2"; shift 2 ;;
       --test-issue) test_issue="$2"; shift 2 ;;
       --skip-test) skip_test=1; shift ;;
       --no-input) no_input=1; shift ;;
@@ -2431,7 +2535,10 @@ cmd_orca_setup() {
   if [[ ! "$webhook_url" =~ ^https://[^[:space:]]+$ ]]; then
     say "Webhook URL не найден: скопируй его кнопкой Copy URL или передай --webhook-url."; return 1
   fi
-  orca_sync_hook "$webhook_url" || return 1
+  if [[ -z "$webhook_secret" ]]; then
+    say "webhook: секрет не задан — URL остаётся единственной защитой. Добавь --webhook-secret."
+  fi
+  orca_sync_hook "$webhook_url" "$webhook_secret" || return 1
 
   if ! orca_upsert_automation "$ORCA_SWEEP" "bash agents/pipeline sweep --apply" "" \
       "*/5 * * * *" "bash agents/pipeline sweep --check"; then
@@ -2470,6 +2577,7 @@ main() {
     human) cmd_human "$@" ;;
     pr-human|pr_human) cmd_pr_human "$@" ;;
     resume) cmd_resume "$@" ;;
+    fail) cmd_fail "$@" ;;
     done) cmd_done "$@" ;;
     status) cmd_status "$@" ;;
     stale) cmd_stale "$@" ;;
@@ -2484,6 +2592,7 @@ main() {
     proof) cmd_proof "$@" ;;
     roadmap) cmd_roadmap "$@" ;;
     pr-guard|pr_guard) cmd_pr_guard "$@" ;;
+    protect) cmd_protect "$@" ;;
     config) cmd_config "$@" ;;
     orca) cmd_orca "$@" ;;
     help) usage ;;
