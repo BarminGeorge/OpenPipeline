@@ -10,7 +10,7 @@
 
 ## Роли
 
-- [roles/README.md](../roles/README.md) — planner, dispatcher, author, reviewer, fixer.
+- [agents/README.md](../README.md) — planner, dispatcher, author, reviewer, fixer и их папки.
 
 ## Шаблон
 
@@ -18,13 +18,15 @@
 
 ## Скиллы
 
-- [plan-change](../skills/plan-change/SKILL.md) — человек → `planner`.
-- [roadmap](../skills/roadmap/SKILL.md) — карта проекта до эпиков.
-- [grilling](../skills/grilling/SKILL.md) — интервью с человеком до планирования.
-- [task-authoring](../skills/task-authoring/SKILL.md) — эпики и задачи в GitHub Issues.
-- [execute-tasks](../skills/execute-tasks/SKILL.md) — эпик → `dispatcher`.
-- [dispatch](../skills/dispatch/SKILL.md) — как вести эпик и таблицу.
-- [author](../skills/author/SKILL.md) — как выполнять issue до PR.
-- [review](../skills/review/SKILL.md) — как ревьюить PR (использует `pr-review`).
-- [fix](../skills/fix/SKILL.md) — как фиксить замечания (использует `pr-fix`).
-- [visual-proof](../skills/visual-proof/SKILL.md) — что считается визуальной приёмкой.
+- [plan-change](../planner/skills/plan-change/SKILL.md) — человек → `planner`.
+- [roadmap](../planner/skills/roadmap/SKILL.md) — карта проекта до эпиков.
+- [grilling](../planner/skills/grilling/SKILL.md) — интервью с человеком до планирования.
+- [task-authoring](../planner/skills/task-authoring/SKILL.md) — эпики и задачи в GitHub Issues.
+- [execute-tasks](../dispatcher/skills/execute-tasks/SKILL.md) — эпик → `dispatcher`.
+- [dispatch](../dispatcher/skills/dispatch/SKILL.md) — как вести эпик и таблицу.
+- [author](../author/skills/author/SKILL.md) — как выполнять issue до PR.
+- [review](../reviewer/skills/review/SKILL.md) — как ревьюить PR (использует `pr-review`).
+- [fix](../fixer/skills/fix/SKILL.md) — как фиксить замечания (использует `pr-fix`).
+- [visual-proof](../shared/skills/visual-proof/SKILL.md) — что считается визуальной приёмкой.
+- [pr-review](../shared/skills/pr-review/SKILL.md) — diff, inline-треды и вердикты.
+- [pr-fix](../shared/skills/pr-fix/SKILL.md) — реакции на замечания и исправления.

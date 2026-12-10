@@ -2,7 +2,7 @@
 
 Это копия шаблона [agent-pipeline-template](https://github.com/BarminGeorge/agent-pipeline-template) в твоём проекте. MIT разрешает менять её под свои задачи.
 
-Если меняешь сам пайплайн — `agents/roles/`, `agents/skills/`, `agents/rules/`, `agents/*.py`, workflows в `.github/workflows/`, `opencode.jsonc`, `Makefile` — отправь изменение PR в upstream:
+Если меняешь сам пайплайн — `agents/<роль>/`, `agents/shared/`, `agents/rules/`, `agents/*.py`, workflows в `.github/workflows/`, `opencode.jsonc`, `Makefile` — отправь изменение PR в upstream:
 
 https://github.com/BarminGeorge/agent-pipeline-template
 

@@ -21,8 +21,8 @@ description: Составляет эпики и задачи (GitHub Issues) д�
 - `agents/roadmap.md` и skill `roadmap` — место эпика в карте, волна и зависимости.
 - `.github/project.json` — поля и значения Project.
 - `agents/rules/agent-pipeline.md` — этапы выполнения и роли.
-- `agents/skills/visual-proof/SKILL.md` — что считается доказательством.
-- `agents/roles/author.md` — пайплайн исполнения задачи.
+- `agents/shared/skills/visual-proof/SKILL.md` — что считается доказательством.
+- `agents/author/role.md` — пайплайн исполнения задачи.
 - `docs/design/` и целевые файлы по теме.
 - `gh issue list --state open` — нет ли дубля (из корня репозитория).
 
@@ -73,7 +73,7 @@ description: Составляет эпики и задачи (GitHub Issues) д�
 
 ## Visual proof
 
-Доказательство — воспроизводимый markdown из issue и diff. Что в нём должно быть и как его собрать — определяет `agents/skills/visual-proof/SKILL.md`. Коротко:
+Доказательство — воспроизводимый markdown из issue и diff. Что в нём должно быть и как его собрать — определяет `agents/shared/skills/visual-proof/SKILL.md`. Коротко:
 
 - UI — скриншот реального изменения; если «до» нет, без дубля;
 - генерация ассета/данных — ссылка на ассет в репозитории и метаданные;
@@ -97,7 +97,7 @@ Rework-вызов от `dispatcher` (человек отклонил финал�
 
 ## Пайплайн
 
-Полный процесс — `agents/rules/agent-pipeline.md`. Задача создаётся для роли автора: в `Agent notes` добавь строку «Работай по `agents/roles/author.md` и `agents/rules/agent-pipeline.md`». Не пересказывай этапы в issue.
+Полный процесс — `agents/rules/agent-pipeline.md`. Задача создаётся для роли автора: в `Agent notes` добавь строку «Работай по `agents/author/role.md` и `agents/rules/agent-pipeline.md`». Не пересказывай этапы в issue.
 
 ## Каркас тела задачи
 
@@ -129,7 +129,7 @@ visual — команда сборки пруфа (markdown для GitHub), пу
 Copy-paste команды: сборка пруфа, тесты, форматирование.
 
 ### Agent notes
-Работай по `agents/roles/author.md` и `agents/rules/agent-pipeline.md`.
+Работай по `agents/author/role.md` и `agents/rules/agent-pipeline.md`.
 Подводные камни, env-переменные, что нельзя перекрывать.
 ```
 
@@ -191,7 +191,7 @@ visual — markdown-пруф финального состояния (mermaid д
 
 ### Agent notes
 
-Первая строка — ссылка на `agents/roles/author.md` и `agents/rules/agent-pipeline.md`. Дальше ограничения, которые не видны из кода: перекрытие UI, порядок систем, сохранение состояния, отсутствие внешних ассетов и сети.
+Первая строка — ссылка на `agents/author/role.md` и `agents/rules/agent-pipeline.md`. Дальше ограничения, которые не видны из кода: перекрытие UI, порядок систем, сохранение состояния, отсутствие внешних ассетов и сети.
 
 ## Кто мержит
 
@@ -221,7 +221,7 @@ visual — markdown-пруф финального состояния (mermaid д
 - Для `none` причина честная: diff не трогает `src/**` и `assets/`.
 - У подзадачи выставлен native parent, у блокеров — native blocked-by.
 - Verify и сборка пруфа воспроизводятся по командам из issue.
-- В `Agent notes` есть ссылка на `agents/roles/author.md` и `agents/rules/agent-pipeline.md`.
+- В `Agent notes` есть ссылка на `agents/author/role.md` и `agents/rules/agent-pipeline.md`.
 - Нет внешних ассетов, сети и секретов.
 - Нет открытой issue с тем же результатом.
 

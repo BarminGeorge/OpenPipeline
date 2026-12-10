@@ -1,10 +1,10 @@
 # Пайплайн агента
 
-Оркестрация работы. Детали ролей — в `agents/roles/*.md`; общие правила — `agents/rules/git.md`, `.github/ISSUE_TEMPLATE/agent-task.yml` и `task-authoring`. Этот файл задаёт только переходы, контекст и инварианты.
+Оркестрация работы. Детали ролей — в `agents/<роль>/role.md`; общие правила — `agents/rules/git.md`, `.github/ISSUE_TEMPLATE/agent-task.yml` и `task-authoring`. Этот файл задаёт только переходы, контекст и инварианты.
 
 ## Роль
 
-Роль задаётся первым сообщением человека (`роль: <planner|dispatcher|author|reviewer|fixer>`) или выбором агента `<role>` из `opencode.jsonc`. Агент стартует с пустой сессией, читает `agents/roles/<role>.md` и работает по нему. Механизм конкретной передачи — первое сообщение или выбранный агент, плюс context packet.
+Роль задаётся первым сообщением человека (`роль: <planner|dispatcher|author|reviewer|fixer>`) или выбором агента `<role>` из `opencode.jsonc`. Агент стартует с пустой сессией, читает `agents/<role>/role.md` и работает по нему. Механизм конкретной передачи — первое сообщение или выбранный агент, плюс context packet.
 
 Сначала агент проверяет раздел «Вход» своего файла роли. Если данных не хватает — просит их и не начинает пайплайн. Если всё есть — начинает с первого шага.
 
@@ -37,7 +37,7 @@
 - `none — <причина>` — показать нечего; PR может смержить `dispatcher`;
 - `covered by epic #N` — визуальная приёмка на эпике; подзадачу мержит `dispatcher`.
 
-Правила пруфа и запрет `none` на путях из `visual_proof_required_for` — `agents/skills/visual-proof/SKILL.md`. После merge всех детей `dispatcher` открывает финальный PR ветки эпика в `main` с markdown-пруфом и передаёт человеку через `make pr-human` на этом PR. Человек смотрит пруф и мержит PR; merge закрывает эпик. Не принял — оставляет отзыв, и работа переделывается в том же PR (раздел «Отклонение эпика»).
+Правила пруфа и запрет `none` на путях из `visual_proof_required_for` — `agents/shared/skills/visual-proof/SKILL.md`. После merge всех детей `dispatcher` открывает финальный PR ветки эпика в `main` с markdown-пруфом и передаёт человеку через `make pr-human` на этом PR. Человек смотрит пруф и мержит PR; merge закрывает эпик. Не принял — оставляет отзыв, и работа переделывается в том же PR (раздел «Отклонение эпика»).
 
 Эпик — единица запуска `dispatcher`: он собирает детей через `make task-children N=<эпик>`, ведёт их до merge в ветку эпика или human handoff, затем открывает финальный PR эпика в `main` и передаёт человеку. Люди получают задачу через assignee (`make pr-human` для PR, `make task-human` для issue), а не через `@`-упоминание в комментарии.
 
@@ -217,16 +217,16 @@ make pr-human N=<PR> NOTE="готово к ревью — <что смотрет
 ## Связанные файлы
 
 - `AGENTS.md` — точка входа и ссылки.
-- `opencode.jsonc` — агенты `planner`, `dispatcher`, `author`, `reviewer`, `fixer` (system из `agents/roles/`) и команда `rework`.
+- `opencode.jsonc` — агенты `planner`, `dispatcher`, `author`, `reviewer`, `fixer` (system из `agents/<роль>/role.md`) и команда `rework`.
 - `agents/commands/` — команды человека: `rework` (отклонённый эпик).
-- `agents/roles/` — пайплайны ролей; агент читает свой файл.
-- `agents/skills/plan-change/SKILL.md` — человек → `planner`.
-- `agents/skills/execute-tasks/SKILL.md` — эпик → `dispatcher`.
-- `agents/skills/dispatch/SKILL.md` — как вести эпик и таблицу.
-- `agents/skills/author/SKILL.md` — как выполнять issue до PR.
-- `agents/skills/review/SKILL.md` — как ревьюить PR проекта (использует `pr-review`).
-- `agents/skills/fix/SKILL.md` — как фиксить замечания в PR проекта (использует `pr-fix`).
-- `agents/skills/pr-review/SKILL.md` и `agents/skills/pr-fix/SKILL.md` (копии в репозитории) — diff, inline-треды, реакции и закрытие обсуждений.
+- `agents/<роль>/` — `role.md` и скиллы этой роли; общие скиллы — в `agents/shared/skills/`.
+- `agents/planner/skills/plan-change/SKILL.md` — человек → `planner`.
+- `agents/dispatcher/skills/execute-tasks/SKILL.md` — эпик → `dispatcher`.
+- `agents/dispatcher/skills/dispatch/SKILL.md` — как вести эпик и таблицу.
+- `agents/author/skills/author/SKILL.md` — как выполнять issue до PR.
+- `agents/reviewer/skills/review/SKILL.md` — как ревьюить PR проекта (использует `pr-review`).
+- `agents/fixer/skills/fix/SKILL.md` — как фиксить замечания в PR проекта (использует `pr-fix`).
+- `agents/shared/skills/pr-review/SKILL.md` и `agents/shared/skills/pr-fix/SKILL.md` (копии в репозитории) — diff, inline-треды, реакции и закрытие обсуждений.
 - `agents/rules/git.md` — ветки, conventional commits, теги и релизы.
 - `.github/ISSUE_TEMPLATE/agent-task.yml` — форма задачи.
 - `.github/ISSUE_TEMPLATE/epic.yml` — форма эпика.
@@ -238,6 +238,6 @@ make pr-human N=<PR> NOTE="готово к ревью — <что смотрет
 - `agents/pr_guard.py` — проверка контракта, Scope, ассетов и секретов в PR.
 - `agents/common.py` — общий парсер контракта для CLI и guard.
 - `agents/check_docs.py` — проверка относительных ссылок в документации.
-- `agents/skills/task-authoring/SKILL.md` — контракт и публикация задач.
-- `agents/skills/visual-proof/SKILL.md` — что считается визуальной приёмкой.
+- `agents/planner/skills/task-authoring/SKILL.md` — контракт и публикация задач.
+- `agents/shared/skills/visual-proof/SKILL.md` — что считается визуальной приёмкой.
 - [agents/proof.py](../../agents/proof.py) — сборка markdown-пруфа.

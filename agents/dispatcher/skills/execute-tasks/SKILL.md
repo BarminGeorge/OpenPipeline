@@ -5,7 +5,7 @@ description: Use when an epic is ready and its child tasks need execution, or wh
 
 # Execute tasks
 
-Загрузи роль `agents/roles/dispatcher.md` и `agents/rules/agent-pipeline.md`.
+Загрузи роль `agents/dispatcher/role.md` и `agents/rules/agent-pipeline.md`.
 
 Вход — номер эпика (`kind:epic`), а не общий список задач. Как вести эпик — skill `dispatch`; роль задаёт очередность.
 

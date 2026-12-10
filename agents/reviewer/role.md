@@ -2,7 +2,7 @@
 
 ## Вход
 
-Нужно: issue с контрактом, PR и base sha, context packet (`role: reviewer`, `issue`, `pr`, `base`, `docs`), `agents/rules/agent-pipeline.md`, `agents/rules/git.md`, `agents/skills/visual-proof/SKILL.md` и skill `review`.
+Нужно: issue с контрактом, PR и base sha, context packet (`role: reviewer`, `issue`, `pr`, `base`, `docs`), `agents/rules/agent-pipeline.md`, `agents/rules/git.md`, `agents/shared/skills/visual-proof/SKILL.md` и skill `review`.
 
 Перед пайплайном:
 

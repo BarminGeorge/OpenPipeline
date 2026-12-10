@@ -18,7 +18,7 @@ body:
         (`epic.yml`); подзадача попадает в эпик нативной связью parent, блокеры —
         связью blocked-by. Отдельных полей в теле для этого нет.
 
-        Порядок автора — `agents/roles/author.md`, оркестрация — `agents/rules/agent-pipeline.md`.
+        Порядок автора — `agents/author/role.md`, оркестрация — `agents/rules/agent-pipeline.md`.
         В задаче опиши результат и приёмку, не пересказывай пайплайн.
 
   - type: textarea

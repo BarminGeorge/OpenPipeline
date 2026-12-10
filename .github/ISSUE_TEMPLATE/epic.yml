@@ -12,7 +12,7 @@ body:
         префиксу `[EPIC]`; `Priority` ставится только эпику — порядок работы
         задаёт карта, а не задачи.
 
-        Правила — `agents/skills/task-authoring/SKILL.md`, приёмка — `agents/skills/visual-proof/SKILL.md`.
+        Правила — `agents/planner/skills/task-authoring/SKILL.md`, приёмка — `agents/shared/skills/visual-proof/SKILL.md`.
 
         Эпик — строка дорожной карты: `Scope` и `Size` нужны `make roadmap`,
         чтобы видеть фронт работ и объём.

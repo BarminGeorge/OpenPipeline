@@ -5,7 +5,7 @@ description: Use when the human wants to change the project and needs new tasks 
 
 # Plan change
 
-Загрузи роль `agents/roles/planner.md` и `agents/rules/agent-pipeline.md`.
+Загрузи роль `agents/planner/role.md` и `agents/rules/agent-pipeline.md`.
 
 Работай как планировщик: `roadmap` → `grilling` → `task-authoring` → issues. Единственная запись в репозиторий — создание issues; не редактируй код, не коммить и не пушь.
 

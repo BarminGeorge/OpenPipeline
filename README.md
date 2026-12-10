@@ -54,9 +54,12 @@ python install.py --target ../my-project
 
 ```text
 agents/
-  roles/        planner, dispatcher, author, reviewer, fixer
-  skills/       plan-change, roadmap, grilling, task-authoring, execute-tasks,
-                dispatch, author, review, fix, pr-review, pr-fix, visual-proof
+  planner/      role.md + skills/ (plan-change, roadmap, grilling, task-authoring)
+  dispatcher/   role.md + skills/ (execute-tasks, dispatch)
+  author/       role.md + skills/ (author)
+  reviewer/     role.md + skills/ (review)
+  fixer/        role.md + skills/ (fix)
+  shared/       skills/ (visual-proof, pr-review, pr-fix)
   rules/        пайплайн, git, GitHub и стиль текста
   commands/     /rework
   roadmap.md    карта MVP
@@ -73,7 +76,7 @@ pipeline.config.json
 
 ## Роли и запуск
 
-Роль задаёт первое сообщение человека: `роль: <planner|dispatcher|author|reviewer|fixer>`. Её также можно выбрать агентом в OpenCode. Агенты описаны в `opencode.jsonc`, их system-промпт — `agents/roles/<роль>.md`.
+Роль задаёт первое сообщение человека: `роль: <planner|dispatcher|author|reviewer|fixer>`. Её также можно выбрать агентом в OpenCode. Агенты описаны в `opencode.jsonc`, их system-промпт — `agents/<роль>/role.md`.
 
 - Планирование: `plan-change` → `planner` → `roadmap` → эпик и задачи.
 - Исполнение: `execute-tasks` → `dispatcher` на номер эпика.
