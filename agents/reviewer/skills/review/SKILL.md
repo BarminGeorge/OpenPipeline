@@ -5,26 +5,26 @@ description: Процедура ревью: что проверить в PR, к�
 
 # Ревью
 
-Как читать PR (найти, получить diff, inline-треды) — скилл `pr-review`. Здесь — что проверять в PR проекта и как оформить результат. Публикуй сразу: в пайплайне отдельное подтверждение не нужно. `Visual proof` не проверяй: пруф собирается для человека, а `none` на путях проекта ловит `PR guard`.
+Чтение PR — skill `pr-review`; здесь — что проверять и как оформить. Публикуй сразу: подтверждение в пайплайне не нужно. `Visual proof` не проверяй: пруф для человека, а `none` на путях проекта ловит `PR guard`.
 
 ## Claim
 
-`agents/pipeline claim <N> --role reviewer` (метка `claim:reviewer`). Отдельно снимать не нужно: `stage` снимает claim вместе со старым `state:*`.
+`agents/pipeline claim <N> --role reviewer` (метка `claim:reviewer`). Снимать не нужно: `stage` снимает claim со старым `state:*`.
 
 ## Что проверить
 
-- **Scope.** `Scope` — ожидание, а не контракт: diff вне его допускается, если в PR есть `## Изменения Scope` с путями и причиной. Причина по делу (общий код, тест рядом, тип) — не блокер; «так вышло» без объяснения — `review: changes`. Защищённые пути (`agents/pipeline`, `agents/lib.sh`, `install.sh`, `pipeline.config.json`, `.github/workflows/**`) без `scope:override` — блокер.
-- **Acceptance criteria.** Закрой каждый пункт по факту, а не по описанию PR.
+- **Scope.** `Scope` — ожидание, не контракт: diff вне его допустим с `## Изменения Scope` и причиной. Причина по делу (общий код, тест рядом, тип) — не блокер; «так вышло» — `review: changes`. Защищённые пути (`agents/pipeline`, `agents/lib.sh`, `install.sh`, `pipeline.config.json`, `.github/workflows/**`) без `scope:override` — блокер.
+- **Acceptance criteria.** Закрой каждый пункт по факту, не по описанию PR.
 - **Тесты.** Проверяют поведение, не ослаблены и не удалены ради зелёного прогона.
 - **Контракт.** `Verify` воспроизводится на чистом PR.
-- **Повторное ревью.** Сверь diff с прошлым проверенным SHA и ответы `fix:`; убедись, что каждый ранее поднятый тред реально исправлен, а не только помечен 👍.
+- **Повторное ревью.** Сверь diff с прошлым SHA и ответы `fix:`: каждый старый тред реально исправлен, а не только помечен 👍.
 
 ## Как оформить
 
-Замечания публикуй одним **GitHub review** (`pulls/{pr}/reviews`), а не россыпью комментариев: так GitHub показывает inline-треды по строкам и заголовок ревью. Итоговый вердикт для `agents/pipeline` — отдельный комментарий (см. п. 5).
+Замечания — одним **GitHub review** (`pulls/{pr}/reviews`), не россыпью комментариев: так видны inline-треды и заголовок ревью. Вердикт для `agents/pipeline` — отдельно (п. 5).
 
-1. Собери замечания с `path` и номером строки из diff (`gh pr diff <PR>`). Строка должна попадать в изменённый хунк, иначе GitHub вернёт `Line could not be resolved`; для новой строки `side: "RIGHT"`, для удалённой — `"LEFT"`.
-2. Тело каждого замечания — ровно в этом формате:
+1. Собери замечания с `path` и строкой из diff (`gh pr diff <PR>`). Строка должна попадать в изменённый хунк, иначе `Line could not be resolved`; новая строка — `side: "RIGHT"`, удалённая — `"LEFT"`.
+2. Тело замечания — ровно так:
 
 ```text
 **Проблема:** <что не так и при каком сценарии сломается>
@@ -32,9 +32,9 @@ description: Процедура ревью: что проверить в PR, к�
 **Предлагаемое исправление:** <что сделать>
 ```
 
-3. `event` выбирай по автору PR:
-   - `gh api user --jq .login` не совпадает с автором PR → `APPROVE` при чистом ревью, `REQUEST_CHANGES` при блокерах;
-   - тот же аккаунт (сейчас агенты ходят под автором) → `COMMENT`, потому что GitHub запрещает `APPROVE`/`REQUEST_CHANGES` на своём PR (`Can not approve / request changes on your own pull request`). Тогда approve/request changes в UI ставит человек. Это осознанный выбор: отдельный бот-ревьюер уведомлял бы автора PR на почту, а так почта тихая.
+3. `event` — по автору PR. Сверь `gh api user --jq .login` с автором:
+   - другой аккаунт → `APPROVE` при чистом ревью, `REQUEST_CHANGES` при блокерах;
+   - тот же аккаунт (агенты ходят под автором) → `COMMENT`: GitHub запрещает approve на своём PR. Approve в UI ставит человек.
 
 4. Отправь review (PowerShell):
 
@@ -57,21 +57,21 @@ $payload | Set-Content -LiteralPath $file -Encoding utf8
 gh api "repos/<owner>/<repo>/pulls/<PR>/reviews" --input $file
 ```
 
-   Если строка не резолвится — перенеси это замечание обычным абзацем в `body` review, остальные оставь inline.
+   Строка не резолвится — перенеси это замечание в `body`, остальные оставь inline.
 
-5. После review оставь отдельный комментарий `review: approve` или `review: changes <краткое summary>`: его читает `agents/pipeline` (тела reviews в issue-комментарии не попадают). Без него пайплайн не сдвинется.
-6. Запросить ревью у человека нельзя, если он автор PR; человека зовёт роль через `agents/pipeline pr-human` (assignee + бот-упоминание).
+5. Отдельный комментарий `review: approve` или `review: changes <summary>`: его читает `agents/pipeline`, тела reviews туда не попадают. Без него пайплайн не сдвинется.
+6. Ревью у автора PR не запросишь; человека зовёт роль через `agents/pipeline pr-human`.
 7. На повторном ревью закрой исправленные треды и треды с принятым `fix: rejected`:
 
 ```bash
 gh api graphql -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}' -f id=<threadId>
 ```
 
-Список тредов и статусы (`isResolved`, `isOutdated`) — `pullRequest.reviewThreads` (через `pr-review`/`pr-fix`).
+Статусы тредов (`isResolved`, `isOutdated`) — `pullRequest.reviewThreads`.
 
 ## Правила
 
-- Не закрывай тред, который реально не исправлен.
+- Не закрывай тред, который не исправлен.
 - Треды закрывает только `reviewer`; `fixer` их не резолвит.
 - Замечания — по контракту и факту, без вкусовщины вне `Scope`.
 - `Verify` не воспроизводится — `review: changes`, не чинить самому.
