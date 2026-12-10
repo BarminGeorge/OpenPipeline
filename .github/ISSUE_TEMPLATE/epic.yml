@@ -18,6 +18,9 @@ body:
         `agents/pipeline roadmap --sync`, чтобы видеть фронт работ и объём.
         Волна — поле `Wave`, граница MVP — milestone `MVP`.
 
+        Тип issue выставь после создания: `gh issue edit <N> --type Feature`
+        (или другой по смыслу) — тип задаёт плейбук автора.
+
   - type: textarea
     id: goal
     attributes:

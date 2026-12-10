@@ -3,6 +3,12 @@ description: Воспроизводимый дефект
 title: "bug: "
 labels: ["state:triage"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        После создания выставь тип: `gh issue edit <N> --type Bug` — тип выбирает
+        плейбук автора (`agents/author/skills/author/playbooks/bug.md`).
+
   - type: textarea
     id: what
     attributes:
