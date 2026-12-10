@@ -6,14 +6,22 @@
 opencode run "Ты author в OpenPipeline. issue: #12. Прочитай agents/author/role.md, agents/rules/agent-pipeline.md и agents/rules/events.md. Сделай переход, поставь следующий state:* и заверши сессию."
 ```
 
-OpenCode читает `AGENTS.md` и умеет находить `SKILL.md` в `agents/`.
+OpenCode читает `AGENTS.md`. Скиллы из `agents/` по умолчанию не регистрируются: нативный `skill` видит только `.opencode/skills`, `.claude/skills`, `.agents/skills`, глобальные каталоги и явные `skills` из конфига. Без адаптера роль называет skill, а агент читает `SKILL.md` обычным `read` по пути.
 
-Если хочешь зарегистрировать роли и скиллы в OpenCode, добавь локальный `opencode.jsonc`. Пример:
+Чтобы `skill plan-epic`, `skill roadmap` и остальные работали по ID, добавь локальный `opencode.jsonc`. Пример:
 
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "skills": ["./agents"],
+  "skills": [
+    "./agents/planner/skills",
+    "./agents/author/skills",
+    "./agents/reviewer/skills",
+    "./agents/fixer/skills",
+    "./agents/finalizer/skills",
+    "./agents/escalator/skills",
+    "./agents/shared/skills"
+  ],
   "agents": {
     "planner": { "mode": "primary", "system": "{file:agents/planner/role.md}" },
     "author": { "mode": "all", "system": "{file:agents/author/role.md}" },
@@ -24,5 +32,7 @@ OpenCode читает `AGENTS.md` и умеет находить `SKILL.md` в `
   }
 }
 ```
+
+Не указывай `"./agents"` целиком: OpenCode считает flat-скиллами любые `*.md` в корне source-каталога, поэтому в список попадут `agents/README.md` и `agents/CONTRIBUTING.md`. Перечисляй только каталоги со скиллами.
 
 Этот файл — адаптер, а не часть ядра.

@@ -41,4 +41,4 @@ agents/
 - [pr-review](shared/skills/pr-review/SKILL.md) — diff, inline-треды и вердикты.
 - [pr-fix](shared/skills/pr-fix/SKILL.md) — реакции на замечания и исправления.
 
-Один агент не совмещает роли в одном PR.
+Один агент не совмещает роли в одном PR. Скиллы — процедуры; роль называет нужный, а способ загрузки зависит от harness: нативный `skill`-инструмент или обычное чтение `SKILL.md` (см. [harness/opencode.md](harness/opencode.md)).

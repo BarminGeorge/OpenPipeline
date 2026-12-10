@@ -16,8 +16,8 @@ OpenPipeline не знает, какой harness исполняет роль. Р
 Ты <role> в OpenPipeline. Один переход.
 issue: #12
 pr: #34
-Прочитай agents/<role>/role.md, agents/rules/agent-pipeline.md,
-agents/rules/events.md и скиллы из agents/<role>/skills/ и agents/shared/skills/.
+Прочитай agents/<role>/role.md и agents/rules/agent-pipeline.md.
+role.md назовёт нужные правила и skill; загружай их по одному, не все сразу.
 Сделай работу, поставь следующий state:* командой python agents/task.py stage и заверши сессию.
 ```
 
