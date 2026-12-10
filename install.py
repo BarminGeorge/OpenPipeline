@@ -23,13 +23,12 @@ TEMPLATE_ROOT = Path(__file__).resolve().parent
 PAYLOAD = [
     "AGENTS.md",
     "Makefile",
-    "opencode.jsonc",
     "agents",
     ".github",
     ".githooks",
 ]
 TEXT_SUFFIXES = {"", ".md", ".py", ".yml", ".yaml", ".json", ".jsonc", ".toml", ".sh", ".ps1"}
-SKIP_DIRS = {"__pycache__", ".git", "node_modules", ".venv", "target", "dist", "build", "out"}
+SKIP_DIRS = {"__pycache__", ".git", ".conductor", "node_modules", ".venv", "target", "dist", "build", "out"}
 # Only root-level files can collide here; the payload itself never contains them.
 EXCLUDE_FILES = {"install.py", "pipeline.config.json", "README.md", "LICENSE", ".gitignore"}
 
@@ -172,7 +171,7 @@ def main(argv: list[str]) -> int:
     print(f"  cd {target}")
     print("  make setup")
     print("  # заполни раздел «Проект» в AGENTS.md и свои проверки в Makefile")
-    print("  # выбери модель в opencode.jsonc")
+    print("  # настрой harness по agents/harness/README.md")
     print("  make check")
     return 0
 

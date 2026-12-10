@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Task CLI for agent pipeline workers.
+"""Task CLI for OpenPipeline workers.
 
 Issue = contract, labels = state. A claim is a role label, not a comment:
 
-    claim:dispatcher | claim:author | claim:reviewer | claim:fixer
+    claim:author | claim:reviewer | claim:fixer
 
 A claim sits on top of the lifecycle: the task keeps ``state:ready`` while it
 is worked on. Stale claims are released by ``task stale`` on a schedule, using
@@ -261,8 +261,6 @@ def derive_stage(task: dict) -> str:
         return "author"
     if claim == "reviewer":
         return "review"
-    if claim == "dispatcher":
-        return "dispatch"
     return "queued"
 
 
@@ -689,8 +687,8 @@ def cmd_promote(args: argparse.Namespace) -> int:
 
 def cmd_claim(args: argparse.Namespace) -> int:
     role = args.role
-    if role not in ("author", "fixer", "reviewer", "dispatcher"):
-        raise CliError("--role: author, fixer, reviewer или dispatcher.")
+    if role not in ("author", "fixer", "reviewer"):
+        raise CliError("--role: author, fixer или reviewer.")
     issue = issue_view(args, args.number)
     labels = set(labels_of(issue))
     task = task_from_issue(issue)
@@ -709,19 +707,15 @@ def cmd_claim(args: argparse.Namespace) -> int:
             + ", ".join(f"#{n}" for n in task["blocked_by"])
             + ". Сначала закрой их."
         )
-    if role == "dispatcher":
-        if not task["is_epic"]:
-            raise CliError("claim:dispatcher ставится только на эпик.")
-    else:
-        if task["is_epic"]:
-            raise CliError("Эпик берёт только dispatcher.")
-        if role == "reviewer":
-            if "state:review" not in labels:
-                raise CliError("reviewer берёт задачу только в state:review.")
-        elif "state:ready" not in labels:
-            raise CliError(
-                f"Задача не в state:ready (сейчас {task['state']}). Сначала `make task-promote`."
-            )
+    if task["is_epic"]:
+        raise CliError("Эпик ведёт кондуктор: claim на эпик не ставится.")
+    if role in ("reviewer", "fixer"):
+        if "state:review" not in labels:
+            raise CliError(f"{role} берёт задачу только в state:review.")
+    elif "state:ready" not in labels:
+        raise CliError(
+            f"Задача не в state:ready (сейчас {task['state']}). Сначала `make task-promote`."
+        )
 
     branch = args.branch or task["suggested_branch"]
     label = f"claim:{role}"
@@ -736,7 +730,7 @@ def cmd_claim(args: argparse.Namespace) -> int:
         args.number,
         status="In Progress",
         agent=agent,
-        branch=branch if role in ("author", "fixer", "dispatcher") else None,
+        branch=branch if role in ("author", "fixer") else None,
     )
     task["claim"] = role
     if args.json:
@@ -745,8 +739,6 @@ def cmd_claim(args: argparse.Namespace) -> int:
     print(f"Взял #{args.number} как {role}.")
     if role in ("author", "fixer"):
         print(f"  git switch -c {branch}")
-    elif role == "dispatcher":
-        print(f"  ветка эпика: {branch}")
     print(render_task(task))
     print(f"\nОсвободить: make task-release N={args.number}")
     return 0
@@ -1043,9 +1035,12 @@ def cmd_status(args: argparse.Namespace) -> int:
             counts[state] += 1
 
     rows = []
-    dispatchers = []
+    epics = []
     for issue in issues:
         task = task_from_issue(issue)
+        if task["is_epic"]:
+            epics.append({"number": issue["number"], "title": issue["title"]})
+            continue
         role = task["claim"]
         if not role:
             continue
@@ -1064,7 +1059,7 @@ def cmd_status(args: argparse.Namespace) -> int:
             "review_rounds": task["verdict"]["rounds"],
             "epic": task["epic"],
         }
-        (dispatchers if task["is_epic"] else rows).append(row)
+        rows.append(row)
 
     overlaps = []
     for index, left in enumerate(rows):
@@ -1072,12 +1067,16 @@ def cmd_status(args: argparse.Namespace) -> int:
             if paths_overlap(left["scope"], right["scope"]):
                 overlaps.append([left["number"], right["number"]])
     active = len(rows)
-    max_parallel = int(os.environ.get("MAX_PARALLEL", "0"))
+    max_parallel = int(
+        os.environ.get(
+            "PIPELINE_CONDUCTOR_MAX_WRITERS", os.environ.get("MAX_PARALLEL", "0")
+        )
+    )
     over_max = bool(max_parallel and active > max_parallel)
     payload = {
         "counts": counts,
         "claimed": rows,
-        "dispatchers": dispatchers,
+        "epics": epics,
         "active": active,
         "max_parallel": max_parallel,
         "max_parallel_unlimited": max_parallel == 0,
@@ -1099,8 +1098,8 @@ def cmd_status(args: argparse.Namespace) -> int:
             f"  #{row['number']} {row['role']} {age} {who}{flag}{rounds} "
             f"[{row['state']}] {row['title']}"
         )
-    for row in dispatchers:
-        print(f"  epic #{row['number']} dispatcher {row['age_minutes']}m {row['title']}")
+    for epic in epics:
+        print(f"  epic #{epic['number']} {epic['title']}")
     for left, right in overlaps:
         print(f"  scope overlap: #{left} ↔ #{right}")
     return 0
@@ -1373,7 +1372,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("number", type=int)
     p.add_argument(
         "--role",
-        choices=["author", "fixer", "reviewer", "dispatcher"],
+        choices=["author", "fixer", "reviewer"],
         default="author",
         help="кто берёт: метка claim:<role>",
     )

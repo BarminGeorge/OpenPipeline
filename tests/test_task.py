@@ -179,17 +179,14 @@ class DispatchTableTests(unittest.TestCase):
 class ClaimProtocolTests(unittest.TestCase):
     def test_claim_role_from_label(self):
         self.assertEqual(common.claim_role(["state:ready", "claim:author"]), "author")
-        self.assertEqual(common.claim_role(["claim:dispatcher"]), "dispatcher")
         self.assertIsNone(common.claim_role(["state:ready"]))
 
     def test_claim_label_is_first_claim(self):
         self.assertEqual(common.claim_label(["claim:fixer", "claim:author"]), "claim:fixer")
 
     def test_ttl_per_role(self):
-        self.assertGreater(
-            common.CLAIM_TTL_HOURS["claim:dispatcher"],
-            common.CLAIM_TTL_HOURS["claim:author"],
-        )
+        self.assertIn("claim:author", common.CLAIM_TTL_HOURS)
+        self.assertNotIn("claim:dispatcher", common.CLAIM_TTL_HOURS)
 
     def test_verdicts_and_rounds(self):
         comments = [

@@ -7,9 +7,6 @@ agents/
   planner/
     role.md
     skills/ plan-change, roadmap, grilling, task-authoring
-  dispatcher/
-    role.md
-    skills/ execute-tasks, dispatch
   author/
     role.md
     skills/ author
@@ -21,26 +18,25 @@ agents/
     skills/ fix
   shared/
     skills/ visual-proof, pr-review, pr-fix
-  rules/
-  commands/
-  roadmap.md
-  *.py
+  rules/      пайплайн, кондуктор, git, GitHub и стиль
+  harness/    примеры запуска: Orca, Claude Code, Codex, OpenCode
+  roadmap.md  карта MVP
+  *.py        conductor.py, task.py, pr_guard.py, ...
 ```
 
-Роль запускается агентом `<role>` из `opencode.jsonc`: его system — `agents/<role>/role.md`, сессия стартует пустой.
+Переходы между ролями делает кондуктор `agents/conductor.py` — это не роль, а обычный Python-процесс. Он читает GitHub, ставит claim, запускает harness-воркера и записывает результат. Детали — `agents/rules/conductor.md`.
 
 ## Вход в роль
 
-1. Роль задаёт первое сообщение: `роль: <name>`; её также можно выбрать агентом `<role>` из `opencode.jsonc`.
-2. Прочитай свой `agents/<role>/role.md`.
+1. Кондуктор запускает роль и передаёт job-файл: `role`, `issue`, `pr`, `base`, `note`.
+2. Прочитай свой `agents/<role>/role.md`, `agents/rules/agent-pipeline.md` и скиллы из `agents/<role>/skills/` и `agents/shared/skills/`.
 3. Проверь вход из раздела «Вход».
-4. Не хватает данных — попроси явно и не начинай пайплайн.
-5. Всё есть — начинай с первого шага.
+4. Не хватает данных — напиши в issue/PR и заверши сессию.
+5. Всё есть — сделай один переход и заверши сессию.
 
 ## Роли
 
 - [planner/role.md](planner/role.md) — запрос человека → grilling → задачи.
-- [dispatcher/role.md](dispatcher/role.md) — эпик → дети → author → reviewer → fixer → человек.
 - [author/role.md](author/role.md) — issue → тесты → код → PR.
 - [reviewer/role.md](reviewer/role.md) — чистое ревью PR.
 - [fixer/role.md](fixer/role.md) — валидация замечаний и исправления.

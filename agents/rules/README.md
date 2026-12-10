@@ -3,6 +3,7 @@
 ## Правила
 
 - [agent-pipeline.md](agent-pipeline.md) — этапы, роли, claim-протокол, эпики и Definition of Done.
+- [conductor.md](conductor.md) — запуск кондуктора, launch-режимы и harness-адаптер.
 - [git.md](git.md) — ветки, conventional commits, PR и релизы.
 - [github.md](github.md) — заголовки, метки, Project, зависимости и подзадачи.
 - [writing.md](writing.md) — как писать задачи, PR и отчёты.
@@ -10,11 +11,12 @@
 
 ## Роли
 
-- [agents/README.md](../README.md) — planner, dispatcher, author, reviewer, fixer и их папки.
+- [agents/README.md](../README.md) — planner, author, reviewer, fixer и их папки.
 
 ## Шаблон
 
 - [CONTRIBUTING.md](../CONTRIBUTING.md) — как отправить улучшение пайплайна в upstream.
+- [harness/README.md](../harness/README.md) — как запускать роли в разных harness.
 
 ## Скиллы
 
@@ -22,8 +24,6 @@
 - [roadmap](../planner/skills/roadmap/SKILL.md) — карта проекта до эпиков.
 - [grilling](../planner/skills/grilling/SKILL.md) — интервью с человеком до планирования.
 - [task-authoring](../planner/skills/task-authoring/SKILL.md) — эпики и задачи в GitHub Issues.
-- [execute-tasks](../dispatcher/skills/execute-tasks/SKILL.md) — эпик → `dispatcher`.
-- [dispatch](../dispatcher/skills/dispatch/SKILL.md) — как вести эпик и таблицу.
 - [author](../author/skills/author/SKILL.md) — как выполнять issue до PR.
 - [review](../reviewer/skills/review/SKILL.md) — как ревьюить PR (использует `pr-review`).
 - [fix](../fixer/skills/fix/SKILL.md) — как фиксить замечания (использует `pr-fix`).

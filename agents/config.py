@@ -30,6 +30,7 @@ DEFAULTS: dict = {
         "agents/task.py",
         "agents/pr_guard.py",
         "agents/check_docs.py",
+        "agents/conductor.py",
         "agents/proof.py",
         "agents/labels.py",
         "agents/roadmap.py",

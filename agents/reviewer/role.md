@@ -2,7 +2,7 @@
 
 ## Вход
 
-Нужно: issue с контрактом, PR и base sha, context packet (`role: reviewer`, `issue`, `pr`, `base`, `docs`), `agents/rules/agent-pipeline.md`, `agents/rules/git.md`, `agents/shared/skills/visual-proof/SKILL.md` и skill `review`.
+Нужно: issue с контрактом, PR и base sha, job-пакет (`role: reviewer`, `issue`, `pr`, `base`, `docs`), `agents/rules/agent-pipeline.md`, `agents/rules/git.md`, `agents/shared/skills/visual-proof/SKILL.md` и skill `review`.
 
 Перед пайплайном:
 
@@ -19,26 +19,26 @@
 3. Загрузи skill `review` и выполни проверку по нему.
 4. Если diff выходит за ожидаемый `Scope`, проверь раздел `## Изменения Scope`: пути перечислены и причина объясняет, почему без них не обойтись. Причина в стиле «так вышло» — `review: changes`.
 5. Оставь вердикт по протоколу скилла: `review: approve` или `review: changes`.
-6. Верни управление `dispatcher`.
+6. Заверши сессию: переход сделает кондуктор.
 
 ## Выход
 
-- `review: approve` — верни `dispatcher` вердикт и короткое summary изменений.
-- `review: changes` — верни `dispatcher` список конкретных замечаний.
+- `review: approve` — вердикт и короткое summary изменений в PR.
+- `review: changes` — список конкретных замечаний в PR.
 - Замечания оформлены одним GitHub-review с inline-тредами в формате «Проблема / Предлагаемое исправление», вердикт — отдельным комментарием `review: ...`.
 
 ## Exit criteria
 
 - Вердикт `review: ...` оставлен комментарием к PR.
 - Исправленные треды закрыты, неисправленные — нет.
-- Управление возвращено `dispatcher`.
+- Сессия завершена; кондуктор увидит вердикт.
 
 Независимость от автора — процессный инвариант: все агенты работают под одним GitHub-аккаунтом, поэтому автоматически отличить сессии нельзя.
 
 ## Стоп-условия
 
 - Нет PR или уже есть `review: approve` — остановись.
-- Контракт или `Visual proof` невозможно проверить — `make pr-human N=<PR> NOTE="..."` и верни управление `dispatcher`.
+- Контракт или `Visual proof` невозможно проверить — `make pr-human N=<PR> NOTE="..."` и заверши сессию.
 - Три раунда не сошлись — человек.
 
 ## Не делает

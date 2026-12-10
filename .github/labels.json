@@ -15,11 +15,6 @@
     "description": "PR открыт, ждёт ревью"
   },
   {
-    "name": "claim:dispatcher",
-    "color": "5319e7",
-    "description": "Эпик ведёт dispatcher"
-  },
-  {
     "name": "claim:author",
     "color": "fbca04",
     "description": "Задачу пишет author"

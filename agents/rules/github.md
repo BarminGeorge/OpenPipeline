@@ -21,7 +21,6 @@
 | `state:triage` | форма / код | новая, ещё не готова |
 | `state:ready` | `make task-promote` | можно брать агенту |
 | `state:review` | `make task-review` | PR открыт |
-| `claim:dispatcher` | `make task-claim ROLE=dispatcher` | эпик ведёт dispatcher |
 | `claim:author` | `make task-claim` | задачу пишет author |
 | `claim:reviewer` | `make task-claim ROLE=reviewer` | задачу ревьюит reviewer |
 | `claim:fixer` | `make task-claim ROLE=fixer` | правки делает fixer |
@@ -43,7 +42,6 @@
 
 | claim | TTL |
 |---|---|
-| `claim:dispatcher` | 24 ч |
 | `claim:author` | 12 ч |
 | `claim:reviewer` | 12 ч |
 | `claim:fixer` | 12 ч |

@@ -1,4 +1,4 @@
-"""Shared helpers for the agent pipeline task tooling.
+"""Shared helpers for the OpenPipeline task tooling.
 
 Pure functions only: parsing, label/state selection and scope matching. Both
 ``task.py`` and ``pr_guard.py`` import this module so the issue contract is
@@ -29,9 +29,8 @@ STATE_PRIORITY = [
 # A claim is a role label on top of the lifecycle: a task keeps state:ready
 # and gets claim:author while it is being worked. No timestamps in labels;
 # the TTL is measured from issue/PR activity.
-CLAIM_LABELS = ["claim:dispatcher", "claim:author", "claim:reviewer", "claim:fixer"]
+CLAIM_LABELS = ["claim:author", "claim:reviewer", "claim:fixer"]
 CLAIM_TTL_HOURS = {
-    "claim:dispatcher": 24,
     "claim:author": 12,
     "claim:reviewer": 12,
     "claim:fixer": 12,

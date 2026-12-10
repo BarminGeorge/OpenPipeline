@@ -21,14 +21,14 @@ OUT ?=
 
 .DEFAULT_GOAL := help
 
-.PHONY: help setup task-ready task-show task-promote task-claim task-block task-release task-review task-human task-resume task-done task-status task-children task-table task-note proof roadmap roadmap-check project-sync claims labels-check labels-sync pr-guard pr-human docs-check python-check python-test check
+.PHONY: help setup task-ready task-show task-promote task-claim task-block task-release task-review task-human task-resume task-done task-status task-children task-table task-note proof roadmap roadmap-check project-sync claims labels-check labels-sync pr-guard pr-human conductor conductor-once conductor-dry docs-check python-check python-test check
 
 help:
 	@echo Задачи:
 	@echo   make task-ready
 	@echo   make task-show N=12
 	@echo   make task-promote N=12
-	@echo   make task-claim N=12 AGENT=codex [ROLE=author^|fixer^|reviewer^|dispatcher]
+	@echo   make task-claim N=12 AGENT=codex [ROLE=author^|fixer^|reviewer]
 	@echo   make task-block N=12 BY=7
 	@echo   make task-release N=12
 	@echo   make task-review N=12
@@ -42,6 +42,9 @@ help:
 	@echo   make task-note N=10 ISSUE=12 NOTE="..." - заметка в таблице эпика
 	@echo   make proof N=12 [BASE=origin/$(DEFAULT_BRANCH)] [OUT=path]
 	@echo   make roadmap          - пересобрать карту в agents/roadmap.md
+	@echo   make conductor        - запустить кондуктор (loop)
+	@echo   make conductor-once   - один тик кондуктора
+	@echo   make conductor-dry    - план кондуктора без действий
 	@echo   make project-sync     - догнать Project под issues
 	@echo   make claims           - dry-run: снять протухшие claim:* [APPLY=1]
 	@echo Проверки:
@@ -124,6 +127,15 @@ pr-guard:
 
 pr-human:
 	$(PYTHON) agents/task.py pr-human $(N) $(if $(NOTE),--note "$(NOTE)")
+
+conductor:
+	$(PYTHON) agents/conductor.py $(if $(REPO),--repo $(REPO))
+
+conductor-once:
+	$(PYTHON) agents/conductor.py --once $(if $(REPO),--repo $(REPO))
+
+conductor-dry:
+	$(PYTHON) agents/conductor.py --once --dry-run $(if $(REPO),--repo $(REPO))
 
 docs-check:
 	$(PYTHON) agents/check_docs.py

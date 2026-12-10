@@ -6,9 +6,9 @@
 
 ## Улучшения пайплайна
 
-Если меняешь сам пайплайн — файлы `agents/`, workflows в `.github/workflows/`, `opencode.jsonc`, `Makefile`, `install.py` — отправь изменение PR в upstream:
+Если меняешь сам пайплайн — файлы `agents/` (роли, скиллы, `conductor.py`), workflows в `.github/workflows/`, `Makefile`, `install.py` — отправь изменение PR в upstream:
 
-https://github.com/BarminGeorge/agent-pipeline-template
+https://github.com/BarminGeorge/OpenPipeline
 
 Так улучшение попадёт во все проекты, а не останется в одном форке.
 

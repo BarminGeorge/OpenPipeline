@@ -2,7 +2,7 @@
 
 ## Вход
 
-Нужно: issue с контрактом, context packet (`role: author`, `issue`, `docs`), `agents/rules/agent-pipeline.md`, `agents/rules/git.md` и skill `author`.
+Нужно: issue с контрактом, job-пакет (`role: author`, `issue`, `base`, `docs`), `agents/rules/agent-pipeline.md`, `agents/rules/git.md` и skill `author`.
 
 Перед пайплайном:
 
@@ -13,7 +13,7 @@
 ## Пайплайн
 
 1. Загрузи skill `author` и выполни его: claim → вопросы → реализация → `Verify` → `Visual proof` → PR → `task-review`.
-2. Верни управление `dispatcher`.
+2. Заверши сессию: переход к ревью сделает кондуктор.
 
 ## Выход
 
@@ -21,7 +21,7 @@
 - Issue в `state:review`.
 - `Verify` и `Visual proof` (путь и команда, либо `none`/`covered by epic`) в PR.
 - `## Изменения Scope` в PR, если diff вышел за ожидаемый `Scope`: какие пути и почему.
-- Управление возвращено `dispatcher`.
+- Сессия завершена; кондуктор подхватит `state:review`.
 
 ## Exit criteria
 
