@@ -84,7 +84,7 @@ agents/pipeline stage 12 escalated
 
 Ядро не зависит от harness: `agents/<role>/role.md`, `agents/rules/`, `agents/<role>/skills/` и `agents/shared/skills/` — обычный Markdown. Свои инструкции для агентов проект пишет сам. Бот запускается по метке и получает issue/PR из события.
 
-Примеры привязки триггеров к Orca Bots, Claude Code, Codex и OpenCode — [agents/harness/](agents/harness/README.md). Глобальные лимиты (`max_writers`, `max_reviewers`, `max_epics`) задаются в настройках триггеров.
+Примеры привязки триггеров к Orca Bots, Claude Code, Codex и OpenCode — [agents/harness/](agents/harness/README.md). Запуск без домашней папки и секретов — [agents/harness/sandbox.md](agents/harness/sandbox.md). Глобальные лимиты (`max_writers`, `max_reviewers`, `max_epics`) задаются в настройках триггеров.
 
 ## Команды
 
