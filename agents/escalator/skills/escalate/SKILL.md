@@ -33,7 +33,7 @@ human: 2026-12-10T12:00:00Z — после трёх раундов не сход
 
 ## Передача
 
-Есть PR — `agents/pipeline pr-human <PR> --note "..."`; нет — `agents/pipeline human <N> --note "..."`. Затем `agents/pipeline release <N>`.
+Есть PR — `agents/pipeline pr-human <PR> --note "..."`; нет — сначала `agents/pipeline release <N>` (снимает claim, не трогая `needs-human`), затем `agents/pipeline human <N> --note "..."`.
 
 ## Когда не использовать
 

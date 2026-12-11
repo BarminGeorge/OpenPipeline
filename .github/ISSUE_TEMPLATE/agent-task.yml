@@ -22,7 +22,9 @@ body:
         В задаче опиши результат и приёмку, не пересказывай пайплайн.
 
         Тип issue форма не выставляет: после создания поставь его сам —
-        `gh issue edit <N> --type <Type>` или в панели issue. Тип выбирает
+        `gh api -X PATCH repos/{owner}/{repo}/issues/<N> -f type=<Type>` или в
+        панели issue (в gh 2.94+ работает `gh issue edit <N> --type <Type>`).
+        Тип выбирает
         плейбук автора: `Feature`, `Visual`, `Bug`, `Refactor`, `Docs`, `Test`,
         `Perf`, `Chore`. `Visual` — направление утверждает человек до
         реализации: автор публикует черновик, человек отвечает `direction: ok`.

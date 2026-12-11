@@ -31,11 +31,14 @@
    Приложи черновик тем же комментарием:
 
    ```bash
-   gh issue comment <N> --body-file <файл> --attach shot.png
+   url=$(agents/pipeline attach --file shot.png)
+   printf '\n\n![draft](%s)\n' "$url" >> <файл>
+   gh issue comment <N> --body-file <файл>
    ```
 
-   `gh` загрузит файл и подставит ссылку (нужен `gh` с `--attach`). Скриншот —
-   в ту же папку, что файл комментария, или абсолютным путём.
+   `agents/pipeline attach` кладёт файл в ветку `<temp_slug>-assets` и печатает
+   raw URL: стандартный `gh` не умеет `--attach`. Скриншот можно передать
+   абсолютным путём.
 
 5. Остановись: `agents/pipeline human <N> --note "направление: <вопрос>. Ответь строкой: direction: ok или direction: changes — ..."`.
    Ветку и черновик сохрани. PR нужен только для превью — тогда открой draft,

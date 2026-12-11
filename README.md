@@ -27,7 +27,7 @@ flowchart LR
 
 ## Установка
 
-Нужны Bash 4+, Git, GitHub CLI (`gh`) и `jq`; для вложения скриншотов — `gh` с `--attach`. Python не нужен.
+Нужны Bash 4+, Git, GitHub CLI (`gh`) и `jq`; для скриншотов и видео — `agents/pipeline attach` (стандартный `gh` не умеет `--attach`). Python не нужен.
 
 ```bash
 git clone https://github.com/BarminGeorge/OpenPipeline.git
@@ -37,11 +37,11 @@ bash install.sh --target ../my-project
 
 Свои git-правила: добавь `--git-rules project` — установщик создаст `agents/rules/git.project.md` из дефолта и направит на него `agents/rules/git.md`.
 
-Установщик спрашивает имя проекта, GitHub-логин человека, основную ветку и временную папку. Затем копирует `agents/`, `.github/`, добавляет `.gitignore` и создаёт `pipeline.config.json`. Существующие файлы не перезаписываются без `--force`. Тесты, README шаблона и сам установщик в проект не копируются.
+Установщик спрашивает имя проекта, GitHub-логин человека, основную ветку и временную папку. Затем копирует `agents/`, `.github/`, добавляет `.gitignore`, создаёт `pipeline.config.json`, тонкий `AGENTS.md`, кросс-харнес `.agents/skills/` и по умолчанию `opencode.jsonc`. Флаги `--claude`, `--codex`, `--antigravity` (или `--all-harnesses`) добавляют `.claude/`, `.codex/` и `.agents/`-адаптер Antigravity. Существующие файлы не перезаписываются без `--force`. Тесты, README шаблона и сам установщик в проект не копируются.
 
 После установки:
 
-1. Добавить свои инструкции для агентов под свой harness — `AGENTS.md`, `CLAUDE.md` или аналог. Шаблон их не навязывает.
+1. Проверить `AGENTS.md` и `.agents/` — установщик уже создал кросс-харнес карту; добавь свои инструкции для агентов под свой harness.
 2. Настроить триггеры по [agents/rules/events.md](agents/rules/events.md) и [agents/harness/README.md](agents/harness/README.md).
 3. `agents/pipeline labels --apply` — создать метки из `.github/labels.json`.
 4. `agents/pipeline protect --apply` — закрыть основную ветку: только PR, обязательные `pr-guard` и `CI`, без force-push. Без этого агенты могут пушить в `main`, а merge bot — мержить без проверок.
@@ -51,21 +51,14 @@ bash install.sh --target ../my-project
 ## Что в проекте
 
 ```text
-agents/
-  planner/      role.md + skills/ (roadmap, plan-epic, rework-epic, grilling, task-authoring)
-  author/       role.md + skills/ (author)
-  reviewer/     role.md + skills/ (review)
-  fixer/        role.md + skills/ (fix)
-  finalizer/    role.md + skills/ (finalize-epic)
-  escalator/    role.md + skills/ (escalate)
-  shared/       skills/ (visual-proof, pr-review, pr-fix)
-  rules/        пайплайн, события, git, GitHub и стиль текста
-  harness/      примеры запуска: Orca, Claude Code, Codex, OpenCode, Actions
-  pipeline     CLI: задачи, боты, guard, proof, roadmap, labels
-  lib.sh       общие парсеры и проверки (обычный bash)
+agents/          роли, правила, скиллы, harness и CLI
+.agents/         кросс-харнес скиллы/правила и hooks (создаёт install.sh)
+.claude/ .codex/ адаптеры по флагам --claude/--codex
 .github/        формы задачи/эпика/бага, PR-шаблон, метки, workflows
 pipeline.config.json
 ```
+
+Кросс-харнес карта — `AGENTS.md`; Antigravity дополнительно читает `GEMINI.md` и `.agents/`.
 
 Тесты лежат в `tests/` этого репозитория и проверяют скрипты. Отдельно `tests/eval/run.sh` проходит путь «автор → ревьюер» на временном репозитории. При инициализации проекта они не копируются. Запуск: `bash tests/run.sh` и `bash tests/eval/run.sh`.
 
@@ -82,7 +75,7 @@ agents/pipeline stage 12 escalated
 
 ## Harness
 
-Ядро не зависит от harness: `agents/<role>/role.md`, `agents/rules/`, `agents/<role>/skills/` и `agents/shared/skills/` — обычный Markdown. Свои инструкции для агентов проект пишет сам. Бот запускается по метке и получает issue/PR из события.
+Ядро не зависит от harness: `agents/<role>/role.md`, `agents/rules/`, `agents/<role>/skills/` и `agents/shared/skills/` — обычный Markdown. Установщик дополнительно создаёт `.agents/skills/`, тонкий `AGENTS.md` и адаптеры под выбранные harness. Бот запускается по метке и получает issue/PR из события.
 
 Примеры привязки триггеров к Orca Bots, Claude Code, Codex и OpenCode — [agents/harness/](agents/harness/README.md). Запуск без домашней папки и секретов — [agents/harness/sandbox.md](agents/harness/sandbox.md). Глобальные лимиты (`max_writers`, `max_reviewers`, `max_epics`) задаются в настройках триггеров.
 
@@ -99,7 +92,7 @@ agents/pipeline stage 12 escalated
 - `agents/pipeline protect --apply` — правила защиты основной ветки (PR + проверки).
 - `agents/pipeline merge --issue <issue>` или `agents/pipeline merge --pr <PR>` — merge bot.
 - `agents/pipeline epic-watch --issue <issue>` — проверить, закрыт ли эпик.
-- `agents/pipeline proof --issue <N>`, `agents/pipeline roadmap --sync`, `agents/pipeline labels --check`.
+- `agents/pipeline proof --issue <N>`, `agents/pipeline attach --file <файл>`, `agents/pipeline roadmap --sync`, `agents/pipeline labels --check`.
 - Полный список — `agents/pipeline --help`.
 
 ## Настройки

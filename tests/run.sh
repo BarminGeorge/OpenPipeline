@@ -307,6 +307,13 @@ rm -rf "$RULES_TMP"
 # ---------------------------------------------------------------------------
 
 SMOKE=$(mktemp -d)
+REPO_ROOT=$(pwd)
+GIT_BIN=$(command -v git 2>/dev/null || command -v git.exe 2>/dev/null || true)
+if [[ -n "$GIT_BIN" && "$GIT_BIN" == *.exe ]]; then
+  mkdir -p "$SMOKE/bin"
+  printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$GIT_BIN" >"$SMOKE/bin/git"
+  chmod +x "$SMOKE/bin/git"
+fi
 mkdir -p "$SMOKE/bin" "$SMOKE/fixtures"
 cp tests/fake-gh "$SMOKE/bin/gh"
 chmod +x "$SMOKE/bin/gh"
@@ -370,6 +377,18 @@ jq -n --arg body "$BODY" '{
   assignees: [], blockedBy: {nodes:[]}, parent: null,
   comments: [{body:"review: changes — one"},{body:"review: changes — two"},{body:"review: changes — three"}]
 }' >"$FIX/issue-53.json"
+jq -n --arg body "$BODY" '{
+  number: 54, title: "verdict lives on PR", body: $body, url: "https://x/54",
+  state: "OPEN", updatedAt: "2026-01-01T00:00:00Z",
+  labels: [{name:"state:review"}],
+  assignees: [], blockedBy: {nodes:[]}, parent: null, comments: []
+}' >"$FIX/issue-54.json"
+jq -n '{
+  number: 35, body: "Closes #54", headRefName: "54/verdict", baseRefName: "main",
+  mergeable: "MERGEABLE", isDraft: false, labels: [],
+  statusCheckRollup: [{status:"COMPLETED", conclusion:"SUCCESS"}],
+  comments: [{body:"review: changes — one"},{body:"review: changes — two"},{body:"review: changes — three"}]
+}' >"$FIX/pr-35.json"
 jq -s '.' "$FIX/issue-12.json" "$FIX/issue-13.json" "$FIX/issue-20.json" >"$FIX/issues-open.json"
 cp "$FIX/issues-open.json" "$FIX/issues-all.json"
 printf '[]\n' >"$FIX/issues-closed.json"
@@ -378,7 +397,7 @@ jq -n '{
   mergeable: "MERGEABLE", isDraft: false, labels: [],
   statusCheckRollup: [{status:"COMPLETED", conclusion:"SUCCESS"}]
 }' >"$FIX/pr-34.json"
-printf '[{"number":34,"body":"Closes #12","headRefName":"12/ui"}]\n' >"$FIX/prs.json"
+printf '[{"number":34,"body":"Closes #12","headRefName":"12/ui"},{"number":35,"body":"Closes #54","headRefName":"54/verdict","comments":[{"body":"review: changes — one"},{"body":"review: changes — two"},{"body":"review: changes — three"}]}]\n' >"$FIX/prs.json"
 printf '[]\n' >"$FIX/labels-remote.json"
 printf '{"nameWithOwner":"o/r"}\n' >"$FIX/repo.json"
 printf '{"html_url":"https://x/comment"}\n' >"$FIX/api.json"
@@ -452,6 +471,11 @@ if [[ "$ACTIONS" == *"issue edit 53"*"needs-human"* ]]; then
   bad "stage escalated should not set needs-human before escalator"
 else ok; fi
 
+out=$(run_pipeline show 54 --json)
+assert_eq "3" "$(jq -r '.verdict.rounds' <<<"$out")" "show reads verdict from PR comments"
+out=$(run_pipeline stage 54 escalated --note "три раунда из PR")
+assert_contains "$out" "state:escalated" "stage escalated reads PR verdict"
+
 out=$(run_pipeline fail 53 --note "нет данных")
 assert_contains "$out" "нужен человек" "fail hands to human"
 ACTIONS=$(cat "$FIX/actions")
@@ -498,6 +522,73 @@ assert_contains "$out" "state:review" "visual gate passes"
 out=$(run_pipeline show 15 --json)
 assert_eq "ok" "$(jq -r '.direction' <<<"$out")" "smoke show direction"
 
+out=$(run_pipeline show 13)
+assert_contains "$out" "--- Goal ---" "smoke show goal section"
+assert_contains "$out" "На экране видна легенда." "smoke show goal text"
+
+if out=$(run_pipeline resume 13 2>"$SMOKE/resume13.err"); then ok; else bad "resume without changes died: $(cat "$SMOKE/resume13.err")"; fi
+assert_contains "$out" "снова Ready" "resume without changes"
+
+if PATH="$SMOKE/bin:$PATH" gh issue view 12 --json blockedBy >/dev/null 2>&1; then
+  bad "fake-gh should reject blockedBy"
+else ok; fi
+if PATH="$SMOKE/bin:$PATH" gh issue view 12 --json issueType >/dev/null 2>&1; then
+  bad "fake-gh should reject issueType"
+else ok; fi
+if PATH="$SMOKE/bin:$PATH" gh issue edit 12 --add-blocked-by 13 >/dev/null 2>&1; then
+  bad "fake-gh should reject --add-blocked-by"
+else ok; fi
+if PATH="$SMOKE/bin:$PATH" gh pr comment 34 --body x --attach file.png >/dev/null 2>&1; then
+  bad "fake-gh should reject --attach"
+else ok; fi
+
+out=$(run_pipeline block 13 --by 14)
+assert_contains "$out" "#13 заблокирован" "block output"
+assert_contains "$(cat "$FIX/actions")" "dependency add 13 issue_id 14000" "block uses REST dependency"
+
+ATTACH_FILE="$SMOKE/shot.png"
+printf 'png\n' >"$ATTACH_FILE"
+out=$(run_pipeline attach --file "$ATTACH_FILE")
+assert_contains "$out" "raw.githubusercontent.com/o/r/" "attach uploads media"
+
+LABELS_PRUNE="$SMOKE/labels-prune"
+mkdir -p "$LABELS_PRUNE"
+printf '[{"name":"state:ready","color":"ededed","description":"x"},{"name":"bug","color":"d73a4a","description":"old"}]\n' \
+  >"$LABELS_PRUNE/labels-remote.json"
+printf '{"nameWithOwner":"o/r"}\n' >"$LABELS_PRUNE/repo.json"
+: >"$LABELS_PRUNE/actions"
+out=$(FAKE_GH_DIR="$LABELS_PRUNE" PATH="$SMOKE/bin:$PATH" agents/pipeline labels --apply)
+assert_contains "$out" "лишние метки не тронуты" "labels apply keeps extra without --prune"
+if grep -q 'label delete' "$LABELS_PRUNE/actions"; then bad "labels apply deleted without --prune"; else ok; fi
+out=$(FAKE_GH_DIR="$LABELS_PRUNE" PATH="$SMOKE/bin:$PATH" agents/pipeline labels --apply --prune)
+assert_contains "$out" "удалена: bug" "labels --prune deletes extras"
+
+# PR guard accepts every working state of an open PR (issue #55 is state:fix).
+PG="$REPO_ROOT/.tmp-prguard"
+rm -rf "$PG"
+mkdir -p "$PG/src/app"
+(cd "$PG" && "$GIT_BIN" init -q -b main \
+  && "$GIT_BIN" config user.name test \
+  && "$GIT_BIN" config user.email test@example.com \
+  && printf 'v1\n' >src/app/map.py \
+  && "$GIT_BIN" add . \
+  && "$GIT_BIN" commit -q -m init \
+  && "$GIT_BIN" update-ref refs/remotes/origin/main HEAD \
+  && "$GIT_BIN" switch -q -c 55/prguard \
+  && printf 'v2\n' >src/app/map.py \
+  && "$GIT_BIN" commit -q -am change)
+jq -n --arg body "$BODY" '{
+  number: 55, title: "fix state", body: $body, url: "https://x/55",
+  state: "OPEN", updatedAt: "2026-01-01T00:00:00Z",
+  labels: [{name:"state:fix"}], assignees: [],
+  blockedBy: {nodes:[]}, parent: null, comments: []
+}' >"$FIX/issue-55.json"
+printf '{"number":36,"labels":[],"assignees":[]}\n' >"$FIX/pr-36.json"
+PG_OUT=$(cd "$PG" && PR_BODY=$'Closes #55\n\n## Verify\n\n```text\n$ bash tests/run.sh\nexit: 0\n```' \
+  PR_BRANCH=55/prguard BASE=main PR_NUMBER=36 FAKE_GH_DIR="$FIX" PATH="$SMOKE/bin:$PATH" \
+  bash "$REPO_ROOT/agents/pipeline" pr-guard 2>&1)
+assert_contains "$PG_OUT" "PR guard: ok" "pr-guard accepts state:fix"
+
 if run_pipeline labels --check >"$SMOKE/labels.out" 2>&1; then
   bad "smoke labels check should fail on empty remote"
 else ok; fi
@@ -509,6 +600,7 @@ assert_contains "$(cat "$SMOKE/labels.out")" "создать" "smoke labels diff
 
 SFIX="$SMOKE/sweep"
 mkdir -p "$SFIX"
+printf '{"nameWithOwner":"o/r"}\n' >"$SFIX/repo.json"
 OLD="2026-01-01T00:00:00Z"
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
@@ -595,6 +687,7 @@ assert_contains "$out" "#35 state:ready author" "sweep min age zero"
 if run_sweep sweep --check; then ok; else bad "sweep check should find work"; fi
 EMPTY="$SMOKE/empty"; mkdir -p "$EMPTY"
 printf '[]\n' >"$EMPTY/issues-all.json"; printf '[]\n' >"$EMPTY/prs.json"
+printf '{"nameWithOwner":"o/r"}\n' >"$EMPTY/repo.json"
 if FAKE_GH_DIR="$EMPTY" PATH="$SMOKE/bin:$PATH" agents/pipeline sweep --check; then
   bad "sweep check should be quiet without work"
 else ok; fi
@@ -661,7 +754,7 @@ assert_eq "1" "$(grep -c 'hook create' "$SFIX/actions")" "orca hook no duplicate
 out=$(run_orca orca setup --bot pipeline --webhook-url "$WEBHOOK" --webhook-secret s3cret --skip-test)
 assert_contains "$(cat "$SFIX/actions")" "config[secret]=s3cret" "orca hook secret"
 
-out=$(run_orca orca setup --bot pipeline --webhook-url "$WEBHOOK")
+out=$(run_orca orca setup --bot pipeline --webhook-url "$WEBHOOK" --test-chain)
 assert_contains "$out" "цепочка:         claim:author на #700" "orca chain test"
 assert_contains "$(cat "$SFIX/actions")" "issue close 700" "orca chain test closes issue"
 
@@ -693,6 +786,7 @@ bash install.sh --target "$INST" --non-interactive --force >"$SMOKE/install.out"
 assert_contains "$(cat "$SMOKE/install.out")" "Orca: пропущено" "install skips orca without --orca"
 
 rm -rf "$SMOKE"
+rm -rf "$PG"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

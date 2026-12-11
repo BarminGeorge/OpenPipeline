@@ -56,7 +56,7 @@ description: Пишет контракт задачи или эпика в GitHu
 
 Rework (`state:rework`) — исключение: человек уже отказал, не переспрашивай; обнови эпик и заведи только недостающих детей, принятые не пересоздавай.
 
-Порядок: эпик → подзадачи → `gh issue edit <ребёнок> --parent <эпик>`; зависимости — `--add-blocked-by <номера>`. В теле этих полей нет.
+Порядок: эпик → подзадачи → `agents/pipeline children`/REST sub-issues; зависимости — `agents/pipeline block <N> --by <номера>`. В теле этих полей нет.
 
 ## Каркас тела задачи
 
@@ -128,7 +128,7 @@ visual — markdown-пруф финального состояния (скрин
 
 - Заголовок: `<area>: <видимый результат>`, например `ui: легенда слоёв`. Эпик: `[EPIC] <результат>`, метка `kind:epic`.
 - Новая задача — `state:triage`; эпик тоже. В очередь берут любую `state:ready`, поэтому `agent-ok` не нужен; исключение — `needs-human`.
-- Тип issue задаёт плейбук автора: `Feature`, `Visual`, `Bug`, `Refactor`, `Docs`, `Test`, `Perf`, `Chore`. Planner ставит его сам: `gh issue edit <N> --type <Type>`. Выбор: docs → `Docs`, bug → `Bug`, новое поведение → `Feature`, открытое визуальное направление (композиция, тон, движение) → `Visual`, перестройка без изменения поведения → `Refactor`, инфраструктура → `Chore`, замер → `Perf`, покрытие → `Test`.
+- Тип issue задаёт плейбук автора: `Feature`, `Visual`, `Bug`, `Refactor`, `Docs`, `Test`, `Perf`, `Chore`. Planner ставит его сам: `gh api -X PATCH repos/{owner}/{repo}/issues/<N> -f type=<Type>` (gh 2.94+ умеет `gh issue edit <N> --type <Type>`). Выбор: docs → `Docs`, bug → `Bug`, новое поведение → `Feature`, открытое визуальное направление (композиция, тон, движение) → `Visual`, перестройка без изменения поведения → `Refactor`, инфраструктура → `Chore`, замер → `Perf`, покрытие → `Test`.
 - `Visual` — не любой UI. Макет уже зафиксирован в `docs/design/` — это `Feature` с `visual`-пруфом. В `Acceptance criteria` отдели направление (решает человек) от механики (проверяет агент). У эпика направление фиксируется один раз; ребёнок спрашивает только при отклонении.
 - `needs-human` — если нужно решение продукта или дизайна.
 - `Priority` — только эпику: порядок задаёт Project (`Wave`).
@@ -144,7 +144,7 @@ visual — markdown-пруф финального состояния (скрин
 - Native parent и blocked-by выставлены.
 - `Verify` и сборка пруфа воспроизводятся по командам из issue.
 - В `Agent notes` есть ссылка на роль и правила.
-- Тип issue выставлен (`gh issue edit <N> --type <Type>`); для `Visual` Acceptance отделяет направление от механики.
+- Тип issue выставлен (`gh api -X PATCH repos/{owner}/{repo}/issues/<N> -f type=<Type>`); для `Visual` Acceptance отделяет направление от механики.
 - Нет внешних ассетов, сети, секретов и дубля issue.
 
 ## Публикация
@@ -153,11 +153,13 @@ visual — markdown-пруф финального состояния (скрин
 
 ```bash
 gh issue create --title "ui: ..." --body-file "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/task.md" --label state:triage
-gh issue edit <N> --type Feature
+gh api -X PATCH "repos/{owner}/{repo}/issues/<N>" -f type=Feature
 gh issue create --title "[EPIC] ..." --body-file "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/epic.md" --label state:triage --label kind:epic
-gh issue edit <N> --type Feature
-gh issue edit <ребёнок> --parent <эпик>
-gh issue edit <ребёнок> --add-blocked-by <блокер>,<блокер>
+gh api -X PATCH "repos/{owner}/{repo}/issues/<N>" -f type=Feature
+# parent: database id ребёнка -> sub_issues родителя
+child_id=$(gh api "repos/{owner}/{repo}/issues/<ребёнок>" --jq .id)
+gh api -X POST "repos/{owner}/{repo}/issues/<эпик>/sub_issues" -F sub_issue_id="$child_id"
+agents/pipeline block <ребёнок> --by <блокер>,<блокер>
 ```
 
 Метку вне `.github/labels.json` ставить нельзя. Готовую задачу отдай агенту: `agents/pipeline promote <N>` выставит `state:ready`, снимет `state:triage` и синхронизирует Area. Если отдавать нельзя, человек ставит `needs-human` — промоут вернёт `state:triage`.

@@ -20,7 +20,7 @@ description: Выполняет задачу из GitHub Issue до PR: чита
 Прочитай тип до первой правки:
 
 ```bash
-gh issue view <N> --json issueType --jq '.issueType.name // "Task"'
+gh api "repos/{owner}/{repo}/issues/<N>" --jq '.type.name // "Task"'
 ```
 
 Имя типа совпало с плейбуком в `playbooks/` — прочитай его и работай по нему. Иначе — общий порядок ниже.

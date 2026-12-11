@@ -50,7 +50,7 @@ description: Строит или пересматривает дорожную �
    - milestone `MVP`: `gh api repos/{owner}/{repo}/milestones --jq '.[].title'`; нет — `gh api repos/{owner}/{repo}/milestones -f title=MVP`;
    - пустые эпики: body `Goal`, `Scope`, `Size`, `Priority`; остальное добавит `plan-epic`;
    - MVP-эпикам `--milestone MVP`, post-MVP — без milestone;
-   - зависимости: `gh issue edit <N> --add-blocked-by <эпики>`;
+   - зависимости: `agents/pipeline block <N> --by <эпики>` (REST issue dependencies);
    - `agents/pipeline roadmap --sync` — добавит эпики в Project и выставит `Wave`, `Size`, `Area`, `Priority`;
    - текст плана — в README Project: `gh project edit <N> --owner <login> --readme "<markdown>"`;
    - задачи эпиков не создавай: это `plan-epic`.

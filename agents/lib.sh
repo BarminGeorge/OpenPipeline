@@ -49,6 +49,8 @@ warn() { printf 'warning: %s\n' "$*" >&2; }
 say() { printf '%s\n' "$*"; }
 
 config_json() {
+  command -v jq >/dev/null 2>&1 \
+    || die "нужен jq (https://jqlang.github.io/jq/): без него пайплайн не читает конфиг."
   if [[ -f "$CONFIG_FILE" ]]; then
     jq -s '.[0] * .[1]' <(printf '%s' "$DEFAULT_CONFIG") "$CONFIG_FILE" 2>/dev/null \
       || die "pipeline.config.json: невалидный JSON"
@@ -94,7 +96,14 @@ epoch_of() {
   # BSD date (macOS): strip fractional seconds and the trailing Z.
   clean="${value%%.*}"
   clean="${clean%Z}"
-  date -u -j -f "%Y-%m-%dT%H:%M:%S" "$clean" +%s 2>/dev/null || true
+  out=$(date -u -j -f "%Y-%m-%dT%H:%M:%S" "$clean" +%s 2>/dev/null) \
+    && { printf '%s\n' "$out"; return 0; }
+  # Last resort for stripped-down images without GNU or BSD date.
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import datetime,sys
+s=sys.argv[1].replace("Z","+00:00")
+print(int(datetime.datetime.fromisoformat(s).timestamp()))' "$value" 2>/dev/null || true
+  fi
 }
 
 iso_of_epoch() {
@@ -102,7 +111,11 @@ iso_of_epoch() {
   [[ -n "$value" ]] || return 0
   out=$(date -u -d "@$value" +%Y-%m-%dT%H:%M:%S+00:00 2>/dev/null) \
     && { printf '%s\n' "$out"; return 0; }
-  date -u -r "$value" +%Y-%m-%dT%H:%M:%S+00:00 2>/dev/null || true
+  out=$(date -u -r "$value" +%Y-%m-%dT%H:%M:%S+00:00 2>/dev/null) \
+    && { printf '%s\n' "$out"; return 0; }
+  command -v python3 >/dev/null 2>&1 \
+    && python3 -c 'import datetime,sys; print(datetime.datetime.fromtimestamp(int(sys.argv[1]), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00"))' "$value" 2>/dev/null \
+    || true
 }
 
 # Trim leading/trailing blank lines.
@@ -392,7 +405,7 @@ deviation_reason() {
   text=$(tail -n "+$((start + 1))" <<<"$1" | awk '/^#{1,3}[[:space:]]/ { exit } { print }' \
     | strip_html_comments | tr '\n' ' ')
   text=$(printf '%s' "$text" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')
-  text=$(printf '%s' "$text" | sed 's/^[`*_ -—–]*//; s/[`*_ -—–]*$//')
+  text=$(printf '%s' "$text" | sed 's/^[`*_ —–-]*//; s/[`*_ —–-]*$//')
   case "${text,,}" in
     ""|"-"|"—"|"–"|"нет"|"no"|"none"|"n/a") return 0 ;;
   esac
@@ -810,7 +823,7 @@ load_verdict() {
         draft*) T_DIRECTION=draft; T_DIRECTION_ROUNDS=$((T_DIRECTION_ROUNDS + 1)) ;;
       esac
     done
-  done < <(jq -r '.[] | (.body // "") | @json' <<<"$obj")
+  done < <(jq -r 'sort_by(.createdAt // "")[] | (.body // "") | @json' <<<"$obj")
 }
 
 render_task() {

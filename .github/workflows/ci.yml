@@ -1,5 +1,8 @@
 name: CI
 
+# Template CI for an installed project. install.sh copies this file, not
+# template-ci.yml: the template repository's own tests (tests/run.sh,
+# tests/eval/run.sh, install.sh) do not exist in target projects.
 on:
   pull_request:
   workflow_dispatch:
@@ -25,26 +28,30 @@ jobs:
       - name: deps
         run: jq --version && gh --version
 
-      - name: syntax
-        run: bash -n agents/lib.sh agents/pipeline install.sh tests/run.sh tests/eval/run.sh agents/sandbox/run.sh agents/shared/scripts/capture.sh
+      - name: pipeline syntax
+        run: |
+          files=(agents/lib.sh agents/pipeline)
+          for f in agents/sandbox/run.sh agents/shared/scripts/capture.sh; do
+            [[ -f "$f" ]] && files+=("$f")
+          done
+          bash -n "${files[@]}"
 
-      - name: tests
-        run: bash tests/run.sh
+      - name: pipeline contracts
+        run: |
+          agents/pipeline check-docs
+          agents/pipeline check-skills
+          agents/pipeline check-rules
+          agents/pipeline rules --check
+          agents/pipeline lessons --check
 
-      - name: eval
-        run: bash tests/eval/run.sh
-
-      - name: docs
-        run: agents/pipeline check-docs
-
-      - name: skills
-        run: agents/pipeline check-skills
-
-      - name: roles
-        run: agents/pipeline check-rules
-
-      - name: rules
-        run: agents/pipeline rules --check
-
-      - name: lessons
-        run: agents/pipeline lessons --check
+      # Placeholder for the project's own stack. The template repository has
+      # install.sh and runs its full suite in template-ci.yml.
+      - name: project tests
+        run: |
+          if [[ -f install.sh ]]; then
+            echo "template repo: полные тесты запускает template-ci.yml"
+          elif [[ -f tests/run.sh ]]; then
+            bash tests/run.sh
+          else
+            echo "tests/run.sh не найден: добавь тесты проекта и замени этот шаг."
+          fi

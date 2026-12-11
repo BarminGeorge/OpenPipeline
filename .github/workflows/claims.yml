@@ -25,5 +25,5 @@ jobs:
 
       - name: release stale claims
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PIPELINE_TOKEN || github.token }}
         run: bash agents/pipeline stale --apply

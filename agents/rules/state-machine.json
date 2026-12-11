@@ -30,7 +30,7 @@
     {"from": "all children closed", "to": "state:epic-final", "by": "epic-watch", "event": "state:epic-final"},
     {"from": "state:epic-final", "to": "needs-human", "by": "finalizer", "event": "needs-human"},
     {"from": "needs-human", "to": "state:rework", "by": "человек отклонил", "event": "state:rework"},
-    {"from": "state:rework", "to": "state:epic-final", "by": "planner", "event": "state:epic-final"}
+    {"from": "state:rework", "to": "ожидание детей", "by": "planner", "event": "state:epic-final"}
   ],
   "triggers": [
     {"event": "state:ready", "role": "author", "action": "claim, код, PR, `state:review`"},

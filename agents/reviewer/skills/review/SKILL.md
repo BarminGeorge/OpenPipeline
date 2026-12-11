@@ -67,7 +67,7 @@ gh api "repos/<owner>/<repo>/pulls/$pr/reviews" --input "$file"
 
    `event` и заголовок меняй по правилам выше. Строка не резолвится — перенеси это замечание в `body`, остальные оставь inline.
 
-6. Отдельный комментарий `review: approve` или `review: changes <summary>`: его читает `agents/pipeline`, тела reviews туда не попадают. Без него пайплайн не сдвинется.
+6. Отдельный комментарий `review: approve` или `review: changes <summary>`: его читает `agents/pipeline` (комментарии issue и связанного PR объединяются). Без него пайплайн не сдвинется.
 7. Ревью у автора PR не запросишь; человека зовёт роль через `agents/pipeline pr-human`.
 8. На повторном ревью закрой исправленные треды и треды с принятым `fix: rejected`:
 

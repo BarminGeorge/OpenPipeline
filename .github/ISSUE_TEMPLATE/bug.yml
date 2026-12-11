@@ -6,7 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        После создания выставь тип: `gh issue edit <N> --type Bug` — тип выбирает
+        После создания выставь тип: `gh api -X PATCH repos/{owner}/{repo}/issues/<N> -f type=Bug`
+        (или `gh issue edit <N> --type Bug` в gh 2.94+) — тип выбирает
         плейбук автора (`agents/author/skills/author/playbooks/bug.md`).
 
   - type: textarea

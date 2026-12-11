@@ -20,14 +20,14 @@ GitHub хранит тип на аккаунте (Settings → Planning → Issu
 
 - Рекомендуемые типы: `Feature`, `Visual`, `Bug`, `Refactor`, `Docs`, `Test`, `Perf`, `Chore`; `Task` — без специализации.
 - `Visual` — видимое направление не зафиксировано: автор сначала показывает черновик, человек отвечает `direction: ok` или `direction: changes`. Протокол — `agents/author/skills/author/playbooks/visual.md`, гейт — `agents/pipeline stage <N> review`.
-- Planner выставляет тип при создании задачи: `gh issue edit <N> --type <Type>`.
+- Planner выставляет тип при создании задачи через REST: `gh api -X PATCH repos/{owner}/{repo}/issues/<N> -f type=<Type>` (в gh 2.94+ есть `gh issue edit <N> --type <Type>`).
 - Формы GitHub тип не выставляют: после создания через форму его ставит триаж.
 - Тип не выставлен — автор работает по общей процедуре.
 - Плейбуки и префиксы заголовка PR — `agents/author/skills/author/SKILL.md`.
 
 ## Метки
 
-Список меток — `.github/labels.json`; всё остальное удаляется `agents/pipeline labels --apply`.
+Список меток — `.github/labels.json`; `agents/pipeline labels --apply` создаёт и обновляет их, а лишние удаляет только с явным `--prune`.
 
 | метка | кто ставит | смысл |
 |---|---|---|
@@ -53,7 +53,7 @@ GitHub хранит тип на аккаунте (Settings → Planning → Issu
 - Перед claim проверяется контракт issue и пересечение `Scope` с активными задачами. Пересечение блокирует захват; `--force` обходит с предупреждением, `overlap_policy: warn` только предупреждает.
 - `Area`, `Priority` и `Size` — не метки: dropdown в issue и поля Project. `Size` есть только у эпика.
 - `Priority` ставится только эпику. Порядок работы задаёт Project (поле `Wave`), а не приоритет отдельной задачи.
-- Метка вне `.github/labels.json` — ошибка: `agents/pipeline labels --check` падает, `agents/pipeline labels --apply` удаляет лишнее.
+- Метка вне `.github/labels.json` — ошибка: `agents/pipeline labels --check` падает, `agents/pipeline labels --apply --prune` удаляет лишнее.
 
 ## Захват и TTL
 
@@ -87,10 +87,10 @@ Workflow `claims.yml` раз в час запускает `agents/pipeline stale
 
 Зависимости и принадлежность — нативные связи GitHub, а не поля тела и не метки.
 
-- Блокер — связь «blocked by»: `gh issue edit <N> --add-blocked-by <блокеры>`. Её ставит `planner` или `agents/pipeline block <N> --by ...`.
+- Блокер — связь «blocked by»: `agents/pipeline block <N> --by <блокеры>`. Команда ходит в REST `POST repos/{owner}/{repo}/issues/<N>/dependencies/blocked_by` с database id блокера; вымышленного `gh issue edit --add-blocked-by` нет.
 - Секции `Depends on` и чек-листа `Subtasks` в теле нет: GitHub показывает связи в карточке и в списках, код читает их оттуда же.
 - Пока блокер открыт, задача не попадает в очередь и `claim` падает. Закрытие блокера разблокирует само.
-- Подзадача эпика — native parent: `gh issue edit <N> --parent <эпик>`. `task-children` и roadmap читают `parent`.
+- Подзадача эпика — native parent: `gh api repos/{owner}/{repo}/issues/<эпик>/sub_issues -F sub_issue_id=<database id ребёнка>` (в gh 2.94+ `gh issue edit <эпик> --add-sub-issue <N>`). `agents/pipeline children <эпик>` и roadmap читают `parent`.
 - Отдельной метки `state:blocked` нет: GitHub показывает блокировку сам.
 
 Project — отображение задач и карта проекта. Состав эпиков, `Scope`, `Size`, `Priority` и blocked-by восстанавливаются из issues; `Wave` пересчитывает `agents/pipeline roadmap --sync`; текст плана (граница MVP, риски, post-MVP) — README Project, а граница MVP ещё и milestone `MVP`.
@@ -99,7 +99,8 @@ Project — отображение задач и карта проекта. Со
 
 ```bash
 agents/pipeline labels --check        # сравнить метки с .github/labels.json
-agents/pipeline labels --apply        # создать/обновить нужные, удалить лишние
+agents/pipeline labels --apply        # создать/обновить нужные
+agents/pipeline labels --apply --prune  # плюс удалить лишние
 agents/pipeline project-sync     # dry-run: что попадёт в Project
 agents/pipeline project-sync --apply
 agents/pipeline stale            # dry-run: протухшие claim:*

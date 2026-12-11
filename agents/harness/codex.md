@@ -1,11 +1,27 @@
 # Codex
 
-Запускай Codex из GitHub Actions, локального watcher или вручную по метке.
+Установка `bash install.sh --target ../my-project --codex` создаёт `.codex/`,
+`AGENTS.md` и `.agents/skills/`. `codex exec` по умолчанию работает в
+read-only-песочнице: запись, `git commit`, `git push` и `gh api` без явных
+флагов не пройдут.
+
+Профили ролей:
 
 ```bash
-codex exec "Ты author в OpenPipeline. issue: #12. Прочитай agents/author/role.md, agents/rules/agent-pipeline.md и agents/rules/events.md. Сделай переход, поставь следующий state:* и заверши сессию."
+CODEX_HOME="$PWD/.codex" codex exec \
+  --profile reviewer --sandbox read-only --json \
+  "issue: #12. Найди PR и сделай ревью."
+
+CODEX_HOME="$PWD/.codex" codex exec \
+  --profile author --sandbox workspace-write --json \
+  "issue: #12. Загрузи skill author и сделай один переход."
 ```
 
-Codex читает инструкции проекта, если они есть (`AGENTS.md` или аналог). Роль, правила и скиллы перечислены в промпте, дополнительная конфигурация не нужна.
+- `author`, `fixer`, `finalizer` — `workspace-write` + сеть для `gh`/`git`.
+- `reviewer`, `planner`, `escalator` — `read-only`; попытка правки падает на sandbox.
+- `approval_policy = "never"` задан в профиле: в CI некому подтверждать.
+- `--full-auto` удалён в Codex 0.147; используй `--sandbox workspace-write`.
+- `--json` даёт JSONL для логов; `--skip-git-repo-check` нужен только вне git-репозитория.
 
-Для триггера по метке подойдёт workflow или watcher, который вызывает эту команду с номером issue/PR из события.
+Codex нативно читает `AGENTS.md` и `.agents/skills/`; оба файла создаёт
+установщик. Секреты и домашний каталог — [sandbox.md](sandbox.md).

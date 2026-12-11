@@ -1,0 +1,52 @@
+name: Template CI
+
+# CI for the OpenPipeline repository itself. install.sh does not copy this
+# workflow into target projects: they get the lean .github/workflows/ci.yml.
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: template-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  check:
+    name: template-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: deps
+        run: jq --version && gh --version
+
+      - name: syntax
+        run: bash -n agents/lib.sh agents/pipeline install.sh tests/run.sh tests/eval/run.sh agents/sandbox/run.sh agents/shared/scripts/capture.sh
+
+      - name: tests
+        run: bash tests/run.sh
+
+      - name: eval
+        run: bash tests/eval/run.sh
+
+      - name: docs
+        run: agents/pipeline check-docs
+
+      - name: skills
+        run: agents/pipeline check-skills
+
+      - name: roles
+        run: agents/pipeline check-rules
+
+      - name: rules
+        run: agents/pipeline rules --check
+
+      - name: lessons
+        run: agents/pipeline lessons --check

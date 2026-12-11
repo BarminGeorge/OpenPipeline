@@ -9,8 +9,12 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib.sh
 source "$SCRIPT_DIR/lib.sh"
 
-ISSUE_FIELDS_BASE="number,title,labels,body,assignees,url,updatedAt,blockedBy,parent"
-ISSUE_FIELDS_STATE="number,title,body,labels,assignees,url,state,updatedAt,blockedBy,parent"
+ISSUE_FIELDS_BASE="number,title,labels,body,assignees,url,updatedAt"
+ISSUE_FIELDS_STATE="number,title,body,labels,assignees,url,state,updatedAt"
+# gh issue view/list do not expose issue dependencies at all. Sub-issues and
+# issue types have their own field names (`parent`, `type`), but the pipeline
+# reads all three through the GraphQL API so old and new gh releases agree.
+ISSUE_FIELDS_UNSUPPORTED="blockedBy,parent,issueType,subIssues,type"
 TABLE_HEADER="| # | Этап | PR | Заметка |"
 TABLE_SEPARATOR="|---|---|----|---------|"
 
@@ -55,7 +59,7 @@ OpenPipeline
 Orca:
   orca check                      проверить CLI, версию и запуск
   orca setup [--bot NAME] [--webhook-url URL] [--webhook-secret SECRET]
-             [--test-issue N] [--skip-test] [--no-input]
+             [--test-issue N|--test-chain] [--skip-test] [--no-input]
                                   webhook, router и расписание sweep
 
 Проверки:
@@ -69,8 +73,11 @@ Orca:
   lessons [--check|--json]        проверить журнал уроков
   protect [--apply] [--branch B] [--contexts pr-guard,check]
                                   правила защиты ветки (PR + checks)
-  labels [--check|--apply]        синхронизировать метки
-  proof --issue <N> [--base REF]  собрать visual proof
+  labels [--check|--apply [--prune]]  синхронизировать метки
+  proof --issue <N> [--base REF] [--root DIR] [--out FILE]
+                                  собрать visual proof
+  attach --file FILE [--file FILE...] [--branch B] [--json]
+                                  загрузить скриншот/видео/trace и получить URL
   roadmap [--sync|--check]        карта эпиков
   check-docs                      проверить относительные ссылки
   config [key|json]               настройки проекта
@@ -83,19 +90,113 @@ EOF
 # GitHub helpers
 # ---------------------------------------------------------------------------
 
+# Drop fields that `gh issue view/list --json` does not implement. They are
+# fetched with GraphQL below.
+gh_supported_fields() {
+  local fields="$1"
+  printf '%s\n' "$fields" | tr ',' '\n' \
+    | grep -vxE "$(printf '%s' "$ISSUE_FIELDS_UNSUPPORTED" | tr ',' '|')" \
+    | awk 'NF' | paste -sd, -
+}
+
+# repo_slug -> OWNER/REPO for API calls. `gh api` has no --repo flag, so the
+# owner and name are passed as GraphQL variables / path parts explicitly.
+repo_slug() {
+  if [[ -n "${REPO:-}" ]]; then printf '%s\n' "$REPO"; return 0; fi
+  gh repo view --json nameWithOwner --jq '.nameWithOwner' 2>/dev/null || return 1
+}
+
+gh_graphql() {
+  local slug owner name
+  slug=$(repo_slug) || return 1
+  [[ "$slug" == */* ]] || return 1
+  owner="${slug%%/*}"; name="${slug#*/}"
+  gh api graphql -f owner="$owner" -f name="$name" "$@"
+}
+
+# GraphQL fragment shared by single-issue and bulk reads.
+issue_meta_fields() {
+  printf 'parent{number} issueType{name} blockedBy(first:100){nodes{number state}}'
+}
+
+graphql_meta_to_json() {
+  jq -c '{blockedBy:(.blockedBy // {nodes:[]}),
+          parent:(.parent // null),
+          issueType:(.issueType // null)}'
+}
+
+issue_meta() {
+  local number="$1" query out
+  query="query(\$owner:String!,\$repo:String!,\$number:Int!){repository(owner:\$owner,name:\$repo){issue(number:\$number){$(issue_meta_fields)}}}"
+  out=$(gh_graphql -f query="$query" -F number="$number" \
+    --jq '.data.repository.issue // {}' 2>/dev/null) || return 1
+  graphql_meta_to_json <<<"$out"
+}
+
+# add_issue_meta OBJECT -> same object with blockedBy/parent/issueType.
+add_issue_meta() {
+  local obj="$1" number meta
+  number=$(jq -r '.number // empty' <<<"$obj") || return 1
+  [[ -n "$number" ]] || { printf '%s\n' "$obj"; return 0; }
+  if ! meta=$(issue_meta "$number"); then
+    warn "issue #$number: не удалось прочитать parent/blockedBy/type через GraphQL; поля считаются пустыми."
+    printf '%s\n' "$obj"; return 0
+  fi
+  jq -c --argjson m "$meta" '
+    .blockedBy = ($m.blockedBy // {nodes:[]})
+    | .parent = ($m.parent // null)
+    | .issueType = ($m.issueType // null)' <<<"$obj"
+}
+
+# Bulk variant: aliases keep one round trip for a page of issues.
+add_issue_meta_list() {
+  local data="$1" total chunk=50 i j number meta query
+  local -a numbers=()
+  mapfile -t numbers < <(jq -r '.[].number // empty' <<<"$data")
+  total=${#numbers[@]}
+  ((total)) || { printf '%s\n' "$data"; return 0; }
+  for ((i = 0; i < total; i += chunk)); do
+    query='query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){'
+    for ((j = i; j < i + chunk && j < total; j++)); do
+      number="${numbers[$j]}"
+      query+=" i${number}: issue(number:${number}){$(issue_meta_fields)}"
+    done
+    query+='}}'
+    if ! meta=$(gh_graphql -f query="$query" --jq '.data.repository // {}' 2>/dev/null); then
+      warn "gh issue list: GraphQL не вернул parent/blockedBy/type; зависимости этой страницы считаются пустыми."
+      continue
+    fi
+    data=$(jq -c --argjson m "$meta" '
+      map(. as $issue
+        | ($m["i" + ($issue.number | tostring)] // {}) as $extra
+        | .blockedBy = ($extra.blockedBy // {nodes:[]})
+        | .parent = ($extra.parent // null)
+        | .issueType = ($extra.issueType // null))' <<<"$data")
+  done
+  printf '%s\n' "$data"
+}
+
 gh_issue_view() {
-  local number="$1" fields="${2:-$ISSUE_FIELDS_BASE}"
-  gh issue view "$number" --json "$fields" "${REPO_ARGS[@]}"
+  local number="$1" fields="${2:-$ISSUE_FIELDS_BASE}" obj
+  fields=$(gh_supported_fields "$fields")
+  case ",$fields," in *,comments,*) : ;; *) fields="$fields,comments" ;; esac
+  obj=$(gh issue view "$number" --json "$fields" "${REPO_ARGS[@]}") || return 1
+  add_issue_meta "$obj"
 }
 
 gh_issue_list() {
   local state="$1"; shift
   local labels=("$@")
   local cmd=(issue list --state "$state" --limit "${GH_ISSUE_LIMIT:-200}")
-  local label
+  local label fields data
   for label in "${labels[@]}"; do cmd+=(--label "$label"); done
-  cmd+=(--json "${GH_ISSUE_FIELDS:-$ISSUE_FIELDS_BASE}" "${REPO_ARGS[@]}")
-  gh "${cmd[@]}"
+  fields=$(gh_supported_fields "${GH_ISSUE_FIELDS:-$ISSUE_FIELDS_BASE}")
+  if [[ "${GH_ISSUE_COMMENTS:-0}" == 1 ]]; then
+    case ",$fields," in *,comments,*) : ;; *) fields="$fields,comments" ;; esac
+  fi
+  cmd+=(--json "$fields" "${REPO_ARGS[@]}")
+  data=$(gh "${cmd[@]}") || return 1
+  add_issue_meta_list "$data"
 }
 
 issue_edit() {
@@ -103,7 +204,7 @@ issue_edit() {
   local args=(issue edit "$number")
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --add-label|--remove-label|--add-assignee|--remove-assignee|--add-blocked-by)
+      --add-label|--remove-label|--add-assignee|--remove-assignee)
         args+=("$1" "$2"); shift 2 ;;
       *) args+=("$1"); shift ;;
     esac
@@ -121,6 +222,43 @@ remove_assignees() {
   jq -r '.assignees[]?.login' <<<"$issue_json"
 }
 
+# Comments from every open PR that closes/heads this issue. Reviewer leaves the
+# verdict on the PR; the pipeline reads both places so stage/status/show see it.
+pr_comments_json() {
+  local number="$1" pr comments out='[]' extra
+  while IFS= read -r pr; do
+    [[ -z "$pr" ]] && continue
+    extra=$(gh pr view "$pr" --json comments --jq '.comments // []' "${REPO_ARGS[@]}" 2>/dev/null) || continue
+    out=$(jq -c --argjson a "$out" --argjson b "$extra" '$a + $b' <<<"{}")
+  done < <(related_prs "$number")
+  printf '%s\n' "$out"
+}
+
+load_task_with_prs() {
+  local obj="$1" number extra
+  number=$(jq -r '.number // empty' <<<"$obj")
+  extra=$(pr_comments_json "$number")
+  if [[ -n "$extra" && "$extra" != "[]" ]]; then
+    obj=$(jq -c --argjson extra "$extra" '.comments = ((.comments // []) + $extra)' <<<"$obj")
+  fi
+  load_task "$obj"
+}
+
+# comments_for_issue NUMBER OBJECT PRS_JSON -> issue comments + matching PR comments.
+comments_for_issue() {
+  local number="$1" obj="$2" prs="$3" pr body head comments out
+  out=$(jq -c '.comments // []' <<<"$obj")
+  while IFS= read -r pr; do
+    [[ -z "$pr" ]] && continue
+    body=$(jq -r --argjson p "$pr" '.[] | select(.number == $p) | .body // ""' <<<"$prs")
+    head=$(jq -r --argjson p "$pr" '.[] | select(.number == $p) | .headRefName // ""' <<<"$prs")
+    pr_refs_issue "$body" "$head" "$number" || continue
+    comments=$(jq -c --argjson p "$pr" '.[] | select(.number == $p) | .comments // []' <<<"$prs")
+    out=$(jq -c --argjson a "$out" --argjson b "$comments" '$a + $b' <<<"{}")
+  done < <(jq -r '.[].number // empty' <<<"$prs")
+  printf '%s\n' "$out"
+}
+
 related_prs() {
   local number="$1"
   gh pr list --state open --limit 100 --json number,body,headRefName "${REPO_ARGS[@]}" \
@@ -133,7 +271,9 @@ related_prs() {
 }
 
 open_prs_json() {
-  gh pr list --state open --limit 200 --json number,body,headRefName,labels "${REPO_ARGS[@]}"
+  local fields="number,body,headRefName,labels"
+  [[ "${1:-}" == "--comments" ]] && fields="$fields,comments"
+  gh pr list --state open --limit 200 --json "$fields" "${REPO_ARGS[@]}"
 }
 
 pr_refs_issue() {
@@ -503,8 +643,8 @@ cmd_show() {
   done
   [[ -n "$number" ]] || die "show: нужен номер issue"
   local obj
-  obj=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE,comments") || die "не удалось прочитать issue #$number"
-  load_task "$obj"
+  obj=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE") || die "не удалось прочитать issue #$number"
+  load_task_with_prs "$obj"
   if [[ "$json" == 1 ]]; then task_json; return 0; fi
   printf '#%s %s\n%s\n' "$T_NUMBER" "$T_TITLE" "$T_URL"
   printf 'state=%s priority=%s area=%s autonomy=%s\n' \
@@ -517,7 +657,17 @@ cmd_show() {
   for pair in "Goal:goal" "Context:context" "Scope:scope" "Non-goals:non_goals" \
               "Acceptance:acceptance" "Visual proof:visual_proof" "Verify:verify" "Agent notes:notes"; do
     name="${pair%%:*}"; value="${pair##*:}"
-    value="${!value}"
+    case "$value" in
+      goal) value="$T_GOAL" ;;
+      context) value="$T_CONTEXT" ;;
+      scope) value="$T_SCOPE" ;;
+      non_goals) value="$T_NON_GOALS" ;;
+      acceptance) value="$T_ACCEPTANCE" ;;
+      visual_proof) value="$T_VISUAL_PROOF" ;;
+      verify) value="$T_VERIFY" ;;
+      notes) value="$T_NOTES" ;;
+      *) value="" ;;
+    esac
     [[ -z "$value" ]] && continue
     printf '\n--- %s ---\n%s\n' "$name" "$value"
   done
@@ -550,9 +700,9 @@ cmd_brief() {
     esac
   done
   [[ -n "$number" ]] || die "brief: нужен номер issue"
-  local obj; obj=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE,comments") \
+  local obj; obj=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE") \
     || die "brief: не удалось прочитать issue #$number"
-  load_task "$obj"
+  load_task_with_prs "$obj"
   [[ -n "$role" ]] || role="${T_CLAIM:-$(role_for_state "$T_STATE")}"
   [[ -n "$role" ]] || role="author"
 
@@ -859,8 +1009,8 @@ cmd_stage() {
     escalated) from="state:review"; to="state:escalated"; status="In Progress" ;;
     *) die "неизвестный stage: $stage" ;;
   esac
-  local obj; obj=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE,comments") || die "issue #$number не найден"
-  load_task "$obj"
+  local obj; obj=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE") || die "issue #$number не найден"
+  load_task_with_prs "$obj"
   if [[ "$stage" == epic-final || "$stage" == rework ]]; then
     [[ "$T_IS_EPIC" == 1 ]] || die "state:$stage ставится только на эпик."
   fi
@@ -881,9 +1031,7 @@ cmd_stage() {
     die "state:escalated ставится после трёх раундов review: changes."
   fi
   if [[ "$stage" == review && "$force" != 1 ]]; then
-    local issue_type
-    issue_type=$(gh issue view "$number" --json issueType --jq '.issueType.name // ""' 2>/dev/null || true)
-    if [[ "${issue_type,,}" == visual && "$T_DIRECTION" != ok ]]; then
+    if [[ "${T_ISSUE_TYPE,,}" == visual && "$T_DIRECTION" != ok ]]; then
       die "Visual #$number: направление не утверждено (последний direction: ${T_DIRECTION:-нет}). Опубликуй черновик и дождись «direction: ok» от человека. Обойти: --force."
     fi
   fi
@@ -892,6 +1040,7 @@ cmd_stage() {
   fi
   local args=(issue edit "$number" --add-label "$to") l
   for l in "${STATE_LABELS[@]}" "${CLAIM_LABELS[@]}"; do
+    [[ "$l" == "$to" ]] && continue
     grep -Fxq "$l" <<<"$T_LABELS" && args+=(--remove-label "$l")
   done
   gh "${args[@]}" "${REPO_ARGS[@]}" || die "не удалось обновить #$number"
@@ -930,6 +1079,9 @@ cmd_release() {
   local login
   while IFS= read -r login; do
     [[ -z "$login" ]] && continue
+    # needs-human уже назначил человека: release снимает только claim и не
+    # отменяет передачу. Иначе escalator/fail теряют адресата.
+    [[ "$T_NEEDS_HUMAN" == 1 ]] && continue
     args+=(--remove-assignee "$login"); changed=1
   done <<<"$(remove_assignees "$obj")"
   if [[ "$changed" == 1 ]]; then gh "${args[@]}" "${REPO_ARGS[@]}" || die "не удалось обновить #$number"; fi
@@ -962,15 +1114,24 @@ cmd_block() {
   load_task "$obj"
   local had_claim=0 l login
   for l in "${CLAIM_LABELS[@]}"; do grep -Fxq "$l" <<<"$T_LABELS" && had_claim=1; done
-  local joined; joined=$(IFS=,; echo "${numbers[*]}")
-  local args=(issue edit "$number" --add-blocked-by "$joined")
+  local slug blocker_id payload
+  slug=$(repo_slug) || die "block: не удалось определить репозиторий."
+  for l in "${numbers[@]}"; do
+    blocker_id=$(gh api "repos/$slug/issues/$l" --jq '.id' 2>/dev/null) \
+      || die "block: issue #$l не найден"
+    payload=$(jq -n --argjson id "$blocker_id" '{issue_id:$id}')
+    gh api -X POST "repos/$slug/issues/$number/dependencies/blocked_by" \
+      --input - <<<"$payload" >/dev/null \
+      || die "block: не удалось добавить зависимость #$number <- #$l"
+  done
+  local args=(issue edit "$number")
   for l in "${CLAIM_LABELS[@]}"; do
     grep -Fxq "$l" <<<"$T_LABELS" && args+=(--remove-label "$l")
   done
   while IFS= read -r login; do
     [[ -n "$login" ]] && args+=(--remove-assignee "$login")
   done <<<"$(remove_assignees "$obj")"
-  gh "${args[@]}" "${REPO_ARGS[@]}" || die "не удалось заблокировать #$number"
+  ((${#args[@]} > 3)) && { gh "${args[@]}" "${REPO_ARGS[@]}" || die "не удалось обновить #$number"; }
   [[ "$had_claim" == 1 ]] && post_comment issue "$number" "release: $(iso_now) — blocked"
   local dep_list; dep_list=$(printf '%s\n' "${numbers[@]}" | sed 's/^/#/' | paste -sd, -)
   [[ -n "$note" ]] && note=" — $note"
@@ -1072,7 +1233,9 @@ cmd_resume() {
   while IFS= read -r login; do
     [[ -n "$login" ]] && { args+=(--remove-assignee "$login"); changed=1; }
   done <<<"$(remove_assignees "$obj")"
-  [[ "$changed" == 1 ]] && gh "${args[@]}" "${REPO_ARGS[@]}" || die "не удалось обновить #$number"
+  if [[ "$changed" == 1 ]]; then
+    gh "${args[@]}" "${REPO_ARGS[@]}" || die "не удалось обновить #$number"
+  fi
   local -a prs=()
   mapfile -t prs < <(related_prs "$number")
   local pr
@@ -1082,7 +1245,10 @@ cmd_resume() {
   local clear=0; [[ "$status" == Ready ]] && clear=1
   sync_project "$number" --status "$status" ${clear:+--clear-agent --clear-branch}
   printf '#%s: снова %s%s\n' "$number" "$status" "$suffix"
-  ((${#prs[@]})) && printf '  снят needs-human/assignee с PR: %s\n' "$(printf '%s\n' "${prs[@]}" | sed 's/^/#/' | paste -sd, -)"
+  if ((${#prs[@]})); then
+    printf '  снят needs-human/assignee с PR: %s\n' "$(printf '%s\n' "${prs[@]}" | sed 's/^/#/' | paste -sd, -)"
+  fi
+  return 0
 }
 
 # Сбой роли: одним действием снять claim и позвать человека, чтобы задача не
@@ -1139,7 +1305,8 @@ cmd_status() {
       *) shift ;;
     esac
   done
-  local issues; issues=$(gh_issue_list open) || die "не удалось прочитать issues"
+  local issues; issues=$(GH_ISSUE_COMMENTS=1 gh_issue_list open) || die "не удалось прочитать issues"
+  local prs; prs=$(open_prs_json --comments) || prs='[]'
   local -A counts=()
   local l
   for l in "${STATE_LABELS[@]}"; do counts[$l]=0; done
@@ -1152,6 +1319,9 @@ cmd_status() {
   while IFS= read -r obj; do
     [[ -z "$obj" ]] && continue
     load_task "$obj"
+    if [[ -n "$T_CLAIM" ]]; then
+      load_task "$(jq -c --argjson c "$(comments_for_issue "$(jq -r '.number' <<<"$obj")" "$obj" "$prs")" '.comments = $c' <<<"$obj")"
+    fi
     [[ -n "${counts[$T_STATE]+x}" ]] && counts[$T_STATE]=$((counts[$T_STATE] + 1))
     if [[ "$T_IS_EPIC" == 1 ]]; then epics+=("#$T_NUMBER $T_TITLE"); continue; fi
     case "$T_STATE" in
@@ -1348,9 +1518,7 @@ cmd_children() {
 epic_children_numbers() {
   local epic="$1" state obj
   for state in open closed; do
-    gh issue list --state "$state" --limit 200 \
-      --json "$ISSUE_FIELDS_STATE,comments" "${REPO_ARGS[@]}" \
-      | jq -c '.[]' | while IFS= read -r obj; do
+    gh_issue_list "$state" | jq -c '.[]' | while IFS= read -r obj; do
           load_task "$obj"
           [[ "$T_EPIC" == "$epic" ]] || continue
           local p=9
@@ -1429,11 +1597,13 @@ render_table() {
     [[ -n "$n" ]] && note_map[$n]="$text"
   done < <(parse_table_notes "$comment_body")
   printf '%s\n%s\n' "$TABLE_HEADER" "$TABLE_SEPARATOR"
-  local prs; prs=$(open_prs_json)
+  local prs; prs=$(open_prs_json --comments)
   local number
   while IFS= read -r number; do
     [[ -z "$number" ]] && continue
-    load_task "$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE,comments")"
+    local child_obj
+    child_obj=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE")
+    load_task "$(jq -c --argjson c "$(comments_for_issue "$number" "$child_obj" "$prs")" '.comments = $c' <<<"$child_obj")"
     local stage; stage=$(derive_stage)
     local pr=""
     while IFS=$'\t' read -r pn body head; do
@@ -1589,9 +1759,9 @@ cmd_merge() {
   number=$(grep -oiE 'Closes[[:space:]]+#[0-9]+' <<<"$(jq -r '.body // ""' <<<"$pr_json")" | head -1 | grep -oE '[0-9]+')
   [[ -n "$number" ]] || die "merge: PR #$pr не содержит Closes #N"
   local issue_json
-  issue_json=$(gh issue view "$number" --json number,title,body,labels,assignees,url,state,comments "${REPO_ARGS[@]}") \
+  issue_json=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE") \
     || die "merge: issue #$number не найден"
-  load_task "$issue_json"
+  load_task_with_prs "$issue_json"
   local checks; checks=$(checks_state "$(jq -c '{statusCheckRollup:.statusCheckRollup}' <<<"$pr_json")")
   local final_pr=0
   [[ "$(jq -r '.headRefName' <<<"$pr_json")" == epic/* ]] && final_pr=1
@@ -1606,7 +1776,7 @@ cmd_merge() {
     human) cmd_pr_human "$pr" --note "$reason"; return 0 ;;
   esac
   gh pr merge "$pr" --squash --delete-branch "${REPO_ARGS[@]}" || die "merge: не удалось смержить PR #$pr"
-  if [[ "$(jq -r '.baseRefName' <<<"$pr_json")" != main ]]; then
+  if [[ "$(jq -r '.baseRefName' <<<"$pr_json")" != "$DEFAULT_BRANCH" ]]; then
     gh issue close "$number" "${REPO_ARGS[@]}" >/dev/null 2>&1 || true
   fi
   cmd_done "$number"
@@ -1667,10 +1837,11 @@ cmd_epic_watch() {
 # ---------------------------------------------------------------------------
 
 cmd_labels() {
-  local apply=0
+  local apply=0 prune=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --apply) apply=1; shift ;;
+      --prune) prune=1; shift ;;
       --check) shift ;;
       --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
       *) shift ;;
@@ -1701,8 +1872,8 @@ cmd_labels() {
   if [[ "$apply" != 1 ]]; then
     for name in "${missing[@]}"; do printf '  создать: %s\n' "$name"; done
     for name in "${changed[@]}"; do printf '  обновить: %s\n' "$name"; done
-    for name in "${extra[@]}"; do printf '  удалить: %s\n' "$name"; done
-    printf 'Применить: agents/pipeline labels --apply\n'
+    for name in "${extra[@]}"; do printf '  удалить (--prune): %s\n' "$name"; done
+    printf 'Применить: agents/pipeline labels --apply [--prune]\n'
     return 1
   fi
   for name in "${missing[@]}" "${changed[@]}"; do
@@ -1710,9 +1881,16 @@ cmd_labels() {
     gh label create "$name" --color "$color" --description "$desc" --force "${REPO_ARGS[@]}" \
       && printf '  ok: %s\n' "$name"
   done
-  for name in "${extra[@]}"; do
-    gh label delete "$name" --yes "${REPO_ARGS[@]}" && printf '  удалена: %s\n' "$name"
-  done
+  if ((${#extra[@]})); then
+    if [[ "$prune" == 1 ]]; then
+      for name in "${extra[@]}"; do
+        gh label delete "$name" --yes "${REPO_ARGS[@]}" && printf '  удалена: %s\n' "$name"
+      done
+    else
+      printf '  лишние метки не тронуты (удалить: --prune): %s\n' \
+        "$(printf '%s\n' "${extra[@]}" | paste -sd, -)"
+    fi
+  fi
   printf 'labels: применено, %s меток\n' "${#want[@]}"
 }
 
@@ -1972,7 +2150,7 @@ cmd_verify() {
 # ---------------------------------------------------------------------------
 
 cmd_proof() {
-  local issue="" base="origin/main" out="" root="" verify=""
+  local issue="" base="origin/${DEFAULT_BRANCH:-main}" out="" root="" verify=""
   local -a shots=() assets=() mermaids=() videos=() traces=()
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -1986,14 +2164,14 @@ cmd_proof() {
       --asset) assets+=("$2"); shift 2 ;;
       --mermaid) mermaids+=("$2"); shift 2 ;;
       --verify) verify="$2"; shift 2 ;;
-      --repo) root="$2"; shift 2 ;;
+      --root) root="$2"; shift 2 ;;
       *) shift ;;
     esac
   done
   [[ -n "$issue" ]] || die "proof: нужен --issue"
   [[ -n "$root" ]] || root="$PIPELINE_ROOT"
   local issue_json
-  issue_json=$( (cd "$root" && gh issue view "$issue" --json title,body,labels,url,state) ) \
+  issue_json=$( (cd "$root" && gh issue view "$issue" --json title,body,labels,url,state "${REPO_ARGS[@]}") ) \
     || die "proof: не удалось прочитать issue #$issue"
   local body; body=$(jq -r '.body // ""' <<<"$issue_json")
   local title; title=$(jq -r '.title // "issue"' <<<"$issue_json")
@@ -2036,7 +2214,7 @@ cmd_proof() {
     if [[ "$pair" == *=* ]]; then label="${pair%%=*}"; value="${pair#*=}"; else label=$(basename "${pair%%\?*}"); value="$pair"; fi
     case "$value" in
       http://*|https://*) : ;;
-      *) warn "proof: локальный скриншот $value — приложи его к комментарию через --attach." ;;
+      *) warn "proof: локальный скриншот $value — загрузи его: agents/pipeline attach --file $value" ;;
     esac
     shot_labels+=("$label"); shot_urls+=("$value")
   done
@@ -2047,7 +2225,7 @@ cmd_proof() {
     if [[ "$pair" == *=* ]]; then label="${pair%%=*}"; value="${pair#*=}"; else label="Видео"; value="$pair"; fi
     case "$value" in
       http://*|https://*) : ;;
-      *) warn "proof: локальное видео $value — приложи его к комментарию через --attach." ;;
+      *) warn "proof: локальное видео $value — загрузи его: agents/pipeline attach --file $value" ;;
     esac
     video_urls+=("$value"); video_labels+=("$label")
   done
@@ -2124,7 +2302,7 @@ cmd_proof() {
       for trace in "${traces[@]}"; do
         case "$trace" in
           http://*|https://*) printf -- '- [trace](%s)\n' "$trace" ;;
-          *) printf -- '- `%s`\n' "$trace"; warn "proof: локальный trace $trace — приложи его через --attach." ;;
+          *) printf -- '- `%s`\n' "$trace"; warn "proof: локальный trace $trace — загрузи его: agents/pipeline attach --file $trace" ;;
         esac
       done
       printf '\n'
@@ -2158,10 +2336,59 @@ cmd_proof() {
     local commands
     commands=$(verify_lines "$body" | grep -v 'proof' || true)
     if [[ "$needs_run" == 1 && -n "$commands" ]]; then
-      printf '## Как проверить\n\nЗапусти команды и сверь результат с Acceptance criteria.\n\n```powershell\n%s\n```\n\n' "$commands"
+      printf '## Как проверить\n\nЗапусти команды и сверь результат с Acceptance criteria.\n\n```text\n%s\n```\n\n' "$commands"
     fi
   } >"$out"
   printf '%s\n' "$out"
+}
+
+# ---------------------------------------------------------------------------
+# media attachments
+# ---------------------------------------------------------------------------
+
+# Upload proof media to a dedicated branch and print raw URLs. GitHub has no
+# public `gh ... --attach`; committing the asset to a non-protected branch is
+# the supported mechanism that works from any gh release.
+cmd_attach() {
+  local branch="${TEMP_SLUG}-assets" json=0
+  local -a files=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --file) files+=("$2"); shift 2 ;;
+      --branch) branch="$2"; shift 2 ;;
+      --json) json=1; shift ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) die "attach: неизвестный флаг $1" ;;
+    esac
+  done
+  ((${#files[@]})) || die "attach: нужен --file"
+  local slug base_sha payload file name path encoded url
+  slug=$(repo_slug) || die "attach: не удалось определить репозиторий."
+  base_sha=""
+  if ! gh api "repos/$slug/branches/$branch" >/dev/null 2>&1; then
+    base_sha=$(gh api "repos/$slug/git/ref/heads/${DEFAULT_BRANCH:-main}" --jq '.object.sha' 2>/dev/null) \
+      || die "attach: не удалось прочитать ${DEFAULT_BRANCH:-main}."
+    payload=$(jq -n --arg ref "refs/heads/$branch" --arg sha "$base_sha" '{ref:$ref,sha:$sha}')
+    gh api -X POST "repos/$slug/git/refs" --input - <<<"$payload" >/dev/null \
+      || die "attach: не удалось создать ветку $branch."
+  fi
+  local -a urls=()
+  for file in "${files[@]}"; do
+    [[ -f "$file" ]] || die "attach: нет файла $file"
+    name=$(basename "$file" | tr ' ' '-' | tr -cd '[:alnum:]._-')
+    path="proof/$(date -u +%Y%m%dT%H%M%SZ)-${RANDOM}-$name"
+    encoded=$(base64 <"$file" | tr -d '\n')
+    payload=$(jq -n --arg message "proof: $name" --arg content "$encoded" --arg branch "$branch" \
+      '{message:$message,content:$content,branch:$branch}')
+    gh api -X PUT "repos/$slug/contents/$path" --input - <<<"$payload" >/dev/null \
+      || die "attach: не удалось загрузить $file."
+    url="https://raw.githubusercontent.com/$slug/$branch/$path"
+    urls+=("$url")
+    [[ "$json" != 1 ]] && printf '%s\n' "$url"
+  done
+  if [[ "$json" == 1 ]]; then
+    printf '%s\n' "$(printf '%s\n' "${urls[@]}" | jq -R -s 'split("\n") | map(select(length > 0))')"
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -2211,9 +2438,8 @@ cmd_roadmap() {
       scope=$(section "$body" Scope Границы | parse_scope | paste -sd$'\n' -)
       CHILDREN[$parent]+="$number|$closed|$state|$claimed|$scope"$'\n'
     fi
-  done < <(gh issue list --state all --limit 1000 \
-      --json number,title,body,state,labels,url,parent,blockedBy,milestone "${REPO_ARGS[@]}" \
-      | jq -c '.[]')
+  done < <(GH_ISSUE_FIELDS="$ISSUE_FIELDS_STATE,milestone" GH_ISSUE_LIMIT=1000 \
+      gh_issue_list all | jq -c '.[]')
 
   local -A WAVES=() VISITING=()
   assign_wave() {
@@ -2412,15 +2638,11 @@ cmd_pr_guard() {
     return 1
   fi
   local issue
-  issue=$(gh issue view "$issue_number" --json body,labels,state,title,comments 2>/dev/null) \
+  issue=$(gh_issue_view "$issue_number" "$ISSUE_FIELDS_STATE") \
     || { echo "::error::Не удалось прочитать issue #$issue_number"; return 1; }
-  local labels is_epic
-  labels=$(jq -r '.labels[]?.name' <<<"$issue")
-  is_epic=0; grep -Fxq kind:epic <<<"$labels" && is_epic=1
-  local issue_body issue_type
-  issue_body=$(jq -r '.body // ""' <<<"$issue")
-  issue_type=$(gh issue view "$issue_number" --json issueType --jq '.issueType.name // ""' 2>/dev/null || true)
-  load_verdict "$(jq -c '.comments // []' <<<"$issue")"
+  load_task_with_prs "$issue"
+  local labels="$T_LABELS" is_epic="$T_IS_EPIC"
+  local issue_body="$T_BODY" issue_type="$T_ISSUE_TYPE"
 
   if [[ "$is_epic" == 1 ]]; then
     warnings+=("PR эпика: проверены ветка, поля, защищённые пути, ассеты и секреты; Scope детей проверяется в их PR.")
@@ -2438,8 +2660,8 @@ cmd_pr_guard() {
   for name in "${required[@]}"; do
     [[ -n "$(section_key "$issue_body" "$name")" ]] || failures+=("В issue #$issue_number пустое поле \`$name\`.")
   done
-  if [[ "$is_epic" != 1 ]] && ! grep -Eq '^state:(ready|review)$' <<<"$labels"; then
-    failures+=("Issue #$issue_number не в работе: нет state:ready/claimed/review (сейчас $(sort <<<"$labels" | paste -sd, -)).")
+  if [[ "$is_epic" != 1 ]] && ! grep -Eq '^state:(ready|review|fix|approved)$' <<<"$labels"; then
+    failures+=("Issue #$issue_number не в работе: нет state:ready/review/fix/approved (сейчас $(sort <<<"$labels" | paste -sd, -)).")
   fi
   grep -Fxq needs-human <<<"$labels" && warnings+=("Issue #$issue_number помечен needs-human.")
   local verify_problem; verify_problem=$(verify_evidence "$body")
@@ -2462,14 +2684,15 @@ cmd_pr_guard() {
         else print s "\t" $NF }'); then
     failures+=("Не удалось получить diff: origin/$base...HEAD")
   fi
-  local -a scope_failures=() protected_failures=() asset_failures=()
+  local -a scope_failures=() protected_failures=() asset_failures=() scope_arr=()
+  mapfile -t scope_arr < <(printf '%s\n' "$scope" | awk 'NF')
   local status path
   while IFS=$'\t' read -r status path; do
     [[ -z "$path" ]] && continue
     if is_build_artifact "$path"; then
       failures+=("В diff попал артефакт сборки: $path"); continue
     fi
-    if [[ -n "$scope" ]] && ! allowed "$path" $scope; then
+    if ((${#scope_arr[@]})) && ! allowed "$path" "${scope_arr[@]}"; then
       scope_failures+=("Файл вне Scope: \`$path\`")
     fi
     is_protected "$path" && protected_failures+=("Изменён защищённый файл пайплайна: \`$path\`")
@@ -2485,7 +2708,7 @@ cmd_pr_guard() {
   local override=0
   if [[ -n "$number" ]]; then
     local pr_labels
-    pr_labels=$(gh pr view "$number" --json labels --jq '.labels[].name' 2>/dev/null || true)
+    pr_labels=$(gh pr view "$number" --json labels --jq '.labels[].name' "${REPO_ARGS[@]}" 2>/dev/null || true)
     grep -Fxq scope:override <<<"$pr_labels" && override=1
   fi
   if [[ "$override" == 1 ]]; then
@@ -2709,16 +2932,17 @@ router_prompt() {
   local slug="$1" root="$2"
   printf '%s\n' \
     "Ты pipeline router OpenPipeline. Событие GitHub issues: action, label и номер issue возьми из события (body.action, body.label.name, body.issue.number). Репозиторий: $slug, рабочая папка $root." \
-    "Выбери ровно одну роль по событию:" \
+    "Сначала выполни детерминированные команды без LLM-сессии:" \
+    "- label=state:approved -> bash agents/pipeline merge --issue <N>" \
+    "- action=closed -> bash agents/pipeline epic-watch --issue <N>" \
+    "Только для остальных событий выбери ровно одну LLM-роль:" \
     "- action=labeled, label=state:ready -> author" \
     "- label=state:review -> reviewer" \
     "- label=state:fix -> fixer" \
-    "- label=state:approved -> merge" \
     "- label=state:epic-final -> finalizer" \
     "- label=state:rework -> planner" \
     "- label=state:escalated -> escalator" \
-    "- action=closed -> epic-watch" \
-    "Прочитай agents/<role>/role.md, agents/rules/agent-pipeline.md, agents/rules/events.md и skill роли. Сделай один переход этой роли. Не запускай другие роли. Если событие не про state:* или это не $slug — выйди без изменений." \
+    "LLM-роль читает agents/<role>/role.md, agents/rules/agent-pipeline.md, agents/rules/events.md и свой skill. Сделай один переход этой роли. Не запускай другие роли. Если событие не про state:* или это не $slug — выйди без изменений." \
     "Если роль не может завершить переход (ошибка, нет данных, тупик), выполни agents/pipeline fail <N> --note \"<причина>\" и заверши сессию. Не оставляй claim."
 }
 
@@ -2837,7 +3061,7 @@ orca_chain_test() {
     number="${url##*/}"; created=1
   else
     number="$issue"
-    labels=$(gh issue view "$number" --json labels --jq '.labels[].name' 2>/dev/null) || {
+    labels=$(gh issue view "$number" --json labels --jq '.labels[].name' "${REPO_ARGS[@]}" 2>/dev/null) || {
       say "Цепочка: issue #$number не найден."; return 1; }
     if grep -q '^claim:' <<<"$labels"; then
       say "Цепочка: #$number уже с claim, возьми другой issue."; return 1
@@ -2851,7 +3075,7 @@ orca_chain_test() {
   fi
 
   while (( waited < timeout )); do
-    labels=$(gh issue view "$number" --json labels --jq '.labels[].name' 2>/dev/null || true)
+    labels=$(gh issue view "$number" --json labels --jq '.labels[].name' "${REPO_ARGS[@]}" 2>/dev/null || true)
     claim=$(grep -m1 '^claim:' <<<"$labels" || true)
     [[ -n "$claim" ]] && break
     sleep 5
@@ -2900,20 +3124,21 @@ cmd_orca() {
   case "$sub" in
     check) cmd_orca_check "$@" ;;
     setup) cmd_orca_setup "$@" ;;
-    help|"") printf 'orca check | orca setup [--bot NAME] [--webhook-url URL] [--webhook-secret SECRET] [--test-issue N] [--skip-test] [--no-input]\n' ;;
+    help|"") printf 'orca check | orca setup [--bot NAME] [--webhook-url URL] [--webhook-secret SECRET] [--test-issue N|--test-chain] [--skip-test] [--no-input]\n' ;;
     *) die "orca: неизвестная подкоманда $sub" ;;
   esac
 }
 
 cmd_orca_setup() {
   local bot="pipeline" webhook_url="" webhook_secret="${PIPELINE_WEBHOOK_SECRET:-}"
-  local test_issue="" skip_test=0 no_input=0 timeout=180
+  local test_issue="" skip_test=0 no_input=0 timeout=180 test_chain=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --bot) bot="$2"; shift 2 ;;
       --webhook-url) webhook_url="$2"; shift 2 ;;
       --webhook-secret) webhook_secret="$2"; shift 2 ;;
       --test-issue) test_issue="$2"; shift 2 ;;
+      --test-chain) test_chain=1; shift ;;
       --skip-test) skip_test=1; shift ;;
       --no-input) no_input=1; shift ;;
       --timeout) timeout="$2"; shift 2 ;;
@@ -2980,6 +3205,10 @@ cmd_orca_setup() {
     say "Цепочка: проверка пропущена (--skip-test)."
     return 0
   fi
+  if [[ -z "$test_issue" && "$test_chain" != 1 ]]; then
+    say "Цепочка: пропущена — передай --test-issue N или --test-chain, чтобы запустить реальную роль."
+    return 0
+  fi
   orca_chain_test "$test_issue" "$timeout"
 }
 
@@ -3027,6 +3256,7 @@ main() {
     rules) cmd_rules "$@" ;;
     lessons) cmd_lessons "$@" ;;
     proof) cmd_proof "$@" ;;
+    attach) cmd_attach "$@" ;;
     verify) cmd_verify "$@" ;;
     roadmap) cmd_roadmap "$@" ;;
     pr-guard|pr_guard) cmd_pr_guard "$@" ;;

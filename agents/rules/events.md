@@ -33,7 +33,7 @@ state:escalated --escalator--> needs-human
 all children closed --epic-watch--> state:epic-final
 state:epic-final --finalizer--> needs-human
 needs-human --человек отклонил--> state:rework
-state:rework --planner--> state:epic-final
+state:rework --planner--> ожидание детей
 ```
 
 ## Триггеры
@@ -107,7 +107,7 @@ Sweep пропускает `needs-human`, задачи с claim, задачи, �
 
 ### Три раунда
 
-Reviewer считает раунды `review: changes` по `task-show`/`verdict_state`. На третьем вместо `state:fix` ставит:
+Reviewer считает раунды `review: changes` по комментариям issue и связанного PR (`agents/pipeline show <N> --json` → `verdict.rounds`). На третьем вместо `state:fix` ставит:
 
 ```bash
 agents/pipeline stage <N> escalated --note "три раунда не сошлись"
@@ -130,7 +130,7 @@ agents/pipeline stage <N> escalated --note "три раунда не сошли�
 
 Finalizer собирает PR и пруф, передаёт человеку и снимает `state:epic-final`. Повторный запуск обновляет существующий PR, второй не создаёт.
 
-Если человек отклонил финальный PR, он ставит `state:rework` на эпик (или это делает review-бот). Planner разбирает отзыв, заводит детей и возвращает эпик в `state:epic-final`.
+Если человек отклонил финальный PR, он ставит `state:rework` на эпик (или это делает review-бот). Planner разбирает отзыв и заводит детей, затем снимает `state:rework`; `state:epic-final` поставит `epic-watch`, когда новые дети закроются.
 
 ### Merge bot
 

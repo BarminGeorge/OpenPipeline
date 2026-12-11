@@ -15,7 +15,8 @@ assert_contains() {
   if [[ "$haystack" == *"$needle"* ]]; then ok; else bad "$label: [$haystack] does not contain [$needle]"; fi
 }
 
-TMP=$(mktemp -d)
+TMP="$ROOT/.tmp-eval.$$"
+rm -rf "$TMP"
 trap 'rm -rf "$TMP"' EXIT
 
 REPO="$TMP/repo"
@@ -23,6 +24,12 @@ ORIGIN="$TMP/origin.git"
 BIN="$TMP/bin"
 FIX="$TMP/fixtures"
 mkdir -p "$REPO" "$BIN" "$FIX"
+
+GIT_BIN=$(command -v git 2>/dev/null || command -v git.exe 2>/dev/null || true)
+if [[ -n "$GIT_BIN" && "$GIT_BIN" == *.exe ]]; then
+  printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$GIT_BIN" >"$BIN/git"
+  chmod +x "$BIN/git"
+fi
 
 cp -R "$ROOT/agents" "$ROOT/.github" "$ROOT/pipeline.config.json" "$REPO/"
 cp "$ROOT/tests/fake-gh" "$BIN/gh"
@@ -37,8 +44,8 @@ git config user.name eval
 git config core.autocrlf false
 git add -A
 git commit -qm "init"
-git init -q --bare "$ORIGIN"
-git remote add origin "$ORIGIN"
+git init -q --bare ../origin.git
+git remote add origin ../origin.git
 git push -qu origin main
 
 BODY='### Goal

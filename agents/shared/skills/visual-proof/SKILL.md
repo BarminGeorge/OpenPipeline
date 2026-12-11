@@ -52,29 +52,32 @@ description: Собирает визуальную приёмку как GitHub-
 
 ## Сборка
 
-`gh` с `--attach` загружает локальный файл в комментарий и переписывает ссылку в теле на URL. Локальный путь в теле — относительно файла пруфа.
+Стандартный `gh` не умеет `--attach`. Локальный файл загружает
+`agents/pipeline attach --file <путь>`: команда кладёт его в ветку
+`<temp_slug>-assets` и печатает raw URL. Вставь этот URL в markdown-пруф.
 
 ```bash
 # Архитектура: mermaid-схема
 agents/pipeline proof --issue 10 --base origin/main --mermaid arch=docs/architecture.mmd
 
-# UI: пара before/after и trace; gh загрузит файлы в комментарий
+# UI: пара before/after и trace; сначала загрузи файлы, потом собери пруф
 agents/shared/scripts/capture.sh --mode shot --url http://localhost:3000 --out before.png
 agents/shared/scripts/capture.sh --mode shot --url http://localhost:3000 --full-page --out after.png
 agents/shared/scripts/capture.sh --mode trace --url http://localhost:3000 --out trace.zip
+before_url=$(agents/pipeline attach --file before.png)
+after_url=$(agents/pipeline attach --file after.png)
+trace_url=$(agents/pipeline attach --file trace.zip)
 agents/pipeline proof --issue 42 --base origin/main \
-  --shot before=before.png --shot after=after.png --trace trace.zip \
+  --shot "before=$before_url" --shot "after=$after_url" --trace "$trace_url" \
   --out "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/42.md"
-gh pr comment <PR> --body-file "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/42.md" \
-  --attach before.png --attach after.png --attach trace.zip
+gh pr comment <PR> --body-file "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/42.md"
 
 # UI с движением: видео или GIF вместо набора скриншотов
 mkdir -p "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof"
 agents/shared/scripts/capture.sh --mode video --url http://localhost:3000 --out demo.webm
-agents/pipeline proof --issue 42 --base origin/main --video after=demo.webm \
+video_url=$(agents/pipeline attach --file demo.webm)
+agents/pipeline proof --issue 42 --base origin/main --video "after=$video_url" \
   --out "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/42.md"
-gh pr comment <PR> --body-file "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/42.md" \
-  --attach "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/demo.webm"
 
 # Внешний URL: превью или готовое вложение
 agents/pipeline proof --issue 42 --base origin/main --shot after=https://github.com/.../image.png

@@ -36,17 +36,23 @@ headers.x-github-event = issues
 body.action in labeled,closed
 ```
 
-`pick` передаёт в промпт `body.action`, `body.label.name`, `body.issue.number`, `body.issue.title` и `body.repository.full_name`. Промпт выбирает ровно одну роль по метке и проверяет репозиторий:
+`pick` передаёт в промпт `body.action`, `body.label.name`, `body.issue.number`, `body.issue.title` и `body.repository.full_name`. Роутер сначала выполняет детерминированные команды, не открывая LLM-сессию:
+
+```text
+state:approved -> bash agents/pipeline merge --issue <N>
+closed         -> bash agents/pipeline epic-watch --issue <N>
+```
+
+LLM-роль выбирается только для остальных меток (файлы `agents/merge/role.md` и
+`agents/epic-watch/role.md` не существуют и не нужны):
 
 ```text
 state:ready -> author
 state:review -> reviewer
 state:fix -> fixer
-state:approved -> merge
 state:epic-final -> finalizer
 state:rework -> planner
 state:escalated -> escalator
-closed -> epic-watch
 ```
 
 Бот работает под аккаунтом человека. GitHub webhook добавляется через `gh api` на `issues`; повторный setup обновляет тот же hook, а не создаёт второй.
@@ -73,9 +79,9 @@ orca automations create \
 
 ## Проверка цепочки
 
-`orca setup` создаёт тестовый issue с `state:ready` и ждёт `claim:*`. После появления claim команда снимает тестовые метки и закрывает issue. Проверку можно направить на свой issue (`--test-issue <N>`) или пропустить (`--skip-test`).
+`orca setup` по умолчанию не запускает живую роль: тестовый issue создаётся только с `--test-chain`, а существующий можно указать `--test-issue <N>`. Это защищает от случайного коммита/ветки, пока setup ждёт `claim:*`. После появления claim команда снимает тестовые метки и закрывает issue. Пропустить проверку совсем — `--skip-test`.
 
-Тест запускает настоящую роль: author может начать работу. Для проверки инфраструктуры этого достаточно, для спокойного вечера используй `--skip-test`.
+С `--test-chain` тест запускает настоящую роль: author может начать работу. Для проверки инфраструктуры без этого используй `--skip-test`.
 
 ## Ручной запуск
 

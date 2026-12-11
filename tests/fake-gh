@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 # Offline gh stub for tests. Answers from $FAKE_GH_DIR.
+#
+# The stub intentionally validates the flags and --json fields that the real
+# GitHub CLI supports. A pipeline change that invents `--add-blocked-by`,
+# `--attach`, `issueType` or another non-existent field fails here instead of
+# only on a live repository.
 set -o pipefail
 
 DIR="${FAKE_GH_DIR:?}"
@@ -8,54 +13,184 @@ args=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --jq) JQ="$2"; shift 2 ;;
+    --repo|-R) shift 2 ;;
+    --repo=*|-R=*) shift ;;
     *) args+=("$1"); shift ;;
   esac
 done
 set -- "${args[@]+"${args[@]}"}"
+
+die() { printf 'gh: %s\n' "$*" >&2; exit 1; }
+
+emit_json() {
+  local json="$1"
+  if [[ -n "$JQ" ]]; then printf '%s\n' "$json" | jq -r "$JQ"; else printf '%s\n' "$json"; fi
+}
 
 emit() {
   local file="$1"
   if [[ -f "$file" ]]; then
     if [[ -n "$JQ" ]]; then jq -r "$JQ" "$file"; else cat "$file"; fi
   else
-    if [[ -n "$JQ" ]]; then printf '{}\n' | jq -r "$JQ" 2>/dev/null || true
-    else printf '{}\n'; fi
+    emit_json '{}'
   fi
 }
+
+fixture_issue() {
+  local n="$1" f out
+  if [[ -f "$DIR/issue-$n.json" ]]; then cat "$DIR/issue-$n.json"; return 0; fi
+  for f in "$DIR"/issues-*.json; do
+    [[ -f "$f" ]] || continue
+    out=$(jq -c --argjson n "$n" '.[]? | select(.number == $n)' "$f" 2>/dev/null | head -1)
+    if [[ -n "$out" ]]; then printf '%s\n' "$out"; return 0; fi
+  done
+  printf '{}\n'
+}
+
+validate_fields() {
+  local what="$1" allowed="$2" fields="$3" field
+  while IFS= read -r field; do
+    [[ -z "$field" ]] && continue
+    [[ ",$allowed," == *",$field,"* ]] \
+      || die "Unknown JSON field: \"$field\" (gh $what). Проверь официальный набор полей."
+  done < <(printf '%s\n' "$fields" | tr ',' '\n')
+}
+
+ISSUE_FIELDS="assignees,author,body,closed,closedAt,comments,createdAt,id,isPinned,labels,milestone,number,parent,projectCards,projectItems,reactionGroups,state,stateReason,subIssues,title,type,updatedAt,url"
+PR_FIELDS="assignees,author,baseRefName,body,closed,closedAt,comments,createdAt,headRefName,headRefOid,id,isCrossRepository,isDraft,labels,maintainerCanModify,mergeStateStatus,mergeable,number,potentialMergeCommit,reviewDecision,reviewRequests,reviews,state,statusCheckRollup,title,updatedAt,url"
 
 cmd="${1:-}"; shift || true
 case "$cmd" in
   issue)
     sub="${1:-}"; shift || true
     case "$sub" in
-      view) emit "$DIR/issue-${1:-0}.json" ;;
+      view)
+        number="${1:-0}"; shift || true
+        fields=""
+        while [[ $# -gt 0 ]]; do
+          case "$1" in
+            --json) fields="$2"; shift 2 ;;
+            --jq) JQ="$2"; shift 2 ;;
+            *) shift ;;
+          esac
+        done
+        [[ -n "$fields" ]] || die "issue view: нужен --json"
+        validate_fields "issue view" "$ISSUE_FIELDS" "$fields"
+        emit "$DIR/issue-$number.json"
+        ;;
       list)
         state=""
+        fields=""
         while [[ $# -gt 0 ]]; do
-          case "$1" in --state) state="$2"; shift 2 ;; *) shift ;; esac
+          case "$1" in
+            --state) state="$2"; shift 2 ;;
+            --json) fields="$2"; shift 2 ;;
+            --jq) JQ="$2"; shift 2 ;;
+            *) shift ;;
+          esac
         done
-        emit "$DIR/issues-${state:-open}.json" ;;
-      edit) printf 'issue edit %s\n' "$*" >>"$DIR/actions" ;;
-      comment) printf 'issue comment %s\n' "$*" >>"$DIR/actions" ;;
-      close) printf 'issue close %s\n' "$*" >>"$DIR/actions" ;;
+        [[ -n "$fields" ]] || die "issue list: нужен --json"
+        validate_fields "issue list" "$ISSUE_FIELDS" "$fields"
+        emit "$DIR/issues-${state:-open}.json"
+        ;;
+      edit)
+        orig="$*"
+        number="${1:-0}"; shift || true
+        while [[ $# -gt 0 ]]; do
+          case "$1" in
+            --add-label|--remove-label|--add-assignee|--remove-assignee|--title|--body|--body-file|--milestone|--add-sub-issue|--remove-sub-issue|--type)
+              shift 2 ;;
+            --add-blocked-by|--blocked-by|--parent|--attach)
+              die "gh issue edit не поддерживает $1; используй gh api или agents/pipeline."
+              ;;
+            *) die "gh issue edit: неизвестный флаг $1" ;;
+          esac
+        done
+        printf 'issue edit %s\n' "$orig" >>"$DIR/actions"
+        ;;
+      comment)
+        orig="$*"
+        number="${1:-0}"; shift || true
+        while [[ $# -gt 0 ]]; do
+          case "$1" in
+            --body|--body-file) shift 2 ;;
+            --attach) die "gh issue comment не поддерживает --attach; используй agents/pipeline attach." ;;
+            *) die "gh issue comment: неизвестный флаг $1" ;;
+          esac
+        done
+        printf 'issue comment %s\n' "$orig" >>"$DIR/actions"
+        ;;
+      close)
+        printf 'issue close %s\n' "$*" >>"$DIR/actions"
+        ;;
       create)
         printf 'issue create\n' >>"$DIR/actions"
-        jq -n '{number:700, title:"chain test", body:"", url:"https://x/700",
+        jq -n '{id:700000, number:700, title:"chain test", body:"", url:"https://x/700",
           state:"OPEN", updatedAt:"2026-01-01T00:00:00Z",
           labels:[{name:"state:ready"},{name:"claim:author"}], assignees:[],
           blockedBy:{nodes:[]}, parent:null, comments:[]}' >"$DIR/issue-700.json"
         printf 'https://x/700\n'
         ;;
+      *) die "gh issue: неизвестная подкоманда $sub" ;;
     esac
     ;;
   pr)
     sub="${1:-}"; shift || true
     case "$sub" in
-      view) emit "$DIR/pr-${1:-0}.json" ;;
-      list) emit "$DIR/prs.json" ;;
-      edit) printf 'pr edit %s\n' "$*" >>"$DIR/actions" ;;
-      comment) printf 'pr comment %s\n' "$*" >>"$DIR/actions" ;;
-      merge) printf 'pr merge %s\n' "$*" >>"$DIR/actions" ;;
+      view)
+        number="${1:-0}"; shift || true
+        fields=""
+        while [[ $# -gt 0 ]]; do
+          case "$1" in
+            --json) fields="$2"; shift 2 ;;
+            --jq) JQ="$2"; shift 2 ;;
+            *) shift ;;
+          esac
+        done
+        [[ -n "$fields" ]] || die "pr view: нужен --json"
+        validate_fields "pr view" "$PR_FIELDS" "$fields"
+        emit "$DIR/pr-$number.json"
+        ;;
+      list)
+        fields=""
+        while [[ $# -gt 0 ]]; do
+          case "$1" in
+            --json) fields="$2"; shift 2 ;;
+            --jq) JQ="$2"; shift 2 ;;
+            *) shift ;;
+          esac
+        done
+        [[ -n "$fields" ]] || die "pr list: нужен --json"
+        validate_fields "pr list" "$PR_FIELDS" "$fields"
+        emit "$DIR/prs.json"
+        ;;
+      edit)
+        orig="$*"
+        number="${1:-0}"; shift || true
+        while [[ $# -gt 0 ]]; do
+          case "$1" in
+            --add-label|--remove-label|--add-assignee|--remove-assignee|--title|--body|--body-file) shift 2 ;;
+            *) die "gh pr edit: неизвестный флаг $1" ;;
+          esac
+        done
+        printf 'pr edit %s\n' "$orig" >>"$DIR/actions"
+        ;;
+      comment)
+        orig="$*"
+        number="${1:-0}"; shift || true
+        while [[ $# -gt 0 ]]; do
+          case "$1" in
+            --body|--body-file) shift 2 ;;
+            --attach) die "gh pr comment не поддерживает --attach; используй agents/pipeline attach." ;;
+            *) die "gh pr comment: неизвестный флаг $1" ;;
+          esac
+        done
+        printf 'pr comment %s\n' "$orig" >>"$DIR/actions"
+        ;;
+      merge)
+        printf 'pr merge %s\n' "$*" >>"$DIR/actions"
+        ;;
+      *) die "gh pr: неизвестная подкоманда $sub" ;;
     esac
     ;;
   label)
@@ -63,38 +198,111 @@ case "$cmd" in
     case "$sub" in
       list) emit "$DIR/labels-remote.json" ;;
       create|delete) printf 'label %s %s\n' "$sub" "$*" >>"$DIR/actions" ;;
+      *) die "gh label: неизвестная подкоманда $sub" ;;
     esac
     ;;
   repo) emit "$DIR/repo.json" ;;
   api)
-    args="$*"
-    case "$args" in
+    orig="$*"
+    method="GET"; graphql=0; path=""; query=""; owner=""; name=""; number_var=""; issue_id=""; input=""
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --jq) JQ="$2"; shift 2 ;;
+        -X|--method) method="${2^^}"; shift 2 ;;
+        -f|--raw-field|-F|--field)
+          case "$2" in
+            query=*) query="${2#query=}" ;;
+            owner=*) owner="${2#owner=}" ;;
+            name=*) name="${2#name=}" ;;
+            number=*) number_var="${2#number=}" ;;
+            issue_id=*) issue_id="${2#issue_id=}" ;;
+          esac
+          shift 2 ;;
+        --input) shift; if [[ "${1:-}" == "-" ]]; then input=$(cat); shift; fi ;;
+        --paginate|--silent) shift ;;
+        -H|--header) shift 2 ;;
+        graphql) graphql=1; shift ;;
+        *) path="$1"; shift ;;
+      esac
+    done
+    if [[ -z "$issue_id" && -n "$input" ]]; then
+      issue_id=$(jq -r '.issue_id // empty' <<<"$input" 2>/dev/null || true)
+    fi
+    if [[ "$graphql" == 1 ]]; then
+      meta_for() {
+        local n="$1"
+        fixture_issue "$n" | jq -c '{parent:(.parent // null), issueType:(.issueType // null), blockedBy:(.blockedBy // {nodes:[]})}'
+      }
+      repo_obj='{}'
+      if [[ "$query" == *'issue(number:$number)'* ]]; then
+        repo_obj=$(jq -n --argjson issue "$(meta_for "${number_var:-0}")" '{issue:$issue}')
+      else
+        while IFS= read -r alias; do
+          [[ -z "$alias" ]] && continue
+          al="${alias%%:*}"
+          n=$(sed -E 's/.*number: *([0-9]+).*/\1/' <<<"$alias")
+          repo_obj=$(jq -c --arg a "$al" --argjson v "$(meta_for "$n")" '.[$a] = $v' <<<"$repo_obj")
+        done < <(grep -oE 'i[0-9]+: *issue\(number: *[0-9]+\)' <<<"$query" || true)
+      fi
+      emit_json "$(jq -cn --argjson repo "$repo_obj" '{data:{repository:$repo}}')"
+      exit 0
+    fi
+    case "$path" in
       *"/hooks"*)
-        method="GET"
-        case "$args" in *"-X POST"*|*"--method POST"*) method="POST" ;; esac
-        case "$args" in *"-X PATCH"*|*"--method PATCH"*) method="PATCH" ;; esac
-        if [[ "$method" == "GET" ]]; then
-          if [[ -f "$DIR/hooks.json" ]]; then emit "$DIR/hooks.json"; else printf '[]\n'; fi
-          exit 0
-        fi
-        if [[ "$method" == "PATCH" ]]; then
-          hook=$(printf '%s\n' "$args" | sed -nE 's#.*repos/[^ ]+/hooks/([0-9]+).*#\1#p')
-          printf 'hook patch %s %s\n' "$hook" "$args" >>"$DIR/actions"
-          printf '{}\n'
-          exit 0
-        fi
-        url=$(printf '%s\n' "$args" | sed -nE 's#.*config\[url\]=([^ ]+).*#\1#p')
-        printf 'hook create %s\n' "$args" >>"$DIR/actions"
-        jq -n --arg url "$url" '[{id:501, active:true, config:{url:$url}, events:["issues"]}]' >"$DIR/hooks.json"
-        if [[ -n "$JQ" ]]; then
-          printf '{"id":501}\n' | jq -r "$JQ"
+        case "$method" in
+          GET)
+            if [[ -f "$DIR/hooks.json" ]]; then emit "$DIR/hooks.json"; else printf '[]\n'; fi
+            ;;
+          PATCH)
+            hook=$(sed -nE 's#.*repos/[^ ]+/hooks/([0-9]+).*#\1#p' <<<"$path")
+            printf 'hook patch %s %s\n' "$hook" "$orig" >>"$DIR/actions"
+            emit_json '{}'
+            ;;
+          POST)
+            url=$(printf '%s\n' "$orig" | sed -nE 's#.*config\[url\]=([^ ]+).*#\1#p')
+            [[ -z "$url" ]] && url="https://example/hook"
+            printf 'hook create\n' >>"$DIR/actions"
+            jq -n --arg url "$url" '[{id:501, active:true, config:{url:$url}, events:["issues"]}]' >"$DIR/hooks.json"
+            emit_json '{"id":501}'
+            ;;
+          *) emit_json '{}' ;;
+        esac
+        ;;
+      *"/dependencies/blocked_by"*)
+        n=$(sed -nE 's#.*/issues/([0-9]+)/dependencies/blocked_by.*#\1#p' <<<"$path")
+        if [[ "$method" == "POST" ]]; then
+          printf 'dependency add %s issue_id %s\n' "$n" "${issue_id:-}" >>"$DIR/actions"
+          emit_json '{}'
         else
-          printf '{"id":501}\n'
+          emit_json "$(fixture_issue "$n" | jq -c '[.blockedBy.nodes[]? | {id:(.number * 1000), number:.number, state:.state}]')"
         fi
+        ;;
+      *"/parent"*)
+        n=$(sed -nE 's#.*/issues/([0-9]+)/parent.*#\1#p' <<<"$path")
+        emit_json "$(fixture_issue "$n" | jq -c 'if .parent then {number:.parent.number} else {} end')"
+        ;;
+      *"/sub_issues"*)
+        n=$(sed -nE 's#.*/issues/([0-9]+)/sub_issues.*#\1#p' <<<"$path")
+        emit_json "$(jq -c --argjson n "$n" '[.[]? | select(.parent.number == $n) | {number, state}]' <<<"$(cat "$DIR"/issues-*.json 2>/dev/null | jq -s 'add // []')")"
+        ;;
+      *"/branches/"*)
+        # Branch does not exist unless the fixture says so.
+        if [[ -f "$DIR/branches.json" ]]; then emit "$DIR/branches.json"; else exit 1; fi
+        ;;
+      *"/git/ref/heads/"*)
+        emit_json '{"object":{"sha":"deadbeef"}}'
+        ;;
+      *"/git/refs"*) emit_json '{}' ;;
+      *"/contents/"*) emit_json '{}' ;;
+      *"/issues/"*)
+        n=$(sed -nE 's#.*/issues/([0-9]+).*#\1#p' <<<"$path")
+        if [[ "$method" == "PATCH" ]]; then printf 'issue patch %s\n' "$n" >>"$DIR/actions"; emit_json '{}'; exit 0; fi
+        emit_json "$(fixture_issue "$n" | jq -c '{id:(.id // (.number * 1000)), number,
+          type:(.issueType // {name:""}), parent_issue_url:(if .parent then ("https://x/" + (.parent.number|tostring)) else null end)}')"
         ;;
       *) emit "$DIR/api.json" ;;
     esac
     ;;
   project) printf '{}\n' ;;
-  *) : ;;
+  *) die "gh: неизвестная команда ${cmd:-<пусто>}" ;;
 esac

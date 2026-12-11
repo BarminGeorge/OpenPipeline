@@ -24,11 +24,12 @@ jobs:
           fetch-depth: 0
           path: pr
 
-      # The guard script itself is taken from the trusted base branch, so a PR
-      # cannot weaken the checks by editing agents/pipeline in place.
+      # The guard script itself is taken from the repository's default branch,
+      # not from the PR target: a child PR targets its epic branch, and the
+      # epic branch must not be able to weaken the guard for its children.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.base_ref }}
+          ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 1
           path: trusted
 

@@ -9,7 +9,7 @@ description: Собирает финальный PR ветки эпика и mar
 
 ```bash
 gh issue view <эпик> --json state,labels
-gh issue list --state open --limit 200 --json number,parent
+agents/pipeline children <эпик> --json
 ```
 
 Все дети закрыты? Нет — сними `state:epic-final` и заверши сессию.
@@ -28,7 +28,7 @@ PR уже есть — обновляй тело и комментарий с п
 ## Пруф
 
 ```bash
-agents/pipeline proof --issue <эпик> --base origin/main --out "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/<эпик>.md"
+agents/pipeline proof --issue <эпик> --out "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/<эпик>.md"
 ```
 
 Пруф показывает Goal эпика, итоговый diff и приёмку (skill `visual-proof`). Опубликуй его комментарием к PR.
@@ -45,6 +45,7 @@ gh pr create --base main --head epic/<N>-<slug> --title "..." --body-file <body.
 
 ```bash
 agents/pipeline pr-human <PR> --note "финальный PR эпика #<эпик>: <что смотреть>"
+agents/pipeline human <эпик> --note "финальный PR #<PR> ждёт человека"
 gh issue edit <эпик> --remove-label state:epic-final
 ```
 
