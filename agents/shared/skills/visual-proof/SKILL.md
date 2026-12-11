@@ -13,6 +13,7 @@ description: Собирает визуальную приёмку как GitHub-
 |---------------|-------------|
 | UI, статичное состояние | Скриншот реального изменения; URL в пруфе. Если «до» нет — один скриншот. |
 | UI, движение или сценарий | Видео или GIF: анимация, переход, drag, несколько шагов, тайминг. Прикрепи к PR и дай URL. |
+| UI, сложный сценарий | Trace и видео/GIF: состояния, ошибки, сеть, шаги. Trace приложи файлом. |
 | CLI, API, логика | Таблица «вход → ожидаемо/фактически» и лог `Verify`. |
 | Данные и ассеты | Ссылка на артефакт в репозитории и метаданные. |
 | Архитектура/рефактор | Mermaid-схема и delta изменённых путей; не скриншот. |
@@ -57,21 +58,23 @@ description: Собирает визуальную приёмку как GitHub-
 # Архитектура: mermaid-схема
 agents/pipeline proof --issue 10 --base origin/main --mermaid arch=docs/architecture.mmd
 
-# UI: скриншот рядом с пруфом; gh загрузит его в комментарий
-mkdir -p "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof"
-cp after.png "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/"
-agents/pipeline proof --issue 42 --base origin/main --shot after=after.png \
+# UI: пара before/after и trace; gh загрузит файлы в комментарий
+agents/shared/scripts/capture.sh --mode shot --url http://localhost:3000 --out before.png
+agents/shared/scripts/capture.sh --mode shot --url http://localhost:3000 --full-page --out after.png
+agents/shared/scripts/capture.sh --mode trace --url http://localhost:3000 --out trace.zip
+agents/pipeline proof --issue 42 --base origin/main \
+  --shot before=before.png --shot after=after.png --trace trace.zip \
   --out "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/42.md"
 gh pr comment <PR> --body-file "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/42.md" \
-  --attach "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/after.png"
+  --attach before.png --attach after.png --attach trace.zip
 
 # UI с движением: видео или GIF вместо набора скриншотов
 mkdir -p "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof"
-cp demo.mp4 "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/"
-agents/pipeline proof --issue 42 --base origin/main --video after=demo.mp4 \
+agents/shared/scripts/capture.sh --mode video --url http://localhost:3000 --out demo.webm
+agents/pipeline proof --issue 42 --base origin/main --video after=demo.webm \
   --out "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/42.md"
 gh pr comment <PR> --body-file "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/42.md" \
-  --attach "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/demo.mp4"
+  --attach "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/demo.webm"
 
 # Внешний URL: превью или готовое вложение
 agents/pipeline proof --issue 42 --base origin/main --shot after=https://github.com/.../image.png

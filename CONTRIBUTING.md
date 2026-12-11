@@ -13,7 +13,7 @@ https://github.com/BarminGeorge/OpenPipeline
 Так улучшение попадёт во все проекты, а не останется в одном форке.
 
 1. Форкни репозиторий и создай ветку.
-2. Внеси изменение и прогони проверки: `bash -n agents/lib.sh agents/pipeline install.sh tests/run.sh agents/sandbox/run.sh`, `bash tests/run.sh`, `agents/pipeline check-docs`, `agents/pipeline check-skills`, `agents/pipeline check-rules`, `agents/pipeline rules --check`, `agents/pipeline lessons --check`.
+2. Внеси изменение и прогони проверки: `bash -n agents/lib.sh agents/pipeline install.sh tests/run.sh agents/sandbox/run.sh agents/shared/scripts/capture.sh`, `bash tests/run.sh`, `agents/pipeline check-docs`, `agents/pipeline check-skills`, `agents/pipeline check-rules`, `agents/pipeline rules --check`, `agents/pipeline lessons --check`.
 3. Открой PR: что меняется и зачем.
 4. Если PR сделать нельзя — создай issue с diff или описанием.
 

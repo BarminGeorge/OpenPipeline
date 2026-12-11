@@ -85,8 +85,8 @@ body:
         Скриншоты — только для реального визуального изменения; схемы — mermaid.
       placeholder: |
         visual
-        agents/pipeline proof --issue 42 --base origin/main --mermaid arch=docs/architecture.mmd
-        ${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/42.md: отрендеренный Goal, mermaid-схема, diff с подсветкой; постится комментарием к PR.
+        agents/pipeline proof --issue 42 --base origin/main --shot before=before.png --shot after=after.png --trace trace.zip
+        ${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/42.md: отрендеренный Goal, before/after, trace, diff; постится комментарием к PR.
     validations:
       required: true
 
