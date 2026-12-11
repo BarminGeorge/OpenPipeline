@@ -39,3 +39,6 @@ jobs:
 
       - name: roles
         run: agents/pipeline check-rules
+
+      - name: rules
+        run: agents/pipeline rules --check

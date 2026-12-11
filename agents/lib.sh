@@ -514,6 +514,38 @@ merge_decision() {
 }
 
 # ---------------------------------------------------------------------------
+# state machine rules
+# ---------------------------------------------------------------------------
+
+RULES_FILE="${PIPELINE_ROOT}/agents/rules/state-machine.json"
+RULES_START='<!-- pipeline:rules:start -->'
+RULES_END='<!-- pipeline:rules:end -->'
+
+rules_render() {
+  [[ -f "$RULES_FILE" ]] || { printf 'error: нет %s\n' "$RULES_FILE" >&2; return 1; }
+  jq -r '
+    "## Состояния\n\n| метка | смысл | кто ставит |\n|---|---|---|",
+    (.states[] | "| `\(.label)` | \(.meaning) | \(.by) |"),
+    "",
+    "## Переходы\n\n```text",
+    (.transitions[] | "\(.from) --\(.by)--> \(.to)"),
+    "```",
+    "",
+    "## Триггеры\n\n| событие | запускает | что делает |\n|---|---|---|",
+    (.triggers[] | "| \(.event) | \(.role) | \(.action) |")
+  ' "$RULES_FILE"
+}
+
+rules_block() {
+  local file="$1"
+  awk -v start="$RULES_START" -v end="$RULES_END" '
+    $0 == start { inside = 1; next }
+    $0 == end { inside = 0; next }
+    inside { print }
+  ' "$file"
+}
+
+# ---------------------------------------------------------------------------
 # misc presentation
 # ---------------------------------------------------------------------------
 

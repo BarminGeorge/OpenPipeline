@@ -2,6 +2,7 @@
 
 Оркестрация идёт через GitHub: метки — состояние, события — триггеры. Отдельного процесса, который раздаёт работу, нет.
 
+<!-- pipeline:rules:start -->
 ## Состояния
 
 | метка | смысл | кто ставит |
@@ -16,26 +17,42 @@
 | `state:escalated` | три раунда не сошлись, нужен escalator | reviewer |
 | `needs-human` | человек должен решить | escalator, роли и человек |
 
-Claim — отдельная метка поверх состояния: `claim:author`, `claim:reviewer`, `claim:fixer`. Она защищает от параллельного запуска и снимается на выходе.
-
 ## Переходы
 
 ```text
-triage --promote--> ready
-ready --author--> review
-ready --author visual--> direction draft (needs-human)
-direction draft --человек ok/changes--> ready
-review --reviewer approve--> approved
-review --reviewer changes--> fix
-fix --fixer--> review
-approved --merge bot--> closed
-review --3-й changes--> escalated
-escalated --escalator--> needs-human
-all children closed --epic-watch--> epic-final
-epic-final --finalizer--> needs-human
-needs-human --человек отклонил--> rework
-rework --planner--> epic-final
+state:triage --promote--> state:ready
+state:ready --author--> state:review
+state:ready --author visual--> direction draft
+direction draft --человек ok/changes--> state:ready
+state:review --reviewer approve--> state:approved
+state:review --reviewer changes--> state:fix
+state:fix --fixer--> state:review
+state:approved --merge bot--> closed
+state:review --third changes--> state:escalated
+state:escalated --escalator--> needs-human
+all children closed --epic-watch--> state:epic-final
+state:epic-final --finalizer--> needs-human
+needs-human --человек отклонил--> state:rework
+state:rework --planner--> state:epic-final
 ```
+
+## Триггеры
+
+| событие | запускает | что делает |
+|---|---|---|
+| state:ready | author | claim, код, PR, `state:review` |
+| state:review | reviewer | ревью, `state:approved` или `state:fix` |
+| state:fix | fixer | исправления, `state:review` |
+| state:approved | merge bot | `agents/pipeline merge --issue <N>` |
+| state:epic-final | finalizer | финальный PR и пруф, `needs-human` |
+| state:rework | planner | разбор отзыва и новые дети |
+| state:escalated | escalator | объяснение человеку, `needs-human` |
+| issue closed | epic-watch | `agents/pipeline epic-watch --issue <N>` |
+| needs-human | notifier | уведомление человеку |
+| расписание `*/5` | sweep | перезапуск текущих `state:*` без claim |
+<!-- pipeline:rules:end -->
+
+Claim — отдельная метка поверх состояния: `claim:author`, `claim:reviewer`, `claim:fixer`. Она защищает от параллельного запуска и снимается на выходе.
 
 Переход делает роль командой:
 
@@ -48,23 +65,6 @@ agents/pipeline stage <эпик> rework
 ```
 
 `stage` снимает старые `state:*` и `claim:*`, ставит новую метку и обновляет Project. В разделе «Критерии выхода» каждой роли эта команда обязательна.
-
-## Триггеры
-
-| событие | запускает | что делает |
-|---|---|---|
-| `state:ready` | author | claim, код, PR, `state:review` |
-| `state:review` | reviewer | ревью, `state:approved` или `state:fix` |
-| `state:fix` | fixer | исправления, `state:review` |
-| `state:approved` | merge bot | `agents/pipeline merge --issue <N>` |
-| `state:epic-final` | finalizer | финальный PR и пруф, `needs-human` |
-| `state:rework` | planner | разбор отзыва и новые дети |
-| `state:escalated` | escalator | объяснение человеку, `needs-human` |
-| issue closed | epic-watch | `agents/pipeline epic-watch --issue <N>` |
-| `needs-human` | notifier | уведомление человеку |
-| расписание `*/5` | sweep | перезапуск текущих `state:*` без claim |
-
-Настройка триггеров — в harness: Orca Bots, GitHub Actions или свой watcher. Примеры — `agents/harness/`.
 
 ## Sweep после простоя
 

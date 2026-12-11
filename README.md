@@ -19,15 +19,11 @@ flowchart LR
     H -->|"state:rework"| P
 ```
 
-1. `planner` отдельно строит карту на GitHub (эпики, Project, milestone `MVP`) и отдельно расписывает эпик на задачи.
-2. Роли делают переход и ставят следующий `state:*`: `ready → review → fix/approved`.
-3. Следующий бот запускается по метке, а не прямым вызовом из предыдущего шага.
-4. `merge bot` мержит `none` и подзадачи эпика; `visual` и финальный PR смотрит человек.
-5. Когда все дети закрыты, `epic-watch` ставит `state:epic-final`, finalizer собирает PR и пруф.
-6. После трёх раундов `review: changes` reviewer ставит `state:escalated`, escalator объясняет человеку, что осталось.
-7. У `Visual`-задачи человек сначала утверждает направление (`direction: ok`), затем автор реализует; без этого `stage review` не пройдёт.
+1. `planner` строит карту на GitHub (эпики, Project, milestone `MVP`) и расписывает эпик на задачи.
+2. Роль получает событие, делает один переход и ставит следующий `state:*`: `ready → review → fix/approved`. Следующий бот запускается по метке.
+3. `merge bot` мержит `none` и подзадачи эпика; `visual` и финальный PR смотрит человек. После трёх `review: changes` задача уходит в `state:escalated`.
 
-Состояние живёт в метках GitHub. Детали — [agents/rules/events.md](agents/rules/events.md), роли — [agents/README.md](agents/README.md).
+Полная машина состояний и триггеры — [agents/rules/events.md](agents/rules/events.md#переходы), роли — [agents/README.md](agents/README.md).
 
 ## Установка
 
@@ -75,17 +71,7 @@ pipeline.config.json
 
 ## Состояния и роли
 
-- `state:triage` — новая задача.
-- `state:ready` — можно брать `author`.
-- `state:review` — нужен `reviewer`.
-- `state:fix` — нужен `fixer`.
-- `state:approved` — нужен merge bot.
-- `state:epic-final` — нужен finalizer.
-- `state:rework` — planner разбирает отклонённый финальный PR.
-- `state:escalated` — три раунда не сошлись, нужен escalator.
-- `needs-human` — человек должен решить.
-
-Роль меняет состояние командой и этим закрывает свои критерии выхода:
+Состояния — метки `state:*` и `needs-human`; полный список, переходы и триггеры — [events.md](agents/rules/events.md#состояния). Роль меняет состояние командой и этим закрывает свои критерии выхода:
 
 ```bash
 agents/pipeline stage 12 review
@@ -103,6 +89,9 @@ agents/pipeline stage 12 escalated
 ## Команды
 
 - `agents/pipeline stage <N> <stage>` — сменить состояние.
+- `agents/pipeline brief <N> [--role R]` — компактный старт сессии: контракт, следующий шаг и файлы для чтения.
+- `agents/pipeline rules --check` — сверить таблицы состояний с `agents/rules/state-machine.json`; `--write` обновляет блок.
+- `agents/pipeline check-skills` и `agents/pipeline check-rules` — проверить метаданные скиллов и ссылки ролей.
 - `agents/pipeline fail <N> --note "<причина>"` — сбой роли: снять claim и позвать человека.
 - `agents/pipeline protect --apply` — правила защиты основной ветки (PR + проверки).
 - `agents/pipeline merge --issue <issue>` или `agents/pipeline merge --pr <PR>` — merge bot.
