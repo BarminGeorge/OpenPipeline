@@ -26,7 +26,7 @@ jobs:
         run: jq --version && gh --version
 
       - name: syntax
-        run: bash -n agents/lib.sh agents/pipeline install.sh tests/run.sh
+        run: bash -n agents/lib.sh agents/pipeline install.sh tests/run.sh agents/sandbox/run.sh
 
       - name: tests
         run: bash tests/run.sh

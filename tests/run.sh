@@ -270,9 +270,12 @@ assert_eq "your-github-login" "$(agents/pipeline config human)" "config human"
 assert_eq "main" "$(agents/pipeline config default_branch)" "config branch"
 assert_true "config json" jq -e '.protected_paths | index("agents/pipeline")' <<<"$(agents/pipeline config json)" >/dev/null
 
-for f in agents/lib.sh agents/pipeline install.sh tests/run.sh tests/fake-gh; do
+for f in agents/lib.sh agents/pipeline install.sh tests/run.sh tests/fake-gh agents/sandbox/run.sh; do
   if bash -n "$f"; then ok; else bad "syntax: $f"; fi
 done
+
+out=$(bash agents/sandbox/run.sh --check 2>/dev/null || true)
+assert_contains "$out" "docker:" "sandbox check"
 
 if agents/pipeline check-skills >/dev/null; then ok; else bad "check-skills"; fi
 if agents/pipeline check-rules >/dev/null; then ok; else bad "check-rules"; fi

@@ -17,6 +17,7 @@
 
 - [CONTRIBUTING.md](../CONTRIBUTING.md) — как отправить улучшение пайплайна в upstream.
 - [harness/README.md](../harness/README.md) — как запускать роли в разных harness.
+- [harness/sandbox.md](../harness/sandbox.md) — контейнер и worktree без домашней папки и секретов.
 
 ## Скиллы
 
