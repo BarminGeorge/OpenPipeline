@@ -178,7 +178,9 @@ main() {
       run_orca=1
     fi
     if [[ "$run_orca" == 1 ]]; then
-      setup_orca "$non_interactive" "$webhook_url" || true
+      if ! setup_orca "$non_interactive" "$webhook_url"; then
+        printf 'Orca: настройка не завершена — проект установлен, но боты/webhook не подключены. Повтори: agents/pipeline orca setup.\n' >&2
+      fi
     else
       printf 'Orca: пропущено — настрой вручную по agents/harness/orca.md.\n'
     fi
@@ -190,6 +192,7 @@ main() {
   printf '  # свои git-правила: agents/rules/git.project.md (--git-rules project)\n'
   printf '  # настрой harness по agents/harness/README.md\n'
   printf '  agents/pipeline labels --apply\n'
+  printf '  agents/pipeline protect --apply   # PR + pr-guard/CI на %s\n' "${BRANCH:-main}"
   printf '  agents/pipeline check-docs\n'
 }
 

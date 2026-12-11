@@ -155,6 +155,15 @@ assert_eq "" "$(none_violations 'visual' $'M\tsrc/app/map.py')" "visual allows c
 assert_eq "pending" "$(checks_state '{"statusCheckRollup":[{"status":"IN_PROGRESS"}]}')" "checks pending"
 assert_eq "failed" "$(checks_state '{"statusCheckRollup":[{"conclusion":"FAILURE"}]}')" "checks failed"
 assert_eq "ok" "$(checks_state '{"statusCheckRollup":[{"conclusion":"SUCCESS"}]}')" "checks ok"
+assert_eq "pending" "$(checks_state '{"statusCheckRollup":[]}')" "checks empty pending"
+assert_eq "pending" "$(checks_state '{}')" "checks missing pending"
+REQUIRE_CHECKS=false
+assert_eq "ok" "$(checks_state '{"statusCheckRollup":[]}')" "checks empty allowed"
+REQUIRE_CHECKS=true
+
+assert_eq "1767225600" "$(epoch_of 2026-01-01T00:00:00Z)" "epoch iso"
+assert_eq "1767225600" "$(epoch_of 2026-01-01T00:00:00.123Z)" "epoch fractional"
+assert_eq "2026-01-01T00:00:00+00:00" "$(iso_of_epoch 1767225600)" "iso from epoch"
 
 assert_eq $'merge\tapproved, mergeable and green' "$(merge_decision state:approved 0 none 0 MERGEABLE ok 0)" "merge ok"
 assert_eq $'human\tvisual proof is reviewed by a human' "$(merge_decision state:approved 0 visual 0 MERGEABLE ok 0)" "merge visual"
@@ -276,6 +285,19 @@ jq -n --arg body "$BODY" '{
   labels: [{name:"kind:epic"},{name:"state:triage"},{name:"priority:P1"},{name:"size:M"},{name:"area:docs"}],
   assignees: [], blockedBy: {nodes:[]}, parent: null, comments: [], milestone: {title:"MVP"}
 }' >"$FIX/issue-20.json"
+jq -n --arg body "$BODY" '{
+  number: 52, title: "conflicted", body: $body, url: "https://x/52",
+  state: "OPEN", updatedAt: "2026-01-01T00:00:00Z",
+  labels: [{name:"state:ready"},{name:"state:review"}],
+  assignees: [], blockedBy: {nodes:[]}, parent: null, comments: []
+}' >"$FIX/issue-52.json"
+jq -n --arg body "$BODY" '{
+  number: 53, title: "escalate me", body: $body, url: "https://x/53",
+  state: "OPEN", updatedAt: "2026-01-01T00:00:00Z",
+  labels: [{name:"state:review"}],
+  assignees: [], blockedBy: {nodes:[]}, parent: null,
+  comments: [{body:"review: changes — one"},{body:"review: changes — two"},{body:"review: changes — three"}]
+}' >"$FIX/issue-53.json"
 jq -s '.' "$FIX/issue-12.json" "$FIX/issue-13.json" "$FIX/issue-20.json" >"$FIX/issues-open.json"
 cp "$FIX/issues-open.json" "$FIX/issues-all.json"
 printf '[]\n' >"$FIX/issues-closed.json"
@@ -306,6 +328,32 @@ assert_eq "1" "$(jq -r '.counts["state:approved"]' <<<"$out")" "smoke status cou
 
 out=$(run_pipeline children 10 --json)
 assert_eq "2" "$(jq -r 'length' <<<"$out")" "smoke children count"
+
+out=$(run_pipeline protect)
+assert_contains "$out" '"pr-guard"' "protect default context"
+assert_contains "$out" '"check"' "protect ci context"
+assert_contains "$out" 'refs/heads/main' "protect branch"
+assert_contains "$out" '"non_fast_forward"' "protect force push"
+assert_contains "$out" '"deletion"' "protect deletion"
+
+if run_pipeline claim 52 >"$SMOKE/claim-conflict.out" 2>&1; then
+  bad "claim should reject conflicting state labels"
+else ok; fi
+assert_contains "$(cat "$SMOKE/claim-conflict.out")" "Несколько state-меток" "claim conflict message"
+
+out=$(run_pipeline stage 53 escalated --note "три раунда")
+assert_contains "$out" "state:escalated" "stage escalated label"
+ACTIONS=$(cat "$FIX/actions")
+assert_contains "$ACTIONS" "issue edit 53 --add-label state:escalated" "stage escalated edit"
+if [[ "$ACTIONS" == *"issue edit 53"*"needs-human"* ]]; then
+  bad "stage escalated should not set needs-human before escalator"
+else ok; fi
+
+out=$(run_pipeline fail 53 --note "нет данных")
+assert_contains "$out" "нужен человек" "fail hands to human"
+ACTIONS=$(cat "$FIX/actions")
+assert_contains "$ACTIONS" "issue edit 53 --add-label needs-human" "fail sets needs-human"
+assert_contains "$ACTIONS" "сбой: нет данных" "fail keeps reason"
 
 out=$(run_pipeline roadmap)
 assert_contains "$out" "### Эпики" "smoke roadmap"
@@ -383,6 +431,7 @@ sweep_issue 46 "epic with final pr" OPEN '["kind:epic","state:epic-final"]' "" '
 sweep_issue 47 "epic with pr" OPEN '["kind:epic","state:triage"]' "" '[]' "$OLD"
 sweep_issue 48 "child closed" CLOSED '["state:approved"]' 47 '[]' "$OLD"
 sweep_issue 50 "fix" OPEN '["state:fix"]' "" '[]' "$OLD"
+sweep_issue 51 "approved with human pr" OPEN '["state:approved"]' "" '[]' "$OLD"
 sweep_issue 99 "open blocker" OPEN '["state:triage"]' "" '[]' "$OLD"
 
 jq -s '.' "$SFIX"/issue-31.json "$SFIX"/issue-32.json "$SFIX"/issue-33.json \
@@ -390,12 +439,13 @@ jq -s '.' "$SFIX"/issue-31.json "$SFIX"/issue-32.json "$SFIX"/issue-33.json \
   "$SFIX"/issue-39.json "$SFIX"/issue-40.json "$SFIX"/issue-41.json \
   "$SFIX"/issue-42.json "$SFIX"/issue-43.json "$SFIX"/issue-44.json \
   "$SFIX"/issue-45.json "$SFIX"/issue-46.json "$SFIX"/issue-47.json \
-  "$SFIX"/issue-50.json "$SFIX"/issue-99.json >"$SFIX/issues-open.json"
+  "$SFIX"/issue-50.json "$SFIX"/issue-51.json "$SFIX"/issue-99.json >"$SFIX/issues-open.json"
 jq -s '.' "$SFIX"/issue-37.json "$SFIX"/issue-38.json "$SFIX"/issue-48.json \
   >"$SFIX/issues-closed.json"
 jq -s '.' "$SFIX"/issue-*.json >"$SFIX/issues-all.json"
-jq -n '[{number:900, body:"Closes #46", headRefName:"epic/46-final"},
-        {number:901, body:"Closes #47", headRefName:"epic/47-final"}]' >"$SFIX/prs.json"
+jq -n '[{number:900, body:"Closes #46", headRefName:"epic/46-final", labels:[]},
+        {number:901, body:"Closes #47", headRefName:"epic/47-final", labels:[]},
+        {number:902, body:"Closes #51", headRefName:"51/human", labels:[{name:"needs-human"}]}]' >"$SFIX/prs.json"
 
 run_sweep() { FAKE_GH_DIR="$SFIX" PATH="$SMOKE/bin:$PATH" agents/pipeline "$@"; }
 
@@ -408,7 +458,7 @@ assert_contains "$out" "#39 state:epic-final finalizer" "sweep epic final"
 assert_contains "$out" "#40 state:rework planner" "sweep rework"
 assert_contains "$out" "#41 state:escalated escalator" "sweep escalated"
 assert_contains "$out" "#36 epic-watch — все дети закрыты" "sweep epic watch"
-if [[ "$out" == *"#32"* || "$out" == *"#33"* || "$out" == *"#34"* || "$out" == *"#35"* ]]; then
+if [[ "$out" == *"#32"* || "$out" == *"#33"* || "$out" == *"#34"* || "$out" == *"#35"* || "$out" == *"#51"* ]]; then
   bad "sweep dry-run lists skipped task"
 else ok; fi
 
@@ -421,6 +471,7 @@ assert_eq "author" "$(jq -r '.[] | select(.number==34) | .role' <<<"$out")" "swe
 assert_eq "0" "$(jq '[.[] | select(.number==99)] | length' <<<"$out")" "sweep json hides triage"
 assert_eq "blocked" "$(jq -r '.[] | select(.number==34) | .reason' <<<"$out")" "sweep json blocked"
 assert_eq "recent" "$(jq -r '.[] | select(.number==35) | .reason' <<<"$out")" "sweep json recent"
+assert_eq "human-pr" "$(jq -r '.[] | select(.number==51) | .reason' <<<"$out")" "sweep json human pr"
 assert_eq "epic" "$(jq -r '.[] | select(.number==44) | .reason' <<<"$out")" "sweep json epic"
 assert_eq "final-pr" "$(jq -r '.[] | select(.number==47) | .reason' <<<"$out")" "sweep json final pr"
 assert_eq "epic-watch" "$(jq -r '.[] | select(.number==36) | .action' <<<"$out")" "sweep json epic watch"
@@ -444,7 +495,8 @@ assert_contains "$ACTIONS" "issue edit 31 --remove-label state:ready" "sweep app
 assert_contains "$ACTIONS" "issue edit 31 --add-label state:ready" "sweep apply adds label"
 assert_contains "$ACTIONS" "issue edit 36 --add-label state:epic-final --remove-label state:triage" "sweep apply sets epic final"
 if [[ "$ACTIONS" == *"issue edit 32"* || "$ACTIONS" == *"issue edit 33"* \
-      || "$ACTIONS" == *"issue edit 34"* || "$ACTIONS" == *"issue edit 35"* ]]; then
+      || "$ACTIONS" == *"issue edit 34"* || "$ACTIONS" == *"issue edit 35"* \
+      || "$ACTIONS" == *"issue edit 51"* ]]; then
   bad "sweep apply touched skipped task"
 else ok; fi
 assert_eq "2" "$(grep -c 'issue edit 31 ' "$SFIX/actions")" "sweep apply one pass per task"
@@ -473,6 +525,7 @@ assert_contains "$out" "pipeline: router" "orca setup router"
 assert_contains "$out" "pipeline: sweep" "orca setup sweep"
 assert_contains "$out" "webhook:         создан hook 501" "orca setup hook"
 if [[ "$out" == *"test-secret"* ]]; then bad "orca setup leaks webhook url"; else ok; fi
+assert_contains "$out" "секрет не задан" "orca secret warning"
 
 ROUTER=$(jq -r '.[] | select(.name=="pipeline: router") | .on' "$ODIR/automations.json")
 assert_contains "$ROUTER" "headers.x-github-event = issues" "orca router filter event"
@@ -492,6 +545,9 @@ assert_eq "2" "$(jq 'length' "$ODIR/automations.json")" "orca setup idempotent"
 assert_eq "1" "$(grep -c 'automation create pipeline: router' "$ODIR/actions")" "orca router no duplicate"
 assert_contains "$(cat "$SFIX/actions")" "hook patch 501" "orca hook updated"
 assert_eq "1" "$(grep -c 'hook create' "$SFIX/actions")" "orca hook no duplicate"
+
+out=$(run_orca orca setup --bot pipeline --webhook-url "$WEBHOOK" --webhook-secret s3cret --skip-test)
+assert_contains "$(cat "$SFIX/actions")" "config[secret]=s3cret" "orca hook secret"
 
 out=$(run_orca orca setup --bot pipeline --webhook-url "$WEBHOOK")
 assert_contains "$out" "цепочка:         claim:author на #700" "orca chain test"

@@ -36,12 +36,12 @@ GitHub хранит тип на аккаунте (Settings → Planning → Issu
 | `state:approved` | `agents/pipeline stage` | ревью пройдено, нужен merge |
 | `state:epic-final` | `agents/pipeline epic-watch` | все дети закрыты, нужен финальный PR |
 | `state:rework` | человек / review-бот | финальный PR отклонён, нужен planner |
-| `state:escalated` | `agents/pipeline stage` | три раунда не сошлись, нужен человек |
+| `state:escalated` | `agents/pipeline stage` | три раунда не сошлись, нужен escalator |
 | `claim:author` | `agents/pipeline claim` | задачу пишет author |
 | `claim:reviewer` | `agents/pipeline claim --role reviewer` | задачу ревьюит reviewer |
 | `claim:fixer` | `agents/pipeline claim --role fixer` | правки делает fixer |
 | `kind:epic` | форма эпика | эпик, в очередь автора не идёт |
-| `needs-human` | человек | не отдавать агенту: нужно решение человека |
+| `needs-human` | escalator, роли, человек | не отдавать агенту: нужно решение человека |
 | `scope:override` | человек с write | разрешить защищённые пути пайплайна |
 
 Правила:
@@ -109,16 +109,17 @@ agents/pipeline roadmap --check       # открытые эпики на мес�
 ## Настройка с нуля
 
 1. `agents/pipeline labels --apply` — метки из `.github/labels.json`.
-2. Создать Project и поля `Status`, `Priority`, `Size`, `Area`, `Wave`, `Agent`, `Branch`; milestone `MVP`.
+2. `agents/pipeline protect --apply` — на основной ветке только PR, обязательные `pr-guard` и `CI`, без force-push и удаления.
+3. Создать Project и поля `Status`, `Priority`, `Size`, `Area`, `Wave`, `Agent`, `Branch`; milestone `MVP`.
    ```bash
    gh project field-create <N> --owner <login> --name Wave --data-type NUMBER
    gh api repos/{owner}/{repo}/milestones -f title=MVP   # если milestone ещё нет
    ```
-3. Записать `owner`, `repo`, `number`, `id` и id полей с опциями в `.github/project.json` (образец — `.github/project.json.example`):
+4. Записать `owner`, `repo`, `number`, `id` и id полей с опциями в `.github/project.json` (образец — `.github/project.json.example`):
    ```bash
    gh project field-list <N> --owner <login> --format json
    ```
-4. `agents/pipeline project-sync --apply` — добавить открытые issues и выставить поля.
-5. `agents/pipeline roadmap --sync` — добавить эпики и выставить поля; затем `agents/pipeline labels --check` и `agents/pipeline roadmap --check` — проверить.
+5. `agents/pipeline project-sync --apply` — добавить открытые issues и выставить поля.
+6. `agents/pipeline roadmap --sync` — добавить эпики и выставить поля; затем `agents/pipeline labels --check` и `agents/pipeline roadmap --check` — проверить.
 
 Чего в Project нет намеренно: `Verify`, связи и прочие копии полей issue. Они дублируют тело задачи и устаревают; источник — issue.

@@ -18,7 +18,8 @@ Orca не запускает автоматизацию `github.labeled`, есл
    ```
 
    В готовом проекте ту же настройку делает `agents/pipeline orca setup`.
-3. Когда setup попросит, нажми Copy URL на карточке автоматизации `pipeline: router` в Orca и Enter. URL — секрет: команда не печатает его и не коммитит.
+3. Когда setup попросит, нажми Copy URL на карточке автоматизации `pipeline: router` в Orca и Enter. URL — секрет: команда не печатает его и не коммитит. Задай в Orca signing secret и передай тот же секрет в `--webhook-secret <secret>` (или `PIPELINE_WEBHOOK_SECRET`), чтобы GitHub подписывал вызовы. Без секрета URL остаётся единственной защитой.
+4. `agents/pipeline protect --apply` — закрыть основную ветку: PR, обязательные `pr-guard` и `CI`, без force-push.
 
 `install.sh` включает Orca по умолчанию, если CLI найден. `--no-orca` выключает настройку. С `--non-interactive` Orca настраивается только по явному `--orca`; тогда передай `--webhook-url` или запусти setup отдельно.
 

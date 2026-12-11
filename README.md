@@ -48,8 +48,9 @@ bash install.sh --target ../my-project
 1. Добавить свои инструкции для агентов под свой harness — `AGENTS.md`, `CLAUDE.md` или аналог. Шаблон их не навязывает.
 2. Настроить триггеры по [agents/rules/events.md](agents/rules/events.md) и [agents/harness/README.md](agents/harness/README.md).
 3. `agents/pipeline labels --apply` — создать метки из `.github/labels.json`.
-4. Подключить GitHub Project по `.github/project.json.example` — на нём живёт дорожная карта; нужны поле `Wave` и milestone `MVP`.
-5. Проверить: `agents/pipeline check-docs`, затем `agents/pipeline labels --check`.
+4. `agents/pipeline protect --apply` — закрыть основную ветку: только PR, обязательные `pr-guard` и `CI`, без force-push. Без этого агенты могут пушить в `main`, а merge bot — мержить без проверок.
+5. Подключить GitHub Project по `.github/project.json.example` — на нём живёт дорожная карта; нужны поле `Wave` и milestone `MVP`.
+6. Проверить: `agents/pipeline check-docs`, затем `agents/pipeline labels --check`.
 
 ## Что в проекте
 
@@ -102,6 +103,8 @@ agents/pipeline stage 12 escalated
 ## Команды
 
 - `agents/pipeline stage <N> <stage>` — сменить состояние.
+- `agents/pipeline fail <N> --note "<причина>"` — сбой роли: снять claim и позвать человека.
+- `agents/pipeline protect --apply` — правила защиты основной ветки (PR + проверки).
 - `agents/pipeline merge --issue <issue>` или `agents/pipeline merge --pr <PR>` — merge bot.
 - `agents/pipeline epic-watch --issue <issue>` — проверить, закрыт ли эпик.
 - `agents/pipeline proof --issue <N>`, `agents/pipeline roadmap --sync`, `agents/pipeline labels --check`.
@@ -117,6 +120,8 @@ agents/pipeline stage 12 escalated
 - `visual_proof_required_for` — пути, где `Visual proof: none` запрещён.
 - `reviewed_assets` — префиксы путей, куда генератор может добавлять новые бинарные файлы.
 - `build_artifacts` — артефакты сборки, которые PR guard не пускает в diff.
+- `require_checks` — считать ли PR без checks незамерженным (`true` в шаблоне). Проект без CI/Actions ставит `false`; без ключа сохраняется прежнее поведение (`false`).
+- `required_checks` — job'ы, которые `agents/pipeline protect --apply` делает обязательными на основной ветке.
 
 Git-конвенции: `agents/rules/git.md` — единственная точка входа. Установщик ставит ссылку на `git.default.md` (правила шаблона) или на `git.project.md` (свои правила).
 

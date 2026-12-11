@@ -22,7 +22,9 @@ jobs:
       (github.event_name == 'issue_comment' &&
         (contains(github.event.comment.body, '/resume') ||
          contains(github.event.comment.body, '/rework') ||
-         contains(github.event.comment.body, 'review: changes'))) ||
+         contains(github.event.comment.body, 'review: changes') ||
+         contains(github.event.comment.body, 'direction: ok') ||
+         contains(github.event.comment.body, 'direction: changes'))) ||
       (github.event_name == 'pull_request_review') ||
       (github.event_name == 'pull_request_review_comment') ||
       ((github.event_name == 'issues' || github.event_name == 'pull_request_target') &&
@@ -42,6 +44,7 @@ jobs:
             let number;
             let isPr;
             let fromComment = false;
+            let wantChanges = false;
 
             if (event === 'issue_comment') {
               if (payload.comment.user.login !== human) {
@@ -52,6 +55,7 @@ jobs:
               number = payload.issue.number;
               isPr = Boolean(payload.issue.pull_request);
               fromComment = true;
+              wantChanges = /(?:\/rework\b|review:\s*changes\b)/im.test(payload.comment.body || '');
             } else if (event === 'pull_request_review') {
               if (payload.review.user.login !== human) {
                 core.notice(`review ignored: ${payload.review.user.login} is not ${human}`);
@@ -61,6 +65,8 @@ jobs:
               number = payload.pull_request.number;
               isPr = true;
               fromComment = true;
+              wantChanges = payload.review.state === 'changes'
+                || /review:\s*changes\b/im.test(payload.review.body || '');
             } else if (event === 'pull_request_review_comment') {
               if (payload.comment.user.login !== human) {
                 core.notice(`review comment ignored: ${payload.comment.user.login} is not ${human}`);
@@ -70,6 +76,7 @@ jobs:
               number = payload.pull_request.number;
               isPr = true;
               fromComment = true;
+              wantChanges = /(?:\/rework\b|review:\s*changes\b)/im.test(payload.comment.body || '');
             } else if (event === 'pull_request_target') {
               number = payload.pull_request.number;
               isPr = true;
@@ -118,10 +125,10 @@ jobs:
 
             const acted = [];
 
-            async function resumeIssue(n, requireWaiting) {
+            async function resumeIssue(n, requireWaiting, changes) {
               const { state, labels } = await stateOf(n);
               if (state !== 'open') return;
-              if (requireWaiting && !labels.includes('needs-human')) return;
+              if (requireWaiting && !labels.includes('needs-human') && !changes) return;
               let next = labels.filter((l) => l !== 'needs-human' && !l.startsWith('claim:'));
               const isReview = labels.includes('state:review');
               const isFix = labels.includes('state:fix');
@@ -133,6 +140,12 @@ jobs:
                 if (!next.includes('state:rework')) next.push('state:rework');
               } else if (isEscalated) {
                 next = next.filter((l) => l !== 'state:escalated');
+                if (!next.includes('state:fix')) next.push('state:fix');
+              } else if (changes && (isReview || isFix || isApproved)) {
+                // Человек просит правки у обычной задачи: это fixer, а не
+                // повторный прогон reviewer.
+                next = next.filter((l) => l !== 'state:review' && l !== 'state:approved'
+                  && l !== 'state:fix' && l !== 'state:triage');
                 if (!next.includes('state:fix')) next.push('state:fix');
               } else if (!isReview && !isFix && !isApproved) {
                 next = next.filter((l) => l !== 'state:triage');
@@ -181,10 +194,10 @@ jobs:
             if (isPr) {
               await resumePr(number, fromComment);
             } else {
-              await resumeIssue(number, fromComment);
+              await resumeIssue(number, fromComment, wantChanges);
             }
 
-            for (const n of linkedIssues) await resumeIssue(n, true);
+            for (const n of linkedIssues) await resumeIssue(n, true, wantChanges);
             for (const n of linkedPrs) await resumePr(n, true);
 
             if (event === 'issue_comment' && acted.length > 0) {
