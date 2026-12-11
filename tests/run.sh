@@ -280,6 +280,17 @@ assert_contains "$out" "docker:" "sandbox check"
 if agents/pipeline check-skills >/dev/null; then ok; else bad "check-skills"; fi
 if agents/pipeline check-rules >/dev/null; then ok; else bad "check-rules"; fi
 if agents/pipeline rules --check >/dev/null; then ok; else bad "rules --check"; fi
+if agents/pipeline lessons --check >/dev/null; then ok; else bad "lessons --check"; fi
+assert_eq "L-001" "$(agents/pipeline lessons --json | jq -r '.[0].id')" "lessons json"
+LESSONS_TMP=$(mktemp -d)
+mkdir -p "$LESSONS_TMP/agents/rules"
+printf '%s\n' '# Уроки' '' '| id | дата | источник | повторение | правило | тест |' '|---|---|---|---|---|---|' \
+  '| L-002 | 2026-01-01 | #1 | дважды | правило | `tests/missing.sh` |' \
+  >"$LESSONS_TMP/agents/rules/lessons.md"
+if PIPELINE_ROOT="$LESSONS_TMP" agents/pipeline lessons --check >/dev/null 2>&1; then
+  bad "lessons check should catch a missing test"
+else ok; fi
+rm -rf "$LESSONS_TMP"
 assert_contains "$(rules_render)" "## Переходы" "rules render"
 assert_contains "$(rules_block agents/rules/events.md)" "state:ready" "rules block"
 RULES_TMP=$(mktemp -d)
