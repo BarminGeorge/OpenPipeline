@@ -42,3 +42,6 @@ jobs:
 
       - name: rules
         run: agents/pipeline rules --check
+
+      - name: lessons
+        run: agents/pipeline lessons --check

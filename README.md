@@ -93,6 +93,7 @@ agents/pipeline stage 12 escalated
 - `agents/pipeline brief <N> [--role R]` — компактный старт сессии: контракт, следующий шаг и файлы для чтения.
 - `agents/pipeline verify --issue <N>` — прогнать `Verify`, записать лог с sha и кодом выхода.
 - `agents/pipeline rules --check` — сверить таблицы состояний с `agents/rules/state-machine.json`; `--write` обновляет блок.
+- `agents/pipeline lessons --check` — проверить журнал уроков и ссылки на тесты.
 - `agents/pipeline check-skills` и `agents/pipeline check-rules` — проверить метаданные скиллов и ссылки ролей.
 - `agents/pipeline fail <N> --note "<причина>"` — сбой роли: снять claim и позвать человека.
 - `agents/pipeline protect --apply` — правила защиты основной ветки (PR + проверки).

@@ -66,6 +66,7 @@ Orca:
   check-rules                     проверить ссылки ролей на общие правила
   rules [--check|--render|--write]
                                   сверить таблицы состояний с манифестом
+  lessons [--check|--json]        проверить журнал уроков
   protect [--apply] [--branch B] [--contexts pr-guard,check]
                                   правила защиты ветки (PR + checks)
   labels [--check|--apply]        синхронизировать метки
@@ -1756,6 +1757,66 @@ cmd_rules() {
 }
 
 # ---------------------------------------------------------------------------
+# lessons
+# ---------------------------------------------------------------------------
+
+cmd_lessons() {
+  local json=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --check) shift ;;
+      --json) json=1; shift ;;
+      *) die "lessons: неизвестный флаг $1" ;;
+    esac
+  done
+  local file="$PIPELINE_ROOT/agents/rules/lessons.md"
+  [[ -f "$file" ]] || die "lessons: нет $file"
+  local rows; rows=$(awk -F'|' '
+    /^[[:space:]]*\|/ {
+      for (i = 2; i < NF; i++) { v = $i; gsub(/^[[:space:]]+|[[:space:]]+$/, "", v); a[i] = v }
+      if (a[2] == "id" || a[2] ~ /^-+$/) next
+      print a[2] "\t" a[3] "\t" a[4] "\t" a[5] "\t" a[6] "\t" a[7]
+    }' "$file")
+  local errors=0 id date source repeat rule test key jsonl
+  local -A seen=()
+  jsonl=$(mktemp)
+  while IFS=$'\t' read -r id date source repeat rule test; do
+    [[ -z "$id" ]] && continue
+    if [[ -n "${seen[$id]:-}" ]]; then
+      printf 'error: %s: повтор id %s\n' "$file" "$id" >&2; errors=$((errors + 1))
+    fi
+    seen[$id]=1
+    for key in id date source repeat rule test; do
+      [[ -n "${!key}" ]] || { printf 'error: %s: у %s пустое поле %s\n' "$file" "$id" "$key" >&2; errors=$((errors + 1)); }
+    done
+    [[ "$id" =~ ^L-[0-9]+$ ]] || { printf 'error: %s: id %s не в формате L-NNN\n' "$file" "$id" >&2; errors=$((errors + 1)); }
+    [[ "$source" =~ ^(#[0-9]+|PR[[:space:]]*#[0-9]+)$ ]] \
+      || { printf 'error: %s: источник %s не #N или PR #N\n' "$file" "$source" >&2; errors=$((errors + 1)); }
+    local check="$test"
+    check="${check//\`/}"
+    check="${check#"${check%%[![:space:]]*}"}"
+    if [[ "$check" != *" "* ]]; then
+      [[ -e "$PIPELINE_ROOT/$check" ]] || { printf 'error: %s: тест %s не найден\n' "$file" "$check" >&2; errors=$((errors + 1)); }
+    elif [[ "$check" != agents/pipeline* && "$check" != bash* ]]; then
+      printf 'error: %s: тест %s не путь и не команда agents/pipeline/bash\n' "$file" "$check" >&2
+      errors=$((errors + 1))
+    fi
+    jq -n --arg id "$id" --arg date "$date" --arg source "$source" \
+      --arg repeat "$repeat" --arg rule "$rule" --arg test "$test" \
+      '{id:$id,date:$date,source:$source,repeat:$repeat,rule:$rule,test:$test}' >>"$jsonl"
+  done <<<"$rows"
+  if [[ "$json" == 1 ]]; then
+    jq -s '.' "$jsonl"
+  elif ((errors)); then
+    printf 'lessons: %s ошибок.\n' "$errors" >&2
+  else
+    printf 'lessons: ok, записей %s.\n' "$(jq -s 'length' "$jsonl")"
+  fi
+  rm -f "$jsonl"
+  ((errors == 0))
+}
+
+# ---------------------------------------------------------------------------
 # skill and role lint
 # ---------------------------------------------------------------------------
 
@@ -2947,6 +3008,7 @@ main() {
     check-skills|check_skills) cmd_check_skills "$@" ;;
     check-rules|check_rules) cmd_check_rules "$@" ;;
     rules) cmd_rules "$@" ;;
+    lessons) cmd_lessons "$@" ;;
     proof) cmd_proof "$@" ;;
     verify) cmd_verify "$@" ;;
     roadmap) cmd_roadmap "$@" ;;
