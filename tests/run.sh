@@ -270,7 +270,7 @@ assert_eq "your-github-login" "$(agents/pipeline config human)" "config human"
 assert_eq "main" "$(agents/pipeline config default_branch)" "config branch"
 assert_true "config json" jq -e '.protected_paths | index("agents/pipeline")' <<<"$(agents/pipeline config json)" >/dev/null
 
-for f in agents/lib.sh agents/pipeline install.sh tests/run.sh tests/fake-gh agents/sandbox/run.sh; do
+for f in agents/lib.sh agents/pipeline install.sh tests/run.sh tests/fake-gh agents/sandbox/run.sh agents/shared/scripts/capture.sh; do
   if bash -n "$f"; then ok; else bad "syntax: $f"; fi
 done
 
@@ -472,6 +472,15 @@ assert_contains "$(cat "$SMOKE/proof-video.md")" "https://example.com/demo.mp4" 
 
 out=$(run_pipeline proof --issue 12 --out "$SMOKE/proof-local.md" --shot after=after.png 2>/dev/null)
 assert_contains "$(cat "$SMOKE/proof-local.md")" "![after](after.png)" "smoke proof local shot"
+
+out=$(run_pipeline proof --issue 12 --out "$SMOKE/proof-pair.md" \
+  --shot before=before.png --shot after=after.png \
+  --trace trace.zip --gif demo.gif 2>/dev/null)
+PROOF_PAIR=$(cat "$SMOKE/proof-pair.md")
+assert_contains "$PROOF_PAIR" "| before | " "smoke proof before label"
+assert_contains "$PROOF_PAIR" "| after | " "smoke proof after label"
+assert_contains "$PROOF_PAIR" "## Trace" "smoke proof trace"
+assert_contains "$PROOF_PAIR" "[GIF](demo.gif)" "smoke proof gif"
 
 out=$(run_pipeline merge --pr 34)
 assert_contains "$out" "merge — approved" "smoke merge decision"
