@@ -89,7 +89,9 @@ agents/pipeline stage 12 escalated
 ## Команды
 
 - `agents/pipeline stage <N> <stage>` — сменить состояние.
+- `agents/pipeline contract <N>` — проверить обязательные поля контракта до claim/promote.
 - `agents/pipeline brief <N> [--role R]` — компактный старт сессии: контракт, следующий шаг и файлы для чтения.
+- `agents/pipeline verify --issue <N>` — прогнать `Verify`, записать лог с sha и кодом выхода.
 - `agents/pipeline rules --check` — сверить таблицы состояний с `agents/rules/state-machine.json`; `--write` обновляет блок.
 - `agents/pipeline check-skills` и `agents/pipeline check-rules` — проверить метаданные скиллов и ссылки ролей.
 - `agents/pipeline fail <N> --note "<причина>"` — сбой роли: снять claim и позвать человека.
@@ -111,6 +113,7 @@ agents/pipeline stage 12 escalated
 - `build_artifacts` — артефакты сборки, которые PR guard не пускает в diff.
 - `require_checks` — считать ли PR без checks незамерженным (`true` в шаблоне). Проект без CI/Actions ставит `false`; без ключа сохраняется прежнее поведение (`false`).
 - `required_checks` — job'ы, которые `agents/pipeline protect --apply` делает обязательными на основной ветке.
+- `overlap_policy` — `block` (по умолчанию) запрещает claim при пересечении `Scope`, `warn` только предупреждает.
 
 Git-конвенции: `agents/rules/git.md` — единственная точка входа. Установщик ставит ссылку на `git.default.md` (правила шаблона) или на `git.project.md` (свои правила).
 

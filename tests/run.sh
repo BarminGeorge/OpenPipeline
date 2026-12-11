@@ -88,6 +88,8 @@ P1
 assert_eq "На экране видна легенда." "$(section "$BODY" Goal)" "section goal"
 assert_eq "Не менять API." "$(section "$BODY" "Non-goals")" "section non-goals"
 assert_eq "ui" "$(section "$BODY" Area)" "section area"
+assert_eq "Легенда видна" "$(section_key $'### Acceptance\n\nЛегенда видна' acceptance)" "section alias"
+assert_eq $'verify' "$(contract_errors $'### Goal\n\nx\n\n### Context\n\nx\n\n### Scope\n\nsrc/x\n\n### Acceptance\n\nx\n\n### Visual proof\n\nnone' 0)" "contract missing verify"
 assert_eq "Проверь легенду." "$(section "$BODY" "Agent notes")" "section strips comments"
 assert_eq "" "$(section "$BODY" Missing)" "missing section"
 assert_eq "bash tests/run.sh" "$(verify_lines "$BODY")" "verify lines"
@@ -161,6 +163,11 @@ REQUIRE_CHECKS=false
 assert_eq "ok" "$(checks_state '{"statusCheckRollup":[]}')" "checks empty allowed"
 REQUIRE_CHECKS=true
 
+assert_eq "" "$(verify_evidence $'## Verify\n\n```text\n$ bash tests/run.sh\nexit: 0\n222 passed, 0 failed\n```')" "verify evidence log"
+assert_contains "$(verify_evidence '## Verify')" "нет секции" "verify evidence missing"
+assert_contains "$(verify_evidence $'## Verify\n\n```bash\n# вставь команды\n```')" "заглушка" "verify evidence placeholder"
+assert_eq "" "$(verify_evidence $'## Verify\n\nЛог: https://github.com/o/r/commit/abc1234#verify')" "verify evidence link"
+
 assert_eq "1767225600" "$(epoch_of 2026-01-01T00:00:00Z)" "epoch iso"
 assert_eq "1767225600" "$(epoch_of 2026-01-01T00:00:00.123Z)" "epoch fractional"
 assert_eq "2026-01-01T00:00:00+00:00" "$(iso_of_epoch 1767225600)" "iso from epoch"
@@ -219,6 +226,9 @@ TASK_JSON=$(jq -n --arg body "$BODY" '{
   parent: {number:10},
   comments: [
     {body:"review: changes — fix"},
+    {body:"> review: changes — цитата, не вердикт"},
+    {body:"```\nreview: changes — пример кода\n```"},
+    {body:"В тексте review: changes, но это не первая строка"},
     {body:"fix: accepted"},
     {body:"review: approve"},
     {body:"direction: draft — вариант A"},
@@ -320,6 +330,14 @@ jq -n --arg body "$BODY" '{
   comments: [{body:"direction: draft — A"},{body:"direction: ok — го"}]
 }' >"$FIX/issue-15.json"
 jq -n --arg body "$BODY" '{
+  number: 16, title: "broken contract",
+  body: ($body | sub("### Verify[\\s\\S]*### Area"; "### Area")),
+  url: "https://x/16",
+  state: "OPEN", updatedAt: "2026-01-01T00:00:00Z",
+  labels: [{name:"state:ready"},{name:"area:ui"}],
+  assignees: [], blockedBy: {nodes:[]}, parent: null, comments: []
+}' >"$FIX/issue-16.json"
+jq -n --arg body "$BODY" '{
   number: 20, title: "[EPIC] Карта", body: $body, url: "https://x/20",
   state: "OPEN", updatedAt: "2026-01-01T00:00:00Z",
   labels: [{name:"kind:epic"},{name:"state:triage"},{name:"priority:P1"},{name:"size:M"},{name:"area:docs"}],
@@ -372,6 +390,26 @@ assert_eq "author" "$(jq -r '.role' <<<"$out")" "brief json role"
 assert_eq "1" "$(jq -r '.acceptance_count' <<<"$out")" "brief json acceptance"
 assert_eq "bash tests/run.sh" "$(jq -r '.verify[0]' <<<"$out")" "brief json verify"
 assert_contains "$(jq -r '.next' <<<"$out")" "agents/pipeline claim 13 --role author" "brief json next"
+
+out=$(run_pipeline contract 13)
+assert_contains "$out" "contract: ok" "smoke contract ok"
+if run_pipeline contract 16 >"$SMOKE/contract16.out" 2>&1; then
+  bad "contract should fail without Verify"
+else ok; fi
+assert_contains "$(cat "$SMOKE/contract16.out")" "verify" "contract missing verify"
+if run_pipeline claim 16 >"$SMOKE/claim16.out" 2>&1; then
+  bad "claim should reject an incomplete contract"
+else ok; fi
+assert_contains "$(cat "$SMOKE/claim16.out")" "Контракт #16 неполный" "claim checks contract early"
+
+if run_pipeline claim 13 >"$SMOKE/claim13.out" 2>&1; then
+  bad "claim should reject overlapping scope"
+else ok; fi
+assert_contains "$(cat "$SMOKE/claim13.out")" "пересекается" "claim overlap message"
+assert_contains "$(cat "$SMOKE/claim13.out")" "#12" "claim overlap names the task"
+
+out=$(run_pipeline verify --issue 13 --dry-run)
+assert_contains "$out" "bash tests/run.sh" "verify dry-run"
 
 out=$(run_pipeline status --json)
 assert_eq "1" "$(jq -r '.active' <<<"$out")" "smoke status active"

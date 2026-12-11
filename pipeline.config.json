@@ -15,5 +15,6 @@
   "visual_proof_required_for": ["src/", "app/", "lib/", "assets/", "public/"],
   "reviewed_assets": [],
   "require_checks": true,
+  "overlap_policy": "block",
   "required_checks": ["pr-guard", "check"]
 }
