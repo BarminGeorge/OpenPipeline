@@ -58,7 +58,7 @@ impact: <что изменится в Scope/Acceptance/Visual proof>
 - Ветка задачи уже есть — `git switch <N>/<slug>`, не создавай вторую; открытый PR обнови, второй не открывай.
 - Тесты из `Acceptance criteria` первыми: новый тест падает до кода, старые не ослабляй. UI — детерминированный скриншот.
 - Меняй пути из `Scope`. Нужен ещё файл — не стоп: добавь пути и причину в `## Изменения Scope` PR, issue не правь. Защищённый путь — стоп, нужен `scope:override`.
-- `Verify` по ходу. Claim продлевает активность в PR и issue; отдельный heartbeat не нужен.
+- `Verify` по ходу. Перед PR прогони `agents/pipeline verify --issue <N>`: команда запускает `Verify`, пишет лог с commit sha и кодом выхода. Claim продлевает активность в PR и issue; отдельный heartbeat не нужен.
 - Скриншоты — в `${TMPDIR:-/tmp}/{{TEMP_SLUG}}/...`, не в репозиторий. Секреты и внешние ассеты не коммить.
 
 ## Visual proof
@@ -67,7 +67,7 @@ impact: <что изменится в Scope/Acceptance/Visual proof>
 
 ## PR
 
-Прогони проверки проекта. В PR: `Closes #N`, что сделано, как проверить, вывод `Verify`, ссылка на пруф и команда сборки (или `none`/`covered by epic`). Затем `agents/pipeline stage <N> review`.
+Прогони проверки проекта. В PR: `Closes #N`, что сделано, как проверить, секция `Verify` с командами, результатом, логом и sha, ссылка на пруф и команда сборки (или `none`/`covered by epic`). Затем `agents/pipeline stage <N> review`.
 
 ## Когда не использовать
 

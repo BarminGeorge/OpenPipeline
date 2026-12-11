@@ -50,6 +50,7 @@ GitHub хранит тип на аккаунте (Settings → Planning → Issu
 
 - Агент берёт любую `state:ready` задачу. Отдельной метки «можно агенту» нет: исключение помечается `needs-human`.
 - **Захват — метка `claim:<роль>`, без комментариев.** Задача сохраняет `state:ready`; claim показывает, кто именно на ней сидит. `agents/pipeline release <N>` снимает claim.
+- Перед claim проверяется контракт issue и пересечение `Scope` с активными задачами. Пересечение блокирует захват; `--force` обходит с предупреждением, `overlap_policy: warn` только предупреждает.
 - `Area`, `Priority` и `Size` — не метки: dropdown в issue и поля Project. `Size` есть только у эпика.
 - `Priority` ставится только эпику. Порядок работы задаёт Project (поле `Wave`), а не приоритет отдельной задачи.
 - Метка вне `.github/labels.json` — ошибка: `agents/pipeline labels --check` падает, `agents/pipeline labels --apply` удаляет лишнее.

@@ -28,6 +28,7 @@ OpenPipeline
   sweep [--check|--apply] [--json] [--min-age MINUTES]
                                   переиграть текущие state:* без claim
   show <N> [--json]               контракт задачи
+  contract <N> [--json]           проверить обязательные поля контракта
   brief <N> [--role R] [--json]   компактный старт сессии: контракт, шаг, файлы
   promote <N>                     выставить state:ready
   claim <N> [--role R] [--force]  взять задачу
@@ -59,6 +60,8 @@ Orca:
 
 Проверки:
   pr-guard                        проверить PR по контракту issue
+  verify --issue <N> [--out FILE] [--json] [--dry-run]
+                                  прогнать Verify и записать лог
   check-skills                    проверить frontmatter и отказы в скиллах
   check-rules                     проверить ссылки ролей на общие правила
   rules [--check|--render|--write]
@@ -624,6 +627,48 @@ cmd_brief() {
   printf '\nRead:\n%s\n' "$(lines_of "$read_text" | sed 's/^/  /')"
 }
 
+require_contract() {
+  local number="$1" errors line
+  errors=$(contract_errors "$T_BODY" "$T_IS_EPIC")
+  [[ -z "$errors" ]] && return 0
+  local list=""
+  while IFS= read -r line; do
+    [[ -z "$line" ]] && continue
+    list+="${list:+, }$line"
+  done <<<"$errors"
+  die "Контракт #$number неполный: нет полей $list. Заполни issue до claim/promote."
+}
+
+cmd_contract() {
+  local number="" json=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --json) json=1; shift ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) number="$1"; shift ;;
+    esac
+  done
+  [[ -n "$number" ]] || die "contract: нужен номер issue"
+  local obj; obj=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE") \
+    || die "contract: не удалось прочитать issue #$number"
+  load_task "$obj"
+  local errors missing=()
+  errors=$(contract_errors "$T_BODY" "$T_IS_EPIC")
+  mapfile -t missing < <(printf '%s\n' "$errors" | awk 'NF')
+  if [[ "$json" == 1 ]]; then
+    jq -n --argjson number "$T_NUMBER" --argjson version "$(jq -r '.version // 0' <<<"$CONTRACT_JSON")" \
+      --argjson missing "$(printf '%s\n' "${missing[@]:-}" | json_lines_array)" \
+      '{number:$number,version:$version,ok:(($missing|length)==0),missing:$missing}'
+    [[ ${#missing[@]} -eq 0 ]]
+    return
+  fi
+  if ((${#missing[@]})); then
+    printf '#%s contract: неполный — %s\n' "$T_NUMBER" "${missing[*]}"
+    return 1
+  fi
+  printf '#%s contract: ok (v%s)\n' "$T_NUMBER" "$(jq -r '.version // 0' <<<"$CONTRACT_JSON")"
+}
+
 cmd_promote() {
   local number="" ; local -a extra=()
   while [[ $# -gt 0 ]]; do
@@ -635,6 +680,7 @@ cmd_promote() {
   [[ -n "$number" ]] || die "promote: нужен номер issue"
   local obj; obj=$(gh_issue_view "$number") || die "issue #$number не найден"
   load_task "$obj"
+  require_contract "$number"
   if [[ "$T_IS_EPIC" == 1 ]]; then
     sync_project "$number" --status Todo --size "$T_SIZE" --area "$T_AREA" --priority "$T_PRIORITY" --ensure
     printf '#%s: эпик — очередь не трогаем, поля Project обновлены\n' "$number"
@@ -670,8 +716,48 @@ cmd_promote() {
     "${added:--}" "${removed:--}" "$status"
 }
 
+OVERLAP_POLICY="$(cfg overlap_policy)"
+[[ -n "$OVERLAP_POLICY" ]] || OVERLAP_POLICY=block
+
+claim_overlap() {
+  local number="$1" scope="$2" policy="${OVERLAP_POLICY:-block}" found=0
+  local issues obj other other_scope other_state other_claim
+  issues=$(gh_issue_list open) || return 0
+  while IFS= read -r obj; do
+    [[ -z "$obj" ]] && continue
+    load_task "$obj"
+    [[ "$T_NUMBER" == "$number" ]] && continue
+    [[ "$T_IS_EPIC" == 1 ]] && continue
+    other_state="$T_STATE"; other_claim="$T_CLAIM"; other_scope="$T_SCOPE_PATHS"
+    [[ -n "$other_claim" ]] || case "$other_state" in
+      state:review|state:fix|state:approved|state:escalated) : ;;
+      *) continue ;;
+    esac
+    paths_overlap "$scope" "$other_scope" || continue
+    found=1
+    printf '  #%s (%s%s)\n' "$T_NUMBER" "$other_state" "${other_claim:+, claim:$other_claim}"
+    local a b
+    while IFS= read -r a; do
+      [[ -z "$a" ]] && continue
+      while IFS= read -r b; do
+        [[ -z "$b" ]] && continue
+        if [[ "$a" == "$b" || "$a" == "$b"/* || "$b" == "$a"/* ]]; then
+          printf '    общий путь: %s\n' "$a"
+        fi
+      done <<<"$other_scope"
+    done <<<"$scope"
+  done < <(jq -c '.[]' <<<"$issues")
+
+  [[ "$found" == 0 ]] && return 0
+  if [[ "$policy" == warn ]]; then
+    printf 'warning: Scope пересекается с активной задачей (overlap_policy=warn).\n' >&2
+    return 0
+  fi
+  return 1
+}
+
 cmd_claim() {
-  local number="" role=author agent="" branch="" force=0 json=0
+  local number="" role=author agent="" branch="" force=0 json=0 overlap_out=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --role) role="$2"; shift 2 ;;
@@ -687,6 +773,7 @@ cmd_claim() {
   case "$role" in author|fixer|reviewer) ;; *) die "--role: author, fixer или reviewer." ;; esac
   local obj; obj=$(gh_issue_view "$number") || die "issue #$number не найден"
   load_task "$obj"
+  require_contract "$number"
   [[ "$T_STATE_CONFLICT" != 1 ]] \
     || die "Несколько state-меток: $(lines_of "$T_STATES" | paste -sd, -). Сними лишние перед claim."
   if [[ -n "$T_CLAIM" && "$force" != 1 ]]; then
@@ -695,6 +782,17 @@ cmd_claim() {
   [[ "$T_AUTONOMY" == agent-ok ]] || die "needs-human: задачу не отдают автономному агенту."
   [[ -z "$T_BLOCKED_BY" ]] || die "Открытые зависимости: $(lines_of "$T_BLOCKED_BY" | sed 's/^/#/' | paste -sd, -). Сначала закрой их."
   [[ "$T_IS_EPIC" != 1 ]] || die "Эпик ведут события и finalizer: claim на эпик не ставится."
+  if ! overlap_out=$(claim_overlap "$number" "$T_SCOPE_PATHS"); then
+    if [[ "$force" == 1 ]]; then
+      printf 'warning: беру #%s с пересечением Scope (--force):\n%s\n' "$number" "$overlap_out" >&2
+    else
+      printf 'Scope #%s пересекается с активной задачей:\n%s\nСначала закрой её или возьми с --force.\n' \
+        "$number" "$overlap_out" >&2
+      die "claim: пересечение Scope"
+    fi
+  elif [[ -n "$overlap_out" ]]; then
+    printf 'warning: Scope #%s пересекается с активной задачей:\n%s\n' "$number" "$overlap_out" >&2
+  fi
   case "$role" in
     reviewer) grep -Fxq state:review <<<"$T_LABELS" || die "reviewer берёт задачу только в state:review." ;;
     fixer) grep -Fxq state:fix <<<"$T_LABELS" || grep -Fxq state:review <<<"$T_LABELS" \
@@ -1047,6 +1145,7 @@ cmd_status() {
 
   local -a row_numbers=() row_titles=() row_states=() row_roles=() row_assignees=() \
     row_ages=() row_stale=() row_scopes=() row_rounds=() row_epics=()
+  local -a all_numbers=() all_scopes=()
   local -a epics=()
   local now; now=$(date -u +%s)
   while IFS= read -r obj; do
@@ -1054,6 +1153,10 @@ cmd_status() {
     load_task "$obj"
     [[ -n "${counts[$T_STATE]+x}" ]] && counts[$T_STATE]=$((counts[$T_STATE] + 1))
     if [[ "$T_IS_EPIC" == 1 ]]; then epics+=("#$T_NUMBER $T_TITLE"); continue; fi
+    case "$T_STATE" in
+      state:ready|state:review|state:fix|state:approved|state:escalated)
+        all_numbers+=("$T_NUMBER"); all_scopes+=("$T_SCOPE_PATHS") ;;
+    esac
     [[ -z "$T_CLAIM" ]] && continue
     local age_min="" stale=0
     if [[ -n "$T_UPDATED" ]]; then
@@ -1069,10 +1172,10 @@ cmd_status() {
 
   local -a overlaps=()
   local i j
-  for ((i = 0; i < ${#row_numbers[@]}; i++)); do
-    for ((j = i + 1; j < ${#row_numbers[@]}; j++)); do
-      if paths_overlap "${row_scopes[$i]}" "${row_scopes[$j]}"; then
-        overlaps+=("${row_numbers[$i]} ${row_numbers[$j]}")
+  for ((i = 0; i < ${#all_numbers[@]}; i++)); do
+    for ((j = i + 1; j < ${#all_numbers[@]}; j++)); do
+      if paths_overlap "${all_scopes[$i]}" "${all_scopes[$j]}"; then
+        overlaps+=("${all_numbers[$i]} ${all_numbers[$j]}")
       fi
     done
   done
@@ -1104,10 +1207,10 @@ cmd_status() {
       --argjson epics "$epics_json" --argjson active "$active" \
       --argjson max_parallel "$max_parallel" \
       --argjson over "$( [[ "$over" == 1 ]] && echo true || echo false )" \
-      --argjson overlaps "$overlaps_json" \
+      --argjson overlaps "$overlaps_json" --arg policy "$OVERLAP_POLICY" \
       '{counts:$counts, claimed:$claimed, epics:$epics, active:$active,
         max_parallel:$max_parallel, max_parallel_unlimited:($max_parallel==0),
-        over_max_parallel:$over, scope_overlaps:$overlaps}'
+        over_max_parallel:$over, scope_overlaps:$overlaps, overlap_policy:$policy}'
     return 0
   fi
 
@@ -1743,6 +1846,67 @@ cmd_check_docs() {
 }
 
 # ---------------------------------------------------------------------------
+# verify
+# ---------------------------------------------------------------------------
+
+cmd_verify() {
+  local issue="" out="" json=0 dry=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --issue) issue="$2"; shift 2 ;;
+      --out) out="$2"; shift 2 ;;
+      --json) json=1; shift ;;
+      --dry-run) dry=1; shift ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) die "verify: неизвестный флаг $1" ;;
+    esac
+  done
+  [[ -n "$issue" ]] || die "verify: нужен --issue"
+  local obj; obj=$(gh_issue_view "$issue" "$ISSUE_FIELDS_STATE") \
+    || die "verify: не удалось прочитать issue #$issue"
+  load_task "$obj"
+  local -a cmds=()
+  mapfile -t cmds < <(lines_of "$T_VERIFY")
+  ((${#cmds[@]})) || die "verify: в issue #$issue нет команд Verify"
+  [[ -n "$out" ]] || out="${TMPDIR:-/tmp}/$TEMP_SLUG/verify/$issue.log"
+  local sha; sha=$(git rev-parse --short HEAD 2>/dev/null || true)
+  if [[ "$dry" == 1 ]]; then
+    printf '%s\n' "${cmds[@]}"
+    return 0
+  fi
+  mkdir -p "$(dirname "$out")"
+  local jsonl; jsonl=$(mktemp)
+  local failed=0 command output rc
+  {
+    printf '# Verify #%s\n\n' "$issue"
+    printf -- '- commit: `%s`\n- date: %s\n\n' "${sha:--}" "$(iso_now)"
+  } >"$out"
+  for command in "${cmds[@]}"; do
+    printf '$ %s\n' "$command" >>"$out"
+    output=$(bash -c "$command" 2>&1); rc=$?
+    [[ "$rc" -ne 0 ]] && failed=1
+    printf 'exit: %s\n' "$rc" >>"$out"
+    if [[ -n "$(printf '%s' "$output" | tr -d '[:space:]')" ]]; then
+      printf '```text\n%s\n```\n' "$(printf '%s' "$output" | tail -n 60)" >>"$out"
+    fi
+    printf '\n' >>"$out"
+    jq -n --arg command "$command" --argjson exit "$rc" --arg output "$(printf '%s' "$output" | tail -n 60)" \
+      '{command:$command,exit:$exit,output:$output}' >>"$jsonl"
+  done
+  if [[ "$json" == 1 ]]; then
+    jq -n --argjson issue "$issue" --arg sha "$sha" --arg out "$out" \
+      --argjson failed "$( [[ "$failed" == 1 ]] && echo true || echo false )" \
+      --argjson commands "$(jq -s '.' "$jsonl")" \
+      '{issue:$issue,sha:(if $sha=="" then null else $sha end),out:$out,ok:($failed|not),commands:$commands}'
+  else
+    printf 'verify: %s, лог: %s\n' "$( [[ "$failed" == 1 ]] && echo failed || echo ok )" "$out"
+  fi
+  rm -f "$jsonl"
+  [[ "$failed" == 1 ]] && return 1
+  return 0
+}
+
+# ---------------------------------------------------------------------------
 # proof
 # ---------------------------------------------------------------------------
 
@@ -2190,16 +2354,18 @@ cmd_pr_guard() {
       || failures+=("Ветка \`$branch\` не соответствует issue #$issue_number: нужна \`$issue_number/<slug>\`.")
   fi
 
-  local -a required=(goal context "acceptance criteria" "visual proof")
-  [[ "$is_epic" != 1 ]] && required+=(scope verify)
+  local -a required=()
   local name
+  mapfile -t required < <(contract_required "$( [[ "$is_epic" == 1 ]] && echo epic || echo task )")
   for name in "${required[@]}"; do
-    [[ -n "$(section "$issue_body" "$name")" ]] || failures+=("В issue #$issue_number пустое поле \`$name\`.")
+    [[ -n "$(section_key "$issue_body" "$name")" ]] || failures+=("В issue #$issue_number пустое поле \`$name\`.")
   done
   if [[ "$is_epic" != 1 ]] && ! grep -Eq '^state:(ready|review)$' <<<"$labels"; then
     failures+=("Issue #$issue_number не в работе: нет state:ready/claimed/review (сейчас $(sort <<<"$labels" | paste -sd, -)).")
   fi
   grep -Fxq needs-human <<<"$labels" && warnings+=("Issue #$issue_number помечен needs-human.")
+  local verify_problem; verify_problem=$(verify_evidence "$body")
+  [[ -z "$verify_problem" ]] || failures+=("$verify_problem")
   if [[ "${issue_type,,}" == visual && "$T_DIRECTION" != ok ]]; then
     warnings+=("Visual #$issue_number: направление не утверждено (последний direction: ${T_DIRECTION:-нет}); stage review заблокирован.")
   fi
@@ -2755,6 +2921,7 @@ main() {
     ready) cmd_ready "$@" ;;
     sweep) cmd_sweep "$@" ;;
     show) cmd_show "$@" ;;
+    contract) cmd_contract "$@" ;;
     brief) cmd_brief "$@" ;;
     promote) cmd_promote "$@" ;;
     claim) cmd_claim "$@" ;;
@@ -2781,6 +2948,7 @@ main() {
     check-rules|check_rules) cmd_check_rules "$@" ;;
     rules) cmd_rules "$@" ;;
     proof) cmd_proof "$@" ;;
+    verify) cmd_verify "$@" ;;
     roadmap) cmd_roadmap "$@" ;;
     pr-guard|pr_guard) cmd_pr_guard "$@" ;;
     protect) cmd_protect "$@" ;;

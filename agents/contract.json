@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "sections": {
+    "goal": ["Goal", "Цель"],
+    "context": ["Context", "Контекст"],
+    "scope": ["Scope", "Границы"],
+    "non_goals": ["Non-goals", "Non goals", "Вне объёма"],
+    "acceptance": ["Acceptance criteria", "Acceptance", "Критерии готовности"],
+    "visual_proof": ["Visual proof", "Визуальная приёмка"],
+    "verify": ["Verify", "Проверка"],
+    "agent_notes": ["Agent notes", "Заметки агента"],
+    "area": ["Area", "Область"],
+    "size": ["Size", "Размер"],
+    "priority": ["Priority", "Приоритет"]
+  },
+  "required": {
+    "task": ["goal", "context", "scope", "acceptance", "visual_proof", "verify"],
+    "epic": ["goal", "context", "scope", "acceptance", "visual_proof"]
+  }
+}

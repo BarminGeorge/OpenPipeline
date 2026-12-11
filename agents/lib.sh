@@ -13,6 +13,7 @@ DEFAULT_CONFIG='{
   "human": "owner",
   "temp_slug": "agent-pipeline",
   "require_checks": false,
+  "overlap_policy": "block",
   "areas": ["docs", "infra", "ui", "api", "data"],
   "protected_paths": [
     "agents/lib.sh",
@@ -57,6 +58,10 @@ config_json() {
 }
 
 CONFIG_JSON="$(config_json)"
+
+CONTRACT_FILE="${PIPELINE_CONTRACT:-$PIPELINE_ROOT/agents/contract.json}"
+CONTRACT_JSON="{}"
+[[ -f "$CONTRACT_FILE" ]] && CONTRACT_JSON=$(cat "$CONTRACT_FILE")
 
 cfg() {
   jq -r --arg k "$1" '.[$k] // empty | if type == "array" then join("\n") else tostring end' <<<"$CONFIG_JSON"
@@ -156,13 +161,90 @@ section() {
 }
 
 verify_lines() {
-  section "$1" "Verify" "Проверка" | while IFS= read -r line; do
+  section_key "$1" verify | while IFS= read -r line; do
     [[ "$line" == *'```'* ]] && continue
     line="${line#"${line%%[![:space:]]*}"}"
     line="${line%"${line##*[![:space:]]}"}"
     line="${line#\`}"; line="${line%\`}"
     [[ -n "$line" ]] && printf '%s\n' "$line"
   done
+}
+
+# section between any H2/H3 heading, case-insensitive.
+section_any() {
+  local body="$1"; shift
+  local names
+  names=$(printf '%s\n' "$@" | tr '[:upper:]' '[:lower:]')
+  printf '%s\n' "$body" | NAMES="$names" awk '
+    BEGIN {
+      n = split(ENVIRON["NAMES"], a, "\n")
+      for (i = 1; i <= n; i++) want[a[i]] = 1
+      cur = ""; out = 0; buf = ""
+    }
+    /^#{2,3}[ \t]+/ {
+      if (cur != "" && out) print buf
+      h = $0
+      sub(/^#{2,3}[ \t]+/, "", h)
+      sub(/[ \t]+$/, "", h)
+      h = tolower(h)
+      cur = h; buf = ""; out = (h in want)
+      next
+    }
+    { if (out) buf = (buf == "" ? $0 : buf "\n" $0) }
+    END { if (cur != "" && out) print buf }
+  ' | strip_html_comments | trim_blank
+}
+
+contract_aliases() {
+  jq -r --arg k "$1" '.sections[$k] // [] | .[]' <<<"$CONTRACT_JSON"
+}
+
+section_key() {
+  local body="$1" key="$2"
+  local -a names=()
+  mapfile -t names < <(contract_aliases "$key")
+  ((${#names[@]})) || return 0
+  section "$body" "${names[@]}"
+}
+
+contract_required() {
+  local kind="${1:-task}"
+  jq -r --arg k "$kind" '.required[$k] // [] | .[]' <<<"$CONTRACT_JSON"
+}
+
+# contract_errors BODY IS_EPIC -> one line per missing field.
+contract_errors() {
+  local body="$1" is_epic="$2" key
+  while IFS= read -r key; do
+    [[ -z "$key" ]] && continue
+    [[ -n "$(section_key "$body" "$key")" ]] || printf '%s\n' "$key"
+  done < <(contract_required "$( [[ "$is_epic" == 1 ]] && echo epic || echo task )")
+}
+
+# verify_evidence PR_BODY -> empty when evidence exists, otherwise a failure text.
+verify_evidence() {
+  local body="$1" text fenced
+  text=$(section_any "$body" "Verify" "Проверка")
+  if [[ -z "$text" ]]; then
+    printf 'В PR нет секции `Verify`: добавь команды, результат и ссылку на лог.\n'
+    return 0
+  fi
+  fenced=$(awk '
+    /^[[:space:]]*```/ { fence = !fence; next }
+    fence { print }
+  ' <<<"$text")
+  if [[ -n "$fenced" ]]; then
+    if grep -qiE 'вставь|todo|placeholder|^[[:space:]]*$' <<<"$fenced" \
+       && ! grep -qE 'exit|OK|PASS|passed|failed|[0-9]+ (passed|failed)' <<<"$fenced"; then
+      printf 'В `Verify` только заглушка: вставь команды и результат.\n'
+      return 0
+    fi
+    return 0
+  fi
+  if grep -qiE '(verify|лог|log)[^[:space:]]*:[[:space:]]*(https?://|[^[:space:]]+\.(log|txt|md))' <<<"$text"; then
+    return 0
+  fi
+  printf 'В `Verify` нет ни fenced-лога, ни ссылки на лог.\n'
 }
 
 parse_scope() {
@@ -656,15 +738,15 @@ load_task() {
   T_AUTONOMY=agent-ok
   [[ "$T_NEEDS_HUMAN" == 1 ]] && T_AUTONOMY=needs-human
 
-  T_GOAL=$(section "$T_BODY" "Goal" "Цель")
-  T_CONTEXT=$(section "$T_BODY" "Context" "Контекст")
-  T_SCOPE=$(section "$T_BODY" "Scope" "Границы")
+  T_GOAL=$(section_key "$T_BODY" goal)
+  T_CONTEXT=$(section_key "$T_BODY" context)
+  T_SCOPE=$(section_key "$T_BODY" scope)
   T_SCOPE_PATHS=$(parse_scope <<<"$T_SCOPE")
-  T_NON_GOALS=$(section "$T_BODY" "Non-goals" "Non goals" "Вне объёма")
-  T_ACCEPTANCE=$(section "$T_BODY" "Acceptance criteria" "Acceptance" "Критерии готовности")
-  T_VISUAL_PROOF=$(section "$T_BODY" "Visual proof" "Визуальная приёмка")
+  T_NON_GOALS=$(section_key "$T_BODY" non_goals)
+  T_ACCEPTANCE=$(section_key "$T_BODY" acceptance)
+  T_VISUAL_PROOF=$(section_key "$T_BODY" visual_proof)
   T_VERIFY=$(verify_lines "$T_BODY")
-  T_NOTES=$(section "$T_BODY" "Agent notes" "Заметки агента")
+  T_NOTES=$(section_key "$T_BODY" agent_notes)
 
   T_PRIORITY=""
   T_SIZE=""
@@ -681,42 +763,54 @@ load_task() {
   load_verdict "$T_COMMENTS_JSON"
 }
 
+# Lines that can carry a role verdict: no fences, no blockquotes, trimmed.
+verdict_lines() {
+  awk '
+    /^[[:space:]]*```/ { fence = !fence; next }
+    fence { next }
+    {
+      line = $0
+      sub(/^[[:space:]]+/, "", line)
+      sub(/[[:space:]]+$/, "", line)
+      if (line == "" || line ~ /^>/) next
+      print line
+    }' | tr '[:upper:]' '[:lower:]'
+}
+
 load_verdict() {
-  local obj="$1" body lowered rest line
+  local obj="$1" body lowered first line
   T_VERDICT_REVIEW=""
   T_VERDICT_FIXES=0
   T_VERDICT_ROUNDS=0
   T_DIRECTION=""
   T_DIRECTION_ROUNDS=0
-  while IFS= read -r body; do
-    lowered=$(printf '%s' "$body" | tr '[:upper:]' '[:lower:]' \
-      | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-    case "$lowered" in
-      review:claim*) continue ;;
+  while IFS= read -r body_json; do
+    body=$(jq -r '.' <<<"$body_json")
+    local -a lines=()
+    mapfile -t lines < <(verdict_lines <<<"$body")
+    first="${lines[0]:-}"
+    case "$first" in
+      review:claim*) : ;;
       review:*)
-        if [[ "$lowered" == *approve* ]]; then T_VERDICT_REVIEW=approve
-        elif [[ "$lowered" == *change* ]]; then T_VERDICT_REVIEW=changes; fi
-        [[ "$lowered" == *change* ]] && T_VERDICT_ROUNDS=$((T_VERDICT_ROUNDS + 1))
+        if [[ "$first" == *approve* ]]; then T_VERDICT_REVIEW=approve
+        elif [[ "$first" == *change* ]]; then T_VERDICT_REVIEW=changes; fi
+        [[ "$first" == *change* ]] && T_VERDICT_ROUNDS=$((T_VERDICT_ROUNDS + 1))
         ;;
       fix:*)
-        [[ "$lowered" == fix:claim* ]] || T_VERDICT_FIXES=$((T_VERDICT_FIXES + 1))
+        [[ "$first" == fix:claim* ]] || T_VERDICT_FIXES=$((T_VERDICT_FIXES + 1))
         ;;
     esac
-  done < <(jq -r '.[].body // ""' <<<"$obj")
-  # direction: — отдельной строкой; человек может ответить текстом выше.
-  while IFS= read -r line; do
-    case "$line" in
-      direction:*)
-        rest="${line#direction:}"
-        rest="${rest#"${rest%%[![:space:]]*}"}"
-        case "$rest" in
-          ok*) T_DIRECTION=ok ;;
-          change*) T_DIRECTION=changes ;;
-          draft*) T_DIRECTION=draft; T_DIRECTION_ROUNDS=$((T_DIRECTION_ROUNDS + 1)) ;;
-        esac
-        ;;
-    esac
-  done < <(jq -r '.[].body // ""' <<<"$obj" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//')
+    for line in "${lines[@]:-}"; do
+      [[ "$line" == direction:* ]] || continue
+      local rest="${line#direction:}"
+      rest="${rest#"${rest%%[![:space:]]*}"}"
+      case "$rest" in
+        ok*) T_DIRECTION=ok ;;
+        change*) T_DIRECTION=changes ;;
+        draft*) T_DIRECTION=draft; T_DIRECTION_ROUNDS=$((T_DIRECTION_ROUNDS + 1)) ;;
+      esac
+    done
+  done < <(jq -r '.[] | (.body // "") | @json' <<<"$obj")
 }
 
 render_task() {
