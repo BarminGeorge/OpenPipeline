@@ -34,17 +34,7 @@ agents/pipeline fail <N> --note "<что случилось и что нужно
 
 Дорожная карта — отдельная задача человека, а не шаг планирования эпика: она живёт на GitHub — эпики-issues в Project, волны в поле `Wave`, граница MVP в milestone `MVP` и README Project. Её строит и пересматривает skill `roadmap`; без карты планирование эпика (`plan-epic`) не начинается. Волны пересчитывает `agents/pipeline roadmap --sync`.
 
-| # | Кто | Вход | Выход | Следующий триггер |
-|---|-----|------|-------|-------------------|
-| 0 | `planner` | запрос человека | эпик + задачи с контрактом, native parent/blocked-by и метками | `state:ready` |
-| 1 | `author` | `state:ready` | PR, `state:review` | `state:review` |
-| 2 | `reviewer` | `state:review` | `review: approve` и `state:approved`, либо `review: changes` и `state:fix` | `state:approved` / `state:fix` |
-| 3 | `fixer` | `state:fix` | исправления, `state:review` | `state:review` |
-| 4 | merge bot | `state:approved` | squash-merge child PR или `none` PR | issue closed |
-| 5 | epic-watch | issue closed | все дети закрыты → `state:epic-final` | `state:epic-final` |
-| 6 | finalizer | `state:epic-final` | финальный PR + пруф, `needs-human` | человек |
-| 7 | человек | финальный PR эпика | merge и закрытие эпика, review или `state:rework` | конец / `state:rework` |
-| 8 | planner | `state:rework` | разбор отзыва, новые дети, снятие `state:rework` | `state:ready` |
+Роль делает один переход, затем ставит следующий `state:*`. Полная машина состояний, переходы и триггеры — [events.md](events.md#переходы); вход и выход каждой роли — `agents/<роль>/role.md`. Здесь не дублируется таблица: расхождение ловит `agents/pipeline rules --check`.
 
 Очередь — задачи в `state:ready` без `needs-human`, без claim и без открытых blocked-by. GitHub Project — отображение (`Ready`/`In Progress`/`Review`/`Done`), а не источник истины: его догоняет `agents/pipeline project-sync`.
 

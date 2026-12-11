@@ -28,6 +28,7 @@ OpenPipeline
   sweep [--check|--apply] [--json] [--min-age MINUTES]
                                   переиграть текущие state:* без claim
   show <N> [--json]               контракт задачи
+  brief <N> [--role R] [--json]   компактный старт сессии: контракт, шаг, файлы
   promote <N>                     выставить state:ready
   claim <N> [--role R] [--force]  взять задачу
   stage <N> <stage> [--force]     сменить состояние
@@ -60,6 +61,8 @@ Orca:
   pr-guard                        проверить PR по контракту issue
   check-skills                    проверить frontmatter и отказы в скиллах
   check-rules                     проверить ссылки ролей на общие правила
+  rules [--check|--render|--write]
+                                  сверить таблицы состояний с манифестом
   protect [--apply] [--branch B] [--contexts pr-guard,check]
                                   правила защиты ветки (PR + checks)
   labels [--check|--apply]        синхронизировать метки
@@ -518,6 +521,107 @@ cmd_show() {
   if [[ -n "$T_VERDICT_REVIEW" ]]; then
     printf 'review: %s (раундов changes: %s)\n' "$T_VERDICT_REVIEW" "$T_VERDICT_ROUNDS"
   fi
+}
+
+role_skill_path() {
+  case "$1" in
+    author) printf 'agents/author/skills/author/SKILL.md\n' ;;
+    reviewer) printf 'agents/reviewer/skills/review/SKILL.md\n' ;;
+    fixer) printf 'agents/fixer/skills/fix/SKILL.md\n' ;;
+    finalizer) printf 'agents/finalizer/skills/finalize-epic/SKILL.md\n' ;;
+    escalator) printf 'agents/escalator/skills/escalate/SKILL.md\n' ;;
+    planner) printf 'agents/planner/skills/plan-epic/SKILL.md\n' ;;
+    *) printf '' ;;
+  esac
+}
+
+cmd_brief() {
+  local number="" role="" json=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --role) role="$2"; shift 2 ;;
+      --json) json=1; shift ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      *) number="$1"; shift ;;
+    esac
+  done
+  [[ -n "$number" ]] || die "brief: нужен номер issue"
+  local obj; obj=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE,comments") \
+    || die "brief: не удалось прочитать issue #$number"
+  load_task "$obj"
+  [[ -n "$role" ]] || role="${T_CLAIM:-$(role_for_state "$T_STATE")}"
+  [[ -n "$role" ]] || role="author"
+
+  local pr; pr=$(related_prs "$T_NUMBER" | head -1 || true)
+  local skill; skill=$(role_skill_path "$role")
+  local acc_count; acc_count=$(grep -c '^- \[[ xX]\]' <<<"$T_ACCEPTANCE" || true)
+  local scope_lines; scope_lines=$(lines_of "$T_SCOPE_PATHS" | head -5)
+  local verify_text; verify_text=$(lines_of "$T_VERIFY" | head -5)
+  local visual; visual=$(visual_mode "$(printf '%s' "$T_VISUAL_PROOF")")
+
+  local next=""
+  case "$T_STATE" in
+    state:ready)
+      if [[ "$role" == author ]]; then
+        next=$(printf 'agents/pipeline claim %s --role author\ngit switch -c %s' "$T_NUMBER" "$T_BRANCH")
+      else
+        next="agents/pipeline claim $T_NUMBER --role $role"
+      fi ;;
+    state:review) next="agents/pipeline claim $T_NUMBER --role reviewer" ;;
+    state:fix) next="agents/pipeline claim $T_NUMBER --role fixer" ;;
+    state:approved) next="agents/pipeline merge --issue $T_NUMBER" ;;
+    state:epic-final) next="agents/pipeline stage $T_NUMBER epic-final" ;;
+    state:rework) next="agents/pipeline stage $T_NUMBER rework" ;;
+    state:escalated) next="agents/pipeline claim $T_NUMBER --role escalator" ;;
+    state:triage) next="agents/pipeline promote $T_NUMBER" ;;
+    *) next="agents/pipeline show $T_NUMBER" ;;
+  esac
+
+  local -a read=(
+    "agents/${role}/role.md"
+    "$skill"
+    "agents/rules/agent-pipeline.md#данные-и-инструкции"
+    "agents/rules/events.md#переходы"
+  )
+  [[ -n "$pr" ]] && read+=("PR #$pr")
+  [[ "${T_ISSUE_TYPE,,}" == visual ]] && read+=("agents/author/skills/author/playbooks/visual.md")
+  local read_text; read_text=$(printf '%s\n' "${read[@]}" | awk 'NF')
+
+  if [[ "$json" == 1 ]]; then
+    jq -n --argjson number "$T_NUMBER" --arg title "$T_TITLE" --arg role "$role" \
+      --arg state "$T_STATE" --arg claim "$T_CLAIM" --arg branch "$T_BRANCH" \
+      --arg epic "$T_EPIC" --argjson blocked "$(json_lines_array "$T_BLOCKED_BY")" \
+      --arg direction "$T_DIRECTION" --argjson rounds "$T_VERDICT_ROUNDS" \
+      --arg goal "$T_GOAL" --argjson scope "$(json_lines_array "$T_SCOPE_PATHS")" \
+      --argjson acceptance "$acc_count" --argjson verify "$(json_lines_array "$T_VERIFY")" \
+      --arg visual "$visual" --arg pr "$pr" --arg next "$next" --argjson read "$(json_lines_array "$read_text")" \
+      '{number:$number,title:$title,role:$role,state:$state,
+        claim:(if $claim=="" then null else $claim end),branch:$branch,
+        epic:(if $epic=="" then null else ($epic|tonumber) end),
+        blocked_by:$blocked,direction:(if $direction=="" then null else $direction end),
+        review_rounds:$rounds,goal:$goal,scope:$scope,acceptance_count:$acceptance,
+        verify:$verify,visual_proof:$visual,pr:(if $pr=="" then null else ($pr|tonumber) end),
+        next:$next,read:$read}'
+    return 0
+  fi
+
+  printf '# #%s — %s\n\n' "$T_NUMBER" "$role"
+  printf 'state: %s\n' "$T_STATE"
+  printf 'claim: %s\n' "${T_CLAIM:--}"
+  printf 'branch: %s\n' "$T_BRANCH"
+  if [[ -n "$T_EPIC" ]]; then printf 'epic: #%s\n' "$T_EPIC"; else printf 'epic: -\n'; fi
+  local blocked_text; blocked_text=$(lines_of "$T_BLOCKED_BY" | sed 's/^/#/' | paste -sd, - || true)
+  printf 'blocked by: %s\n' "${blocked_text:--}"
+  printf 'direction: %s\n' "${T_DIRECTION:--}"
+  printf 'review rounds: %s\n' "$T_VERDICT_ROUNDS"
+  [[ -n "$pr" ]] && printf 'pr: #%s\n' "$pr"
+  printf '\nGoal: %s\n' "$(short "$T_GOAL" 240)"
+  printf 'Scope: %s\n' "${scope_lines:--}"
+  printf 'Acceptance: %s\n' "$acc_count"
+  printf 'Verify:\n%s\n' "$(lines_of "$verify_text" | sed 's/^/  /')"
+  printf 'Visual proof: %s\n' "$visual"
+  printf '\nNext:\n%s\n' "$(lines_of "$next" | sed 's/^/  /')"
+  printf '\nRead:\n%s\n' "$(lines_of "$read_text" | sed 's/^/  /')"
 }
 
 cmd_promote() {
@@ -1506,6 +1610,46 @@ cmd_labels() {
     gh label delete "$name" --yes "${REPO_ARGS[@]}" && printf '  удалена: %s\n' "$name"
   done
   printf 'labels: применено, %s меток\n' "${#want[@]}"
+}
+
+# ---------------------------------------------------------------------------
+# state machine rules
+# ---------------------------------------------------------------------------
+
+cmd_rules() {
+  local mode="check" write=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --check) mode="check"; shift ;;
+      --render) mode="render"; shift ;;
+      --write) write=1; shift ;;
+      *) die "rules: неизвестный флаг $1" ;;
+    esac
+  done
+  local file="$PIPELINE_ROOT/agents/rules/events.md" rendered block
+  rendered=$(rules_render) || return 1
+  if [[ "$mode" == "render" ]]; then printf '%s\n' "$rendered"; return 0; fi
+  if [[ "$write" == 1 ]]; then
+    grep -Fxq "$RULES_START" "$file" || die "rules: в $file нет маркера $RULES_START"
+    grep -Fxq "$RULES_END" "$file" || die "rules: в $file нет маркера $RULES_END"
+    local start end tmp
+    start=$(grep -nFx "$RULES_START" "$file" | head -1 | cut -d: -f1)
+    end=$(grep -nFx "$RULES_END" "$file" | head -1 | cut -d: -f1)
+    tmp=$(mktemp)
+    head -n "$start" "$file" >"$tmp"
+    printf '%s\n' "$rendered" >>"$tmp"
+    tail -n "+$end" "$file" >>"$tmp"
+    mv "$tmp" "$file"
+    printf 'rules: обновлено %s\n' "$file"
+    return 0
+  fi
+  block=$(rules_block "$file")
+  if [[ "$(printf '%s' "$block")" != "$(printf '%s' "$rendered")" ]]; then
+    printf 'error: %s расходится с state-machine.json; запусти agents/pipeline rules --write\n' "$file" >&2
+    diff <(printf '%s\n' "$rendered") <(printf '%s\n' "$block") >&2 || true
+    return 1
+  fi
+  printf 'rules: ok.\n'
 }
 
 # ---------------------------------------------------------------------------
@@ -2611,6 +2755,7 @@ main() {
     ready) cmd_ready "$@" ;;
     sweep) cmd_sweep "$@" ;;
     show) cmd_show "$@" ;;
+    brief) cmd_brief "$@" ;;
     promote) cmd_promote "$@" ;;
     claim) cmd_claim "$@" ;;
     stage) cmd_stage "$@" ;;
@@ -2634,6 +2779,7 @@ main() {
     check-docs|check_docs) cmd_check_docs "$@" ;;
     check-skills|check_skills) cmd_check_skills "$@" ;;
     check-rules|check_rules) cmd_check_rules "$@" ;;
+    rules) cmd_rules "$@" ;;
     proof) cmd_proof "$@" ;;
     roadmap) cmd_roadmap "$@" ;;
     pr-guard|pr_guard) cmd_pr_guard "$@" ;;

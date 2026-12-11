@@ -266,6 +266,17 @@ done
 
 if agents/pipeline check-skills >/dev/null; then ok; else bad "check-skills"; fi
 if agents/pipeline check-rules >/dev/null; then ok; else bad "check-rules"; fi
+if agents/pipeline rules --check >/dev/null; then ok; else bad "rules --check"; fi
+assert_contains "$(rules_render)" "## Переходы" "rules render"
+assert_contains "$(rules_block agents/rules/events.md)" "state:ready" "rules block"
+RULES_TMP=$(mktemp -d)
+mkdir -p "$RULES_TMP/agents/rules"
+cp agents/rules/state-machine.json agents/rules/events.md "$RULES_TMP/agents/rules/"
+sed -i '/pipeline:rules:end/i | `state:fake` | лишняя | тест |' "$RULES_TMP/agents/rules/events.md"
+if PIPELINE_ROOT="$RULES_TMP" agents/pipeline rules --check >/dev/null 2>&1; then
+  bad "rules check should catch stale block"
+else ok; fi
+rm -rf "$RULES_TMP"
 
 # ---------------------------------------------------------------------------
 # offline CLI smoke tests with a stub gh
@@ -350,6 +361,17 @@ out=$(run_pipeline show 12 --json)
 assert_eq "12" "$(jq -r '.number' <<<"$out")" "smoke show number"
 assert_eq "author" "$(jq -r '.claim' <<<"$out")" "smoke show claim"
 assert_eq "10" "$(jq -r '.epic' <<<"$out")" "smoke show epic"
+
+out=$(run_pipeline brief 13)
+assert_contains "$out" "Goal: На экране видна легенда." "brief goal"
+assert_contains "$out" "Next:" "brief next"
+assert_contains "$out" "agents/pipeline claim 13 --role author" "brief next claim"
+assert_contains "$out" "agents/author/skills/author/SKILL.md" "brief skill"
+out=$(run_pipeline brief 13 --json)
+assert_eq "author" "$(jq -r '.role' <<<"$out")" "brief json role"
+assert_eq "1" "$(jq -r '.acceptance_count' <<<"$out")" "brief json acceptance"
+assert_eq "bash tests/run.sh" "$(jq -r '.verify[0]' <<<"$out")" "brief json verify"
+assert_contains "$(jq -r '.next' <<<"$out")" "agents/pipeline claim 13 --role author" "brief json next"
 
 out=$(run_pipeline status --json)
 assert_eq "1" "$(jq -r '.active' <<<"$out")" "smoke status active"

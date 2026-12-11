@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "claims": [
+    {"label": "claim:author", "role": "author", "ttl_hours": 12},
+    {"label": "claim:reviewer", "role": "reviewer", "ttl_hours": 12},
+    {"label": "claim:fixer", "role": "fixer", "ttl_hours": 12}
+  ],
+  "states": [
+    {"label": "state:triage", "meaning": "новая, нужен триаж", "by": "форма issue"},
+    {"label": "state:ready", "meaning": "можно брать author", "by": "`agents/pipeline promote` / `agents/pipeline stage`"},
+    {"label": "state:review", "meaning": "PR открыт, нужен reviewer", "by": "author / fixer"},
+    {"label": "state:fix", "meaning": "есть замечания, нужен fixer", "by": "reviewer"},
+    {"label": "state:approved", "meaning": "ревью пройдено, нужен merge", "by": "reviewer"},
+    {"label": "state:epic-final", "meaning": "все дети закрыты, нужен финальный PR", "by": "epic-watch"},
+    {"label": "state:rework", "meaning": "финальный PR отклонён, нужен planner", "by": "человек / review-бот"},
+    {"label": "state:escalated", "meaning": "три раунда не сошлись, нужен escalator", "by": "reviewer"},
+    {"label": "needs-human", "meaning": "человек должен решить", "by": "escalator, роли и человек"}
+  ],
+  "transitions": [
+    {"from": "state:triage", "to": "state:ready", "by": "promote", "event": "state:ready"},
+    {"from": "state:ready", "to": "state:review", "by": "author", "event": "state:review"},
+    {"from": "state:ready", "to": "direction draft", "by": "author visual", "event": "needs-human"},
+    {"from": "direction draft", "to": "state:ready", "by": "человек ok/changes", "event": "state:ready"},
+    {"from": "state:review", "to": "state:approved", "by": "reviewer approve", "event": "state:approved"},
+    {"from": "state:review", "to": "state:fix", "by": "reviewer changes", "event": "state:fix"},
+    {"from": "state:fix", "to": "state:review", "by": "fixer", "event": "state:review"},
+    {"from": "state:approved", "to": "closed", "by": "merge bot", "event": "issue closed"},
+    {"from": "state:review", "to": "state:escalated", "by": "third changes", "event": "state:escalated"},
+    {"from": "state:escalated", "to": "needs-human", "by": "escalator", "event": "needs-human"},
+    {"from": "all children closed", "to": "state:epic-final", "by": "epic-watch", "event": "state:epic-final"},
+    {"from": "state:epic-final", "to": "needs-human", "by": "finalizer", "event": "needs-human"},
+    {"from": "needs-human", "to": "state:rework", "by": "человек отклонил", "event": "state:rework"},
+    {"from": "state:rework", "to": "state:epic-final", "by": "planner", "event": "state:epic-final"}
+  ],
+  "triggers": [
+    {"event": "state:ready", "role": "author", "action": "claim, код, PR, `state:review`"},
+    {"event": "state:review", "role": "reviewer", "action": "ревью, `state:approved` или `state:fix`"},
+    {"event": "state:fix", "role": "fixer", "action": "исправления, `state:review`"},
+    {"event": "state:approved", "role": "merge bot", "action": "`agents/pipeline merge --issue <N>`"},
+    {"event": "state:epic-final", "role": "finalizer", "action": "финальный PR и пруф, `needs-human`"},
+    {"event": "state:rework", "role": "planner", "action": "разбор отзыва и новые дети"},
+    {"event": "state:escalated", "role": "escalator", "action": "объяснение человеку, `needs-human`"},
+    {"event": "issue closed", "role": "epic-watch", "action": "`agents/pipeline epic-watch --issue <N>`"},
+    {"event": "needs-human", "role": "notifier", "action": "уведомление человеку"},
+    {"event": "расписание `*/5`", "role": "sweep", "action": "перезапуск текущих `state:*` без claim"}
+  ]
+}
