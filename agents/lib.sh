@@ -552,6 +552,43 @@ suggest_branch() {
 }
 
 # ---------------------------------------------------------------------------
+# skill and role lint
+# ---------------------------------------------------------------------------
+
+# skill_lint FILE -> lines describing problems; exit 1 on problems.
+skill_lint() {
+  local file="$1" block name desc errors=0
+  block=$(awk '
+    NR == 1 && /^---[[:space:]]*$/ { fm = 1; next }
+    fm && /^---[[:space:]]*$/ { exit }
+    fm { print }' "$file")
+  name=$(printf '%s\n' "$block" | sed -n 's/^name:[[:space:]]*//p' | head -1)
+  desc=$(printf '%s\n' "$block" | sed -n 's/^description:[[:space:]]*//p' | head -1)
+  [[ -n "$name" ]] || { printf '%s: нет name во frontmatter\n' "$file"; errors=1; }
+  [[ -n "$desc" ]] || { printf '%s: нет description во frontmatter\n' "$file"; errors=1; }
+  [[ "$desc" == *"Используй, когда"* ]] \
+    || { printf '%s: description без «Используй, когда»\n' "$file"; errors=1; }
+  [[ "$desc" == *"Не используй, когда"* ]] \
+    || { printf '%s: description без «Не используй, когда»\n' "$file"; errors=1; }
+  grep -q '^## Когда не использовать' "$file" \
+    || { printf '%s: нет раздела «Когда не использовать»\n' "$file"; errors=1; }
+  if grep -q '\$env:' "$file"; then
+    printf '%s: PowerShell-путь `$env:` в скилле; используй ${TMPDIR:-/tmp}\n' "$file"
+    errors=1
+  fi
+  return "$errors"
+}
+
+role_lint() {
+  local file="$1"
+  if ! grep -q 'agent-pipeline.md#данные-и-инструкции' "$file"; then
+    printf '%s: нет ссылки на раздел «Данные и инструкции»\n' "$file"
+    return 1
+  fi
+  return 0
+}
+
+# ---------------------------------------------------------------------------
 # task parsing
 # ---------------------------------------------------------------------------
 

@@ -1,6 +1,6 @@
 ---
 name: author
-description: Процедура автора: взять issue, задать блокирующие вопросы, реализовать по тестам в `Scope`, прогнать `Verify`, собрать `Visual proof` и открыть PR. Используй, когда роль author ведёт задачу из `state:ready` до `state:review`.
+description: Выполняет задачу из GitHub Issue до PR: читает контракт, задаёт блокирующие вопросы, пишет тесты и код в `Scope`, прогоняет `Verify` и собирает `Visual proof`. Используй, когда задача в `state:ready` и нужен PR; роль author ведёт переход `ready → review`. Не используй, когда нужен ревью, правка после review или планирование: это `review`, `fix`, `plan-epic`.
 ---
 
 # Автор
@@ -59,7 +59,7 @@ impact: <что изменится в Scope/Acceptance/Visual proof>
 - Тесты из `Acceptance criteria` первыми: новый тест падает до кода, старые не ослабляй. UI — детерминированный скриншот.
 - Меняй пути из `Scope`. Нужен ещё файл — не стоп: добавь пути и причину в `## Изменения Scope` PR, issue не правь. Защищённый путь — стоп, нужен `scope:override`.
 - `Verify` по ходу. Claim продлевает активность в PR и issue; отдельный heartbeat не нужен.
-- Скриншоты — в `$env:TEMP\{{TEMP_SLUG}}\...`, не в репозиторий. Секреты и внешние ассеты не коммить.
+- Скриншоты — в `${TMPDIR:-/tmp}/{{TEMP_SLUG}}/...`, не в репозиторий. Секреты и внешние ассеты не коммить.
 
 ## Visual proof
 
@@ -68,3 +68,10 @@ impact: <что изменится в Scope/Acceptance/Visual proof>
 ## PR
 
 Прогони проверки проекта. В PR: `Closes #N`, что сделано, как проверить, вывод `Verify`, ссылка на пруф и команда сборки (или `none`/`covered by epic`). Затем `agents/pipeline stage <N> review`.
+
+## Когда не использовать
+
+- Нужен вердикт по PR или правки после review — `review` или `fix`.
+- Нужен план эпика, задачи или карта — `plan-epic`, `task-authoring` или `roadmap`.
+- Нужен финальный PR эпика — `finalize-epic`.
+- Задача уже в `state:review`, `state:fix` или закрыта — не начинай заново.

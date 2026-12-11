@@ -1,6 +1,6 @@
 ---
 name: review
-description: Процедура ревью: что проверить в PR, как опубликовать вердикт и треды замечаний. Используй, когда роль reviewer ревьюит PR проекта.
+description: Ревьюит pull request по контракту issue: `Scope`, Acceptance criteria, тесты, `Verify` и треды. Используй, когда есть открытый PR и нужен вердикт `review: approve` или `review: changes`; роль reviewer ведёт `state:review`. Не используй, когда нужен только diff без вердикта (`pr-review`) или правки (`fix`).
 ---
 
 # Ревью
@@ -46,31 +46,25 @@ gh api "repos/<owner>/<repo>/issues/<PR>/comments" --paginate \
 - чисто → `# ✅ APPROVE — ревью <номер>`
 - блокеры → `# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью <номер>`
 
-5. Отправь review (PowerShell):
+5. Отправь review одной командой `gh api`; JSON собери через `jq`:
 
 ```bash
-$n = gh api "repos/<owner>/<repo>/issues/<PR>/comments" --paginate `
-  --jq '[.[] | select(.body | test("^review: (approve|changes)"))] | length + 1'
-$verdict = "✅ APPROVE"   # или "❌ НУЖНЫ ИЗМЕНЕНИЯ"
-$payload = @{
-  commit_id = "<head sha>"
-  event     = "COMMENT"   # или APPROVE / REQUEST_CHANGES, если автор PR — другой аккаунт
-  body      = "# $verdict — ревью $n`n`nКороткий итог: что проверено и что мешает мержу."
-  comments  = @(
-    @{
-      path = "src/app/main.py"
-      line = 42
-      side = "RIGHT"
-      body = "**Проблема:** при пустом списке индекс падает.`n`n**Предлагаемое исправление:** проверять пустоту до доступа."
-    }
-  )
-} | ConvertTo-Json -Depth 6
-$file = "$env:TEMP\{{TEMP_SLUG}}\review-<PR>.json"
-$payload | Set-Content -LiteralPath $file -Encoding utf8
-gh api "repos/<owner>/<repo>/pulls/<PR>/reviews" --input $file
+pr=<PR>
+sha=$(gh pr view "$pr" --json headRefOid --jq .headRefOid)
+n=$(gh api "repos/<owner>/<repo>/issues/$pr/comments" --paginate \
+  --jq '[.[] | select(.body | test("^review: (approve|changes)"))] | length + 1')
+file="${TMPDIR:-/tmp}/{{TEMP_SLUG}}/review-$pr.json"
+mkdir -p "$(dirname "$file")"
+jq -n --arg sha "$sha" --arg body "# ✅ APPROVE — ревью $n" \
+  --argjson comments '[
+    {path:"src/app/main.py", line:42, side:"RIGHT",
+     body:"**Проблема:** при пустом списке индекс падает.\n\n**Предлагаемое исправление:** проверять пустоту до доступа."}
+  ]' \
+  '{commit_id:$sha, event:"COMMENT", body:$body, comments:$comments}' >"$file"
+gh api "repos/<owner>/<repo>/pulls/$pr/reviews" --input "$file"
 ```
 
-   Строка не резолвится — перенеси это замечание в `body`, остальные оставь inline.
+   `event` и заголовок меняй по правилам выше. Строка не резолвится — перенеси это замечание в `body`, остальные оставь inline.
 
 6. Отдельный комментарий `review: approve` или `review: changes <summary>`: его читает `agents/pipeline`, тела reviews туда не попадают. Без него пайплайн не сдвинется.
 7. Ревью у автора PR не запросишь; человека зовёт роль через `agents/pipeline pr-human`.
@@ -88,3 +82,10 @@ gh api graphql -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$
 - Треды закрывает только `reviewer`; `fixer` их не резолвит.
 - Замечания — по контракту и факту, без вкусовщины вне `Scope`.
 - `Verify` не воспроизводится — `review: changes`, не чинить самому.
+
+## Когда не использовать
+
+- Нужен только diff и замечания в чате без вердикта и stage — `pr-review`.
+- Нужно править код — `fix`.
+- PR — эпик или финальный PR эпика: его смотрит человек.
+- PR твой собственный: не ревьюй свой PR.

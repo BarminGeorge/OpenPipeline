@@ -33,3 +33,9 @@ jobs:
 
       - name: docs
         run: agents/pipeline check-docs
+
+      - name: skills
+        run: agents/pipeline check-skills
+
+      - name: roles
+        run: agents/pipeline check-rules

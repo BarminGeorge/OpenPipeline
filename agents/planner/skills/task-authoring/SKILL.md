@@ -1,6 +1,6 @@
 ---
 name: task-authoring
-description: Составляет эпики и задачи (GitHub Issues) для проекта по контракту репозитория так, чтобы агент выполнил задачу за одну сессию, а человек проверил видимое изменение по markdown-пруфу на GitHub. Используй, когда planner превращает уточнённый запрос в эпики или задачи, а также когда нужно создать, поправить или переписать issue, задачу или элемент GitHub Project.
+description: Пишет контракт задачи или эпика в GitHub Issues: Goal, Scope, Acceptance criteria, `Verify`, `Visual proof`, связи и Project. Используй, когда planner создаёт или правит issue. Не используй, когда нужна реализация (`author`) или ревью (`review`).
 ---
 
 # Эпики, задачи и визуальная приёмка
@@ -42,7 +42,7 @@ description: Составляет эпики и задачи (GitHub Issues) д�
 
 ## Visual proof
 
-Правила и типы пруфа — в `visual-proof`. `none` допустим только там, где показать нечего; на `src/**` и `assets/` запрещён, `PR guard` блокирует. Артефакт — `$env:TEMP\{{TEMP_SLUG}}\proof\<N>.md`, не в репозитории; команда воспроизводится на чистом PR.
+Правила и типы пруфа — в `visual-proof`. `none` допустим только там, где показать нечего; на `src/**` и `assets/` запрещён, `PR guard` блокирует. Артефакт — `${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/<N>.md`, не в репозитории; команда воспроизводится на чистом PR.
 
 `Visual`-задача сначала утверждает направление: автор публикует `direction: draft`, человек отвечает `direction: ok` или `direction: changes`, раундов сколько нужно. Финальный `Visual proof` направление не заменяет.
 
@@ -152,12 +152,18 @@ visual — markdown-пруф финального состояния (скрин
 По умолчанию покажи текст в чате; создавай issue только по явной просьбе (из корня репозитория).
 
 ```bash
-gh issue create --title "ui: ..." --body-file "$env:TEMP\{{TEMP_SLUG}}\task.md" --label state:triage
+gh issue create --title "ui: ..." --body-file "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/task.md" --label state:triage
 gh issue edit <N> --type Feature
-gh issue create --title "[EPIC] ..." --body-file "$env:TEMP\{{TEMP_SLUG}}\epic.md" --label state:triage --label kind:epic
+gh issue create --title "[EPIC] ..." --body-file "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/epic.md" --label state:triage --label kind:epic
 gh issue edit <N> --type Feature
 gh issue edit <ребёнок> --parent <эпик>
 gh issue edit <ребёнок> --add-blocked-by <блокер>,<блокер>
 ```
 
 Метку вне `.github/labels.json` ставить нельзя. Готовую задачу отдай агенту: `agents/pipeline promote <N>` выставит `state:ready`, снимет `state:triage` и синхронизирует Area. Если отдавать нельзя, человек ставит `needs-human` — промоут вернёт `state:triage`.
+
+## Когда не использовать
+
+- Нужно реализовать задачу — `author`.
+- Нужно ревью или правки PR — `review` или `fix`.
+- Нужно переделать эпик после отказа — `rework-epic`.

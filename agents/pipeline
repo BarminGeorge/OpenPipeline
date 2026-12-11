@@ -58,6 +58,8 @@ Orca:
 
 Проверки:
   pr-guard                        проверить PR по контракту issue
+  check-skills                    проверить frontmatter и отказы в скиллах
+  check-rules                     проверить ссылки ролей на общие правила
   protect [--apply] [--branch B] [--contexts pr-guard,check]
                                   правила защиты ветки (PR + checks)
   labels [--check|--apply]        синхронизировать метки
@@ -1507,6 +1509,47 @@ cmd_labels() {
 }
 
 # ---------------------------------------------------------------------------
+# skill and role lint
+# ---------------------------------------------------------------------------
+
+cmd_check_skills() {
+  local root="$PIPELINE_ROOT" errors=0 f out
+  local -a files=()
+  while IFS= read -r f; do files+=("$f"); done < <(
+    find "$root/agents" -name SKILL.md -type f 2>/dev/null | sort)
+  for f in "${files[@]}"; do
+    if ! out=$(skill_lint "$f"); then
+      printf 'error: %s\n' "$out" >&2
+      errors=$((errors + 1))
+    fi
+  done
+  if ((errors)); then
+    printf 'skills: %s ошибок.\n' "$errors" >&2
+    return 1
+  fi
+  printf 'skills: ok, проверено %s.\n' "${#files[@]}"
+}
+
+cmd_check_rules() {
+  local root="$PIPELINE_ROOT" errors=0 f out
+  if ! grep -q '^## Данные и инструкции' "$root/agents/rules/agent-pipeline.md"; then
+    printf 'error: agents/rules/agent-pipeline.md: нет раздела «Данные и инструкции»\n' >&2
+    errors=$((errors + 1))
+  fi
+  while IFS= read -r f; do
+    if ! out=$(role_lint "$f"); then
+      printf 'error: %s\n' "$out" >&2
+      errors=$((errors + 1))
+    fi
+  done < <(find "$root/agents" -mindepth 2 -maxdepth 2 -name role.md -type f | sort)
+  if ((errors)); then
+    printf 'rules: %s ошибок.\n' "$errors" >&2
+    return 1
+  fi
+  printf 'rules: ok.\n'
+}
+
+# ---------------------------------------------------------------------------
 # docs
 # ---------------------------------------------------------------------------
 
@@ -2589,6 +2632,8 @@ main() {
     epic-watch|epic_watch) cmd_epic_watch "$@" ;;
     labels) cmd_labels "$@" ;;
     check-docs|check_docs) cmd_check_docs "$@" ;;
+    check-skills|check_skills) cmd_check_skills "$@" ;;
+    check-rules|check_rules) cmd_check_rules "$@" ;;
     proof) cmd_proof "$@" ;;
     roadmap) cmd_roadmap "$@" ;;
     pr-guard|pr_guard) cmd_pr_guard "$@" ;;
