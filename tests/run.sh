@@ -736,6 +736,14 @@ ROUTER=$(jq -r '.[] | select(.name=="pipeline: router") | .on' "$ODIR/automation
 assert_contains "$ROUTER" "headers.x-github-event = issues" "orca router filter event"
 assert_contains "$ROUTER" "body.action in labeled,closed" "orca router filter action"
 assert_contains "$ROUTER" "pick=body.action,body.label.name" "orca router pick"
+ROUTER_PROMPT=$(jq -r '.[] | select(.name=="pipeline: router") | .prompt' "$ODIR/automations.json")
+assert_contains "$ROUTER_PROMPT" "инструмент subagent" "orca router delegates to opencode subagent"
+assert_contains "$ROUTER_PROMPT" "codex exec --model gpt-6.3-astra" "orca router runs codex roles with Astra"
+assert_contains "$ROUTER_PROMPT" "agent ID reviewer" "orca router runs reviewer in opencode"
+assert_contains "$ROUTER_PROMPT" "opencode-go/deepseek-v4.1-flash" "orca router uses DeepSeek for review/fix"
+assert_contains "$ROUTER_PROMPT" "author-visual" "orca router visual agent"
+assert_contains "$ROUTER_PROMPT" "agents/author/role.md" "orca router visual maps to author role"
+assert_contains "$ROUTER_PROMPT" "gh issue view <N> --json labels" "orca router visual label check"
 SWEEP=$(jq -c '.[] | select(.name=="pipeline: sweep")' "$ODIR/automations.json")
 assert_eq "*/5 * * * *" "$(jq -r '.trigger' <<<"$SWEEP")" "orca sweep schedule"
 assert_eq "bash agents/pipeline sweep --check" "$(jq -r '.precheck' <<<"$SWEEP")" "orca sweep precheck"
@@ -784,6 +792,18 @@ assert_contains "$(cat "$SMOKE/orca-old.out")" "старше" "orca old version"
 INST="$SMOKE/install"
 bash install.sh --target "$INST" --non-interactive --force >"$SMOKE/install.out" 2>&1
 assert_contains "$(cat "$SMOKE/install.out")" "Orca: пропущено" "install skips orca without --orca"
+assert_eq "opencode-go/deepseek-v4.1-flash" "$(jq -r '.model' "$INST/opencode.jsonc")" "install opencode default model"
+assert_eq "null" "$(jq -r '.agents.planner.model' "$INST/opencode.jsonc")" "install leaves codex planner model unset in opencode"
+assert_eq "null" "$(jq -r '.agents["author-visual"].model' "$INST/opencode.jsonc")" "install leaves codex visual model unset in opencode"
+assert_eq "opencode-go/deepseek-v4.1-flash" "$(jq -r '.agents.reviewer.model' "$INST/opencode.jsonc")" "install opencode reviewer model"
+assert_eq "opencode-go/deepseek-v4.1-flash" "$(jq -r '.agents.fixer.model' "$INST/opencode.jsonc")" "install opencode fixer model"
+assert_true "install opencode author-visual uses author role" \
+  test "$(jq -r '.agents["author-visual"].system' "$INST/opencode.jsonc")" = "{file:agents/author/role.md}"
+assert_true "install opencode keeps read-only roles" \
+  test "$(jq -r '.agents.reviewer.permissions[0].effect' "$INST/opencode.jsonc")" = "deny"
+assert_contains "$(cat "$INST/.codex/planner.config.toml")" 'model = "gpt-6.3-astra"' "install codex planner model"
+assert_contains "$(cat "$INST/.codex/author-visual.config.toml")" 'model = "gpt-6.3-astra"' "install codex visual model"
+assert_contains "$(cat "$INST/.codex/author-visual.config.toml")" 'sandbox_mode = "workspace-write"' "install codex visual sandbox"
 
 rm -rf "$SMOKE"
 rm -rf "$PG"

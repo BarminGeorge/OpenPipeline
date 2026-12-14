@@ -47,13 +47,21 @@ LLM-роль выбирается только для остальных мет�
 `agents/epic-watch/role.md` не существуют и не нужны):
 
 ```text
-state:ready -> author
+state:ready -> author, для метки visual -> author-visual
 state:review -> reviewer
 state:fix -> fixer
 state:epic-final -> finalizer
 state:rework -> planner
 state:escalated -> escalator
 ```
+
+Роутер не выполняет роль сам. Для роли с `"harness": "opencode"` в `models`
+он запускает субагента OpenCode через инструмент `subagent` и ждёт отчёта;
+модель берётся из `opencode.jsonc` (`agents.<role>.model`). Для роли с
+`"harness": "codex"` он выполняет `codex exec --model <model> …` и ждёт
+завершения команды — так можно использовать модель, доступную в Codex, а не в
+OpenCode. В обоих случаях модели и harness задаются в `pipeline.config.json` →
+`models`; подробности и пример — [opencode.md](opencode.md#модели-по-ролям).
 
 Бот работает под аккаунтом человека. GitHub webhook добавляется через `gh api` на `issues`; повторный setup обновляет тот же hook, а не создаёт второй.
 

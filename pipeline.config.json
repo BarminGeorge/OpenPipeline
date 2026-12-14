@@ -16,5 +16,15 @@
   "reviewed_assets": [],
   "require_checks": true,
   "overlap_policy": "block",
-  "required_checks": ["pr-guard", "check"]
+  "required_checks": ["pr-guard", "check"],
+  "models": {
+    "default": { "harness": "opencode", "model": "opencode-go/deepseek-v4.1-flash" },
+    "planner": { "harness": "codex", "model": "gpt-6.3-astra" },
+    "visual": { "harness": "codex", "model": "gpt-6.3-astra" },
+    "author": { "harness": "opencode", "model": "opencode-go/deepseek-v4.1-flash" },
+    "reviewer": { "harness": "opencode", "model": "opencode-go/deepseek-v4.1-flash" },
+    "fixer": { "harness": "opencode", "model": "opencode-go/deepseek-v4.1-flash" },
+    "finalizer": { "harness": "opencode", "model": "opencode-go/deepseek-v4.1-flash" },
+    "escalator": { "harness": "opencode", "model": "opencode-go/deepseek-v4.1-flash" }
+  }
 }

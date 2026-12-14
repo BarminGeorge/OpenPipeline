@@ -355,7 +355,25 @@ printf "%s\n" "{}"
 }
 
 write_codex_adapter() {
-  local force="$1" role sandbox network
+  local force="$1" config="$TARGET/pipeline.config.json" models role sandbox network model content
+  [[ -f "$config" ]] || config="$ROOT/pipeline.config.json"
+  models=$(jq -c '
+    def spec: if type == "string" then { harness: "opencode", model: . }
+              elif type == "object" then { harness: (.harness // "opencode"), model: (.model // "") }
+              else { harness: "opencode", model: "" } end;
+    (.models // {}) as $m
+    | def pick($e): if $e == null then "" else
+        ($e | spec) as $s
+        | if $s.harness == "codex" then ($s.model // "") else "" end end;
+    {
+      planner: pick(if $m.planner != null then $m.planner else $m.default end),
+      author: pick(if $m.author != null then $m.author else $m.default end),
+      "author-visual": pick(if $m.visual != null then $m.visual elif $m.author != null then $m.author else $m.default end),
+      reviewer: pick(if $m.reviewer != null then $m.reviewer else $m.default end),
+      fixer: pick(if $m.fixer != null then $m.fixer else $m.default end),
+      finalizer: pick(if $m.finalizer != null then $m.finalizer else $m.default end),
+      escalator: pick(if $m.escalator != null then $m.escalator else $m.default end)
+    }' "$config")
   mkdir -p "$TARGET/.codex"
   write_if_missing "$TARGET/.codex/config.toml" '# Project defaults for Codex CLI. Profiles are separate files: run with
 # CODEX_HOME="$PWD/.codex" codex exec --profile author ...
@@ -365,17 +383,22 @@ sandbox_mode = "workspace-write"
 [sandbox_workspace_write]
 network_access = true
 ' "$force"
-  for role in planner author reviewer fixer finalizer escalator; do
+  for role in planner author author-visual reviewer fixer finalizer escalator; do
     case "$role" in
-      author|fixer|finalizer) sandbox="workspace-write"; network=true ;;
+      author|author-visual|fixer|finalizer) sandbox="workspace-write"; network=true ;;
       *) sandbox="read-only"; network=false ;;
     esac
-    write_if_missing "$TARGET/.codex/$role.config.toml" "approval_policy = \"never\"
-sandbox_mode = \"$sandbox\"
+    model=$(jq -r --arg r "$role" '.[$r] // ""' <<<"$models")
+    content="approval_policy = \"never\"
+sandbox_mode = \"$sandbox\""
+    [[ -n "$model" ]] && content="$content
+model = \"$model\""
+    content="$content
 
 [sandbox_workspace_write]
 network_access = $network
-" "$force"
+"
+    write_if_missing "$TARGET/.codex/$role.config.toml" "$content" "$force"
   done
   write_if_missing "$TARGET/.codex/README.md" '# Codex profiles
 
@@ -393,47 +416,62 @@ CODEX_HOME="$PWD/.codex" codex exec --profile author --sandbox workspace-write "
 }
 
 write_opencode_adapter() {
-  local force="$1"
-  write_if_missing "$TARGET/opencode.jsonc" '{
-  "$schema": "https://opencode.ai/config.json",
-  "skills": ["./.agents/skills"],
-  "agents": {
-    "planner": {
-      "mode": "all",
-      "description": "Планирует эпики и задачи OpenPipeline",
-      "system": "{file:agents/planner/role.md}",
-      "permissions": [{ "action": "edit", "resource": "*", "effect": "deny" }]
-    },
-    "author": {
-      "mode": "all",
-      "description": "Пишет код и открывает PR OpenPipeline",
-      "system": "{file:agents/author/role.md}"
-    },
-    "reviewer": {
-      "mode": "all",
-      "description": "Ревьюит PR OpenPipeline без правок кода",
-      "system": "{file:agents/reviewer/role.md}",
-      "permissions": [{ "action": "edit", "resource": "*", "effect": "deny" }]
-    },
-    "fixer": {
-      "mode": "all",
-      "description": "Исправляет замечания ревью OpenPipeline",
-      "system": "{file:agents/fixer/role.md}"
-    },
-    "finalizer": {
-      "mode": "all",
-      "description": "Собирает финальный PR эпика OpenPipeline",
-      "system": "{file:agents/finalizer/role.md}"
-    },
-    "escalator": {
-      "mode": "all",
-      "description": "Объясняет человеку застрявшую задачу OpenPipeline",
-      "system": "{file:agents/escalator/role.md}",
-      "permissions": [{ "action": "edit", "resource": "*", "effect": "deny" }]
+  local force="$1" config="$TARGET/pipeline.config.json" models content
+  [[ -f "$config" ]] || config="$ROOT/pipeline.config.json"
+  models=$(jq -c '
+    def spec: if type == "string" then { harness: "opencode", model: . }
+              elif type == "object" then { harness: (.harness // "opencode"), model: (.model // "") }
+              else { harness: "opencode", model: "" } end;
+    (.models // {}) as $m
+    | def pick($e): if $e == null then "" else
+        ($e | spec) as $s
+        | if $s.harness == "opencode" then ($s.model // "") else "" end end;
+    {
+      default: pick($m.default),
+      planner: pick(if $m.planner != null then $m.planner else $m.default end),
+      author: pick(if $m.author != null then $m.author else $m.default end),
+      visual: pick(if $m.visual != null then $m.visual elif $m.author != null then $m.author else $m.default end),
+      reviewer: pick(if $m.reviewer != null then $m.reviewer else $m.default end),
+      fixer: pick(if $m.fixer != null then $m.fixer else $m.default end),
+      finalizer: pick(if $m.finalizer != null then $m.finalizer else $m.default end),
+      escalator: pick(if $m.escalator != null then $m.escalator else $m.default end)
+    }' "$config")
+  local default planner visual author reviewer fixer finalizer escalator
+  default=$(jq -r '.default // ""' <<<"$models")
+  planner=$(jq -r '.planner // ""' <<<"$models")
+  visual=$(jq -r '.visual // ""' <<<"$models")
+  author=$(jq -r '.author // ""' <<<"$models")
+  reviewer=$(jq -r '.reviewer // ""' <<<"$models")
+  fixer=$(jq -r '.fixer // ""' <<<"$models")
+  finalizer=$(jq -r '.finalizer // ""' <<<"$models")
+  escalator=$(jq -r '.escalator // ""' <<<"$models")
+  content=$(jq -n \
+    --arg default "$default" --arg planner "$planner" --arg visual "$visual" \
+    --arg author "$author" --arg reviewer "$reviewer" --arg fixer "$fixer" \
+    --arg finalizer "$finalizer" --arg escalator "$escalator" '
+    def model($m): if $m == "" then {} else { model: $m } end;
+    def agent($description; $system; $m; $readonly):
+      { mode: "all", description: $description, system: $system }
+      + model($m)
+      + (if $readonly then
+           { permissions: [{ action: "edit", resource: "*", effect: "deny" }] }
+         else {} end);
+    {
+      "$schema": "https://opencode.ai/config.json",
+      "skills": ["./.agents/skills"],
+      "agents": {
+        "planner": agent("Планирует эпики и задачи OpenPipeline"; "{file:agents/planner/role.md}"; $planner; true),
+        "author": agent("Пишет код и открывает PR OpenPipeline"; "{file:agents/author/role.md}"; $author; false),
+        "author-visual": agent("Пишет код и открывает PR visual-задачи OpenPipeline"; "{file:agents/author/role.md}"; $visual; false),
+        "reviewer": agent("Ревьюит PR OpenPipeline без правок кода"; "{file:agents/reviewer/role.md}"; $reviewer; true),
+        "fixer": agent("Исправляет замечания ревью OpenPipeline"; "{file:agents/fixer/role.md}"; $fixer; false),
+        "finalizer": agent("Собирает финальный PR эпика OpenPipeline"; "{file:agents/finalizer/role.md}"; $finalizer; false),
+        "escalator": agent("Объясняет человеку застрявшую задачу OpenPipeline"; "{file:agents/escalator/role.md}"; $escalator; true)
+      }
     }
-  }
-}
-' "$force"
+    + (if $default == "" then {} else { model: $default } end)
+  ')
+  write_if_missing "$TARGET/opencode.jsonc" "$content"$'\n' "$force"
 }
 
 
@@ -511,6 +549,13 @@ main() {
     printf 'copy  %s\n' "$TARGET/.gitignore"
   fi
   write_config "$force"
+
+  if [[ "$codex" != 1 ]] && jq -e '
+      (.models // {}) | to_entries
+      | any(.value | type == "object" and (.harness // "opencode") == "codex")
+    ' "$TARGET/pipeline.config.json" >/dev/null 2>&1; then
+    codex=1
+  fi
 
   write_thin_agents_md "$force"
   write_agents_common "$force"

@@ -2928,21 +2928,58 @@ automation_id() {
   jq -r --arg n "$name" '(.result.automations // [])[] | select(.name == $n) | .id' <<<"$list" | head -n1
 }
 
+role_model_spec() {
+  local role="$1"
+  jq -r --arg role "$role" '
+    def spec:
+      if type == "string" then { harness: "opencode", model: . }
+      elif type == "object" then { harness: (.harness // "opencode"), model: (.model // "") }
+      else { harness: "opencode", model: "" } end;
+    (.models // {}) as $m
+    | (if $role == "author-visual" then ($m.visual // $m.author // $m.default)
+       else ($m[$role] // $m.default) end) as $e
+    | if $e == null then "opencode/" else ($e | spec | "\(.harness)/\(.model)") end
+  ' <<<"$CONFIG_JSON"
+}
+
+role_route_instruction() {
+  local agent="$1" spec harness model prompt_role
+  spec=$(role_model_spec "$agent")
+  harness="${spec%%/*}"
+  model="${spec#*/}"
+  prompt_role="$agent"
+  [[ "$agent" == author-visual ]] && prompt_role="author"
+  if [[ "$harness" == codex ]]; then
+    printf 'Codex CLI: выполни bash-командой: codex exec --model %s --sandbox workspace-write -c approval_policy=never -c sandbox_workspace_write.network_access=true --color never "issue: #<N>. Прочитай agents/%s/role.md, agents/rules/agent-pipeline.md и agents/rules/events.md, загрузи skill, который назовёт role.md, и выполни один переход OpenPipeline." (модель %s)' "$model" "$prompt_role" "$model"
+  else
+    printf 'субагент OpenCode: вызови инструмент subagent с agent ID %s и промптом "issue: #<N>. Загрузи skill, который назовёт agents/%s/role.md, и выполни один переход OpenPipeline." (модель %s из opencode.jsonc)' "$agent" "$prompt_role" "${model:-по умолчанию}"
+  fi
+}
+
 router_prompt() {
   local slug="$1" root="$2"
+  local p_author p_visual p_reviewer p_fixer p_finalizer p_planner p_escalator
+  p_author=$(role_route_instruction author)
+  p_visual=$(role_route_instruction author-visual)
+  p_reviewer=$(role_route_instruction reviewer)
+  p_fixer=$(role_route_instruction fixer)
+  p_finalizer=$(role_route_instruction finalizer)
+  p_planner=$(role_route_instruction planner)
+  p_escalator=$(role_route_instruction escalator)
   printf '%s\n' \
     "Ты pipeline router OpenPipeline. Событие GitHub issues: action, label и номер issue возьми из события (body.action, body.label.name, body.issue.number). Репозиторий: $slug, рабочая папка $root." \
     "Сначала выполни детерминированные команды без LLM-сессии:" \
     "- label=state:approved -> bash agents/pipeline merge --issue <N>" \
     "- action=closed -> bash agents/pipeline epic-watch --issue <N>" \
-    "Только для остальных событий выбери ровно одну LLM-роль:" \
-    "- action=labeled, label=state:ready -> author" \
-    "- label=state:review -> reviewer" \
-    "- label=state:fix -> fixer" \
-    "- label=state:epic-final -> finalizer" \
-    "- label=state:rework -> planner" \
-    "- label=state:escalated -> escalator" \
-    "LLM-роль читает agents/<role>/role.md, agents/rules/agent-pipeline.md, agents/rules/events.md и свой skill. Сделай один переход этой роли. Не запускай другие роли. Если событие не про state:* или это не $slug — выйди без изменений." \
+    "Только для остальных событий выбери ровно одну роль и выполни её указанным способом:" \
+    "- action=labeled, label=state:ready, без метки visual -> author: $p_author" \
+    "- action=labeled, label=state:ready, с меткой visual (проверь gh issue view <N> --json labels --jq '.labels[].name') -> author-visual: $p_visual" \
+    "- label=state:review -> reviewer: $p_reviewer" \
+    "- label=state:fix -> fixer: $p_fixer" \
+    "- label=state:epic-final -> finalizer: $p_finalizer" \
+    "- label=state:rework -> planner: $p_planner" \
+    "- label=state:escalated -> escalator: $p_escalator" \
+    "Сам не выполняй роль, не читай agents/<role>/role.md и не запускай другие роли. Если роль запускается субагентом OpenCode, дождись его отчёта; если командой Codex CLI, дождись её завершения. Если событие не про state:* или это не $slug — выйди без изменений." \
     "Если роль не может завершить переход (ошибка, нет данных, тупик), выполни agents/pipeline fail <N> --note \"<причина>\" и заверши сессию. Не оставляй claim."
 }
 

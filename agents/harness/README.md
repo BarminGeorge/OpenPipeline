@@ -24,7 +24,7 @@ pr: #34
 Не можешь завершить переход — agents/pipeline fail <N> --note "<причина>" и заверши. Не оставляй claim.
 ```
 
-Если harness умеет роль-агента (`opencode run --agent <role>`), `role.md` уже в system prompt: первым сообщением достаточно `issue: #12. Запусти agents/pipeline brief 12 --role <role>, загрузи skill <id> и выполни переход.`
+Если harness умеет роль-агента (`opencode run --agent <role>`), `role.md` уже в system prompt: первым сообщением достаточно `issue: #12. Запусти agents/pipeline brief 12 --role <role>, загрузи skill <id> и выполни переход.` Модель и harness роли в OpenCode и Orca настраиваются через `pipeline.config.json` → `models` — [opencode.md](opencode.md#модели-по-ролям).
 
 ## Триггеры
 
