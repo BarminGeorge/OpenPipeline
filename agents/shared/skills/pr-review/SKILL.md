@@ -10,6 +10,6 @@ description: Читает GitHub pull request: diff, SHA, обсуждения �
 
 ## Когда не использовать
 
-- Нужен `review: approve`/`changes` и stage — `review`.
+- Нужен вердикт `approve`/`changes` и stage — `review`.
 - Нужно исправить треды или запушить — `pr-fix`.
 - Нужно смержить PR — merge bot или человек.

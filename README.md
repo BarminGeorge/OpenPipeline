@@ -108,6 +108,7 @@ agents/pipeline stage 12 escalated
 - `require_checks` — считать ли PR без checks незамерженным (`true` в шаблоне). Проект без CI/Actions ставит `false`; без ключа сохраняется прежнее поведение (`false`).
 - `required_checks` — job'ы, которые `agents/pipeline protect --apply` делает обязательными на основной ветке.
 - `overlap_policy` — `block` (по умолчанию) запрещает claim при пересечении `Scope`, `warn` только предупреждает.
+- `models` — harness и модель по ролям: `default`, роль, `docs` для `author-docs` (issue type `Docs`) или `visual` для `author-visual` (issue type `Visual`); `{ "harness": "opencode", "model": "…" }` или `{ "harness": "codex", "model": "…" }`. OpenCode-модели установщик переносит в `opencode.jsonc`, Codex-роли запускает Orca router через `codex exec`. Пример — [agents/harness/opencode.md](agents/harness/opencode.md#модели-по-ролям).
 
 Git-конвенции: `agents/rules/git.md` — единственная точка входа. Установщик ставит ссылку на `git.default.md` (правила шаблона) или на `git.project.md` (свои правила).
 

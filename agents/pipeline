@@ -222,8 +222,9 @@ remove_assignees() {
   jq -r '.assignees[]?.login' <<<"$issue_json"
 }
 
-# Comments from every open PR that closes/heads this issue. Reviewer leaves the
-# verdict on the PR; the pipeline reads both places so stage/status/show see it.
+# Comments and GitHub reviews from every open PR that closes/heads this issue.
+# Reviewer leaves the verdict on the GitHub review; legacy review:* comments
+# stay as fallback so old PRs and stage/status/show keep working.
 pr_comments_json() {
   local number="$1" pr comments out='[]' extra
   while IFS= read -r pr; do
@@ -234,12 +235,26 @@ pr_comments_json() {
   printf '%s\n' "$out"
 }
 
+pr_reviews_json() {
+  local number="$1" pr reviews out='[]' extra
+  while IFS= read -r pr; do
+    [[ -z "$pr" ]] && continue
+    extra=$(gh pr view "$pr" --json reviews --jq '.reviews // []' "${REPO_ARGS[@]}" 2>/dev/null) || continue
+    out=$(jq -c --argjson a "$out" --argjson b "$extra" '$a + $b' <<<"{}")
+  done < <(related_prs "$number")
+  printf '%s\n' "$out"
+}
+
 load_task_with_prs() {
-  local obj="$1" number extra
+  local obj="$1" number extra reviews
   number=$(jq -r '.number // empty' <<<"$obj")
   extra=$(pr_comments_json "$number")
+  reviews=$(pr_reviews_json "$number")
   if [[ -n "$extra" && "$extra" != "[]" ]]; then
     obj=$(jq -c --argjson extra "$extra" '.comments = ((.comments // []) + $extra)' <<<"$obj")
+  fi
+  if [[ -n "$reviews" && "$reviews" != "[]" ]]; then
+    obj=$(jq -c --argjson extra "$reviews" '.reviews = ((.reviews // []) + $extra)' <<<"$obj")
   fi
   load_task "$obj"
 }
@@ -259,6 +274,21 @@ comments_for_issue() {
   printf '%s\n' "$out"
 }
 
+# reviews_for_issue NUMBER OBJECT PRS_JSON -> issue reviews + matching PR reviews.
+reviews_for_issue() {
+  local number="$1" obj="$2" prs="$3" pr body head reviews out
+  out=$(jq -c '.reviews // []' <<<"$obj")
+  while IFS= read -r pr; do
+    [[ -z "$pr" ]] && continue
+    body=$(jq -r --argjson p "$pr" '.[] | select(.number == $p) | .body // ""' <<<"$prs")
+    head=$(jq -r --argjson p "$pr" '.[] | select(.number == $p) | .headRefName // ""' <<<"$prs")
+    pr_refs_issue "$body" "$head" "$number" || continue
+    reviews=$(jq -c --argjson p "$pr" '.[] | select(.number == $p) | .reviews // []' <<<"$prs")
+    out=$(jq -c --argjson a "$out" --argjson b "$reviews" '$a + $b' <<<"{}")
+  done < <(jq -r '.[].number // empty' <<<"$prs")
+  printf '%s\n' "$out"
+}
+
 related_prs() {
   local number="$1"
   gh pr list --state open --limit 100 --json number,body,headRefName "${REPO_ARGS[@]}" \
@@ -272,7 +302,7 @@ related_prs() {
 
 open_prs_json() {
   local fields="number,body,headRefName,labels"
-  [[ "${1:-}" == "--comments" ]] && fields="$fields,comments"
+  [[ "${1:-}" == "--comments" ]] && fields="$fields,comments,reviews"
   gh pr list --state open --limit 200 --json "$fields" "${REPO_ARGS[@]}"
 }
 
@@ -1320,7 +1350,12 @@ cmd_status() {
     [[ -z "$obj" ]] && continue
     load_task "$obj"
     if [[ -n "$T_CLAIM" ]]; then
-      load_task "$(jq -c --argjson c "$(comments_for_issue "$(jq -r '.number' <<<"$obj")" "$obj" "$prs")" '.comments = $c' <<<"$obj")"
+      local activity_n activity_c activity_r
+      activity_n=$(jq -r '.number' <<<"$obj")
+      activity_c=$(comments_for_issue "$activity_n" "$obj" "$prs")
+      activity_r=$(reviews_for_issue "$activity_n" "$obj" "$prs")
+      load_task "$(jq -c --argjson c "$activity_c" --argjson r "$activity_r" \
+        '.comments = $c | .reviews = $r' <<<"$obj")"
     fi
     [[ -n "${counts[$T_STATE]+x}" ]] && counts[$T_STATE]=$((counts[$T_STATE] + 1))
     if [[ "$T_IS_EPIC" == 1 ]]; then epics+=("#$T_NUMBER $T_TITLE"); continue; fi
@@ -1601,9 +1636,12 @@ render_table() {
   local number
   while IFS= read -r number; do
     [[ -z "$number" ]] && continue
-    local child_obj
+    local child_obj child_c child_r
     child_obj=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE")
-    load_task "$(jq -c --argjson c "$(comments_for_issue "$number" "$child_obj" "$prs")" '.comments = $c' <<<"$child_obj")"
+    child_c=$(comments_for_issue "$number" "$child_obj" "$prs")
+    child_r=$(reviews_for_issue "$number" "$child_obj" "$prs")
+    load_task "$(jq -c --argjson c "$child_c" --argjson r "$child_r" \
+      '.comments = $c | .reviews = $r' <<<"$child_obj")"
     local stage; stage=$(derive_stage)
     local pr=""
     while IFS=$'\t' read -r pn body head; do
@@ -2928,21 +2966,62 @@ automation_id() {
   jq -r --arg n "$name" '(.result.automations // [])[] | select(.name == $n) | .id' <<<"$list" | head -n1
 }
 
+role_model_spec() {
+  local role="$1"
+  jq -r --arg role "$role" '
+    def spec:
+      if type == "string" then { harness: "opencode", model: . }
+      elif type == "object" then { harness: (.harness // "opencode"), model: (.model // "") }
+      else { harness: "opencode", model: "" } end;
+    (.models // {}) as $m
+    | (if $role == "author-visual" then ($m.visual // $m.author // $m.default)
+       elif $role == "author-docs" then ($m.docs // $m.author // $m.default)
+       else ($m[$role] // $m.default) end) as $e
+    | if $e == null then "opencode/" else ($e | spec | "\(.harness)/\(.model)") end
+  ' <<<"$CONFIG_JSON"
+}
+
+role_route_instruction() {
+  local agent="$1" spec harness model prompt_role
+  spec=$(role_model_spec "$agent")
+  harness="${spec%%/*}"
+  model="${spec#*/}"
+  prompt_role="$agent"
+  [[ "$agent" == author-visual || "$agent" == author-docs ]] && prompt_role="author"
+  if [[ "$harness" == codex ]]; then
+    printf 'Codex CLI: выполни bash-командой: codex exec --model %s --sandbox workspace-write -c approval_policy=never -c sandbox_workspace_write.network_access=true --color never "issue: #<N>. Прочитай agents/%s/role.md, agents/rules/agent-pipeline.md и agents/rules/events.md, загрузи skill, который назовёт role.md, и выполни один переход OpenPipeline." (модель %s)' "$model" "$prompt_role" "$model"
+  else
+    printf 'субагент OpenCode: вызови инструмент subagent с agent ID %s и промптом "issue: #<N>. Загрузи skill, который назовёт agents/%s/role.md, и выполни один переход OpenPipeline." (модель %s из opencode.jsonc)' "$agent" "$prompt_role" "${model:-по умолчанию}"
+  fi
+}
+
 router_prompt() {
   local slug="$1" root="$2"
+  local p_author p_docs p_visual p_reviewer p_fixer p_finalizer p_planner p_escalator
+  p_author=$(role_route_instruction author)
+  p_docs=$(role_route_instruction author-docs)
+  p_visual=$(role_route_instruction author-visual)
+  p_reviewer=$(role_route_instruction reviewer)
+  p_fixer=$(role_route_instruction fixer)
+  p_finalizer=$(role_route_instruction finalizer)
+  p_planner=$(role_route_instruction planner)
+  p_escalator=$(role_route_instruction escalator)
   printf '%s\n' \
     "Ты pipeline router OpenPipeline. Событие GitHub issues: action, label и номер issue возьми из события (body.action, body.label.name, body.issue.number). Репозиторий: $slug, рабочая папка $root." \
     "Сначала выполни детерминированные команды без LLM-сессии:" \
     "- label=state:approved -> bash agents/pipeline merge --issue <N>" \
     "- action=closed -> bash agents/pipeline epic-watch --issue <N>" \
-    "Только для остальных событий выбери ровно одну LLM-роль:" \
-    "- action=labeled, label=state:ready -> author" \
-    "- label=state:review -> reviewer" \
-    "- label=state:fix -> fixer" \
-    "- label=state:epic-final -> finalizer" \
-    "- label=state:rework -> planner" \
-    "- label=state:escalated -> escalator" \
-    "LLM-роль читает agents/<role>/role.md, agents/rules/agent-pipeline.md, agents/rules/events.md и свой skill. Сделай один переход этой роли. Не запускай другие роли. Если событие не про state:* или это не $slug — выйди без изменений." \
+    "Только для остальных событий выбери ровно одну роль и выполни её указанным способом:" \
+    "- action=labeled, label=state:ready: проверь тип issue командой gh api repos/$slug/issues/<N> --jq '.type.name // empty'" \
+    "- state:ready, тип Docs -> author-docs: $p_docs" \
+    "- state:ready, тип Visual -> author-visual: $p_visual" \
+    "- state:ready, остальные типы -> author: $p_author" \
+    "- label=state:review -> reviewer: $p_reviewer" \
+    "- label=state:fix -> fixer: $p_fixer" \
+    "- label=state:epic-final -> finalizer: $p_finalizer" \
+    "- label=state:rework -> planner: $p_planner" \
+    "- label=state:escalated -> escalator: $p_escalator" \
+    "Сам не выполняй роль, не читай agents/<role>/role.md и не запускай другие роли. Если роль запускается субагентом OpenCode, дождись его отчёта; если командой Codex CLI, дождись её завершения. Если событие не про state:* или это не $slug — выйди без изменений." \
     "Если роль не может завершить переход (ошибка, нет данных, тупик), выполни agents/pipeline fail <N> --note \"<причина>\" и заверши сессию. Не оставляй claim."
 }
 

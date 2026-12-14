@@ -1,6 +1,6 @@
 ---
 name: review
-description: Ревьюит pull request по контракту issue: `Scope`, Acceptance criteria, тесты, `Verify` и треды. Используй, когда есть открытый PR и нужен вердикт `review: approve` или `review: changes`; роль reviewer ведёт `state:review`. Не используй, когда нужен только diff без вердикта (`pr-review`) или правки (`fix`).
+description: Ревьюит pull request по контракту issue: `Scope`, Acceptance criteria, тесты, `Verify` и треды. Используй, когда есть открытый PR и нужен вердикт approve или changes; роль reviewer ведёт `state:review`. Не используй, когда нужен только diff без вердикта (`pr-review`) или правки (`fix`).
 ---
 
 # Ревью
@@ -22,7 +22,7 @@ description: Ревьюит pull request по контракту issue: `Scope`,
 
 ## Как оформить
 
-Замечания — одним **GitHub review** (`pulls/{pr}/reviews`), не россыпью комментариев: так видны inline-треды и заголовок ревью. Вердикт для `agents/pipeline` — отдельно (п. 6).
+Замечания — одним **GitHub review** (`pulls/{pr}/reviews`), не россыпью комментариев: так видны inline-треды и заголовок ревью. Заголовок и тело этого review — единственный вердикт для `agents/pipeline`; отдельный комментарий `review: ...` не пиши.
 
 1. Собери замечания с `path` и строкой из diff (`gh pr diff <PR>`). Строка должна попадать в изменённый хунк, иначе `Line could not be resolved`; новая строка — `side: "RIGHT"`, удалённая — `"LEFT"`.
 2. Тело замечания — ровно так:
@@ -40,20 +40,22 @@ description: Ревьюит pull request по контракту issue: `Scope`,
 4. Заголовок review — первая строка `body`: отдельного title у review нет. Номер — число прошлых вердиктов + 1:
 
 ```bash
-gh api "repos/<owner>/<repo>/issues/<PR>/comments" --paginate \
-  --jq '[.[] | select(.body | test("^review: (approve|changes)"))] | length + 1'
+gh api "repos/<owner>/<repo>/pulls/<PR>/reviews" --paginate \
+  --jq '[.[] | select((.body // "") | test("^# .*(APPROVE|НУЖНЫ ИЗМЕНЕНИЯ)"))] | length + 1'
 ```
 
 - чисто → `# ✅ APPROVE — ревью <номер>`
 - блокеры → `# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью <номер>`
+
+Заголовок review — это и есть вердикт для `agents/pipeline`: отдельный комментарий `review: approve` или `review: changes` не публикуй.
 
 5. Отправь review одной командой `gh api`; JSON собери через `jq`:
 
 ```bash
 pr=<PR>
 sha=$(gh pr view "$pr" --json headRefOid --jq .headRefOid)
-n=$(gh api "repos/<owner>/<repo>/issues/$pr/comments" --paginate \
-  --jq '[.[] | select(.body | test("^review: (approve|changes)"))] | length + 1')
+n=$(gh api "repos/<owner>/<repo>/pulls/$pr/reviews" --paginate \
+  --jq '[.[] | select((.body // "") | test("^# .*(APPROVE|НУЖНЫ ИЗМЕНЕНИЯ)"))] | length + 1')
 file="${TMPDIR:-/tmp}/{{TEMP_SLUG}}/review-$pr.json"
 mkdir -p "$(dirname "$file")"
 jq -n --arg sha "$sha" --arg body "# ✅ APPROVE — ревью $n" \
@@ -67,9 +69,8 @@ gh api "repos/<owner>/<repo>/pulls/$pr/reviews" --input "$file"
 
    `event` и заголовок меняй по правилам выше. Строка не резолвится — перенеси это замечание в `body`, остальные оставь inline.
 
-6. Отдельный комментарий `review: approve` или `review: changes <summary>`: его читает `agents/pipeline` (комментарии issue и связанного PR объединяются). Без него пайплайн не сдвинется.
-7. Ревью у автора PR не запросишь; человека зовёт роль через `agents/pipeline pr-human`.
-8. На повторном ревью закрой исправленные треды и треды с принятым `fix: rejected`:
+6. Ревью у автора PR не запросишь; человека зовёт роль через `agents/pipeline pr-human`.
+7. На повторном ревью закрой исправленные треды и треды с принятым `fix: rejected`:
 
 ```bash
 gh api graphql -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}' -f id=<threadId>

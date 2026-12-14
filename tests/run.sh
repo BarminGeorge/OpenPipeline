@@ -256,6 +256,20 @@ assert_eq "1" "$T_DIRECTION_ROUNDS" "direction rounds"
 assert_eq "ok" "$(task_json | jq -r '.direction')" "task direction json"
 assert_eq "Проверь легенду." "$T_NOTES" "task notes"
 
+REVIEW_TASK_JSON=$(jq -n --arg body "$BODY" '{
+  number: 18, title: "verdict from review", body: $body, url: "https://example/18",
+  state: "OPEN", updatedAt: "2026-01-01T00:00:00Z",
+  labels: [{name:"state:review"}], assignees: [], blockedBy: {nodes:[]}, parent: null,
+  comments: [{body:"review: changes — old comment"},{body:"review: approve — old comment"}],
+  reviews: [
+    {body:"# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью 1", submittedAt:"2026-01-01T00:00:00Z"},
+    {body:"# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью 2", submittedAt:"2026-01-02T00:00:00Z"}
+  ]
+}')
+load_task "$REVIEW_TASK_JSON"
+assert_eq "changes" "$T_VERDICT_REVIEW" "review verdict from GitHub review"
+assert_eq "2" "$T_VERDICT_ROUNDS" "review rounds not doubled with legacy comments"
+
 EPIC_JSON=$(jq -n --arg body "$BODY" '{
   number: 20, title: "[EPIC] Карта", body: $body, url: "", state: "OPEN",
   labels: [{name:"kind:epic"}], assignees: [], blockedBy: {nodes:[]}, parent: null, comments: []
@@ -387,7 +401,12 @@ jq -n '{
   number: 35, body: "Closes #54", headRefName: "54/verdict", baseRefName: "main",
   mergeable: "MERGEABLE", isDraft: false, labels: [],
   statusCheckRollup: [{status:"COMPLETED", conclusion:"SUCCESS"}],
-  comments: [{body:"review: changes — one"},{body:"review: changes — two"},{body:"review: changes — three"}]
+  comments: [],
+  reviews: [
+    {body:"# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью 1", submittedAt:"2026-01-01T00:00:00Z"},
+    {body:"# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью 2", submittedAt:"2026-01-02T00:00:00Z"},
+    {body:"# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью 3", submittedAt:"2026-01-03T00:00:00Z"}
+  ]
 }' >"$FIX/pr-35.json"
 jq -s '.' "$FIX/issue-12.json" "$FIX/issue-13.json" "$FIX/issue-20.json" >"$FIX/issues-open.json"
 cp "$FIX/issues-open.json" "$FIX/issues-all.json"
@@ -397,7 +416,7 @@ jq -n '{
   mergeable: "MERGEABLE", isDraft: false, labels: [],
   statusCheckRollup: [{status:"COMPLETED", conclusion:"SUCCESS"}]
 }' >"$FIX/pr-34.json"
-printf '[{"number":34,"body":"Closes #12","headRefName":"12/ui"},{"number":35,"body":"Closes #54","headRefName":"54/verdict","comments":[{"body":"review: changes — one"},{"body":"review: changes — two"},{"body":"review: changes — three"}]}]\n' >"$FIX/prs.json"
+printf '[{"number":34,"body":"Closes #12","headRefName":"12/ui"},{"number":35,"body":"Closes #54","headRefName":"54/verdict","reviews":[{"body":"# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью 1","submittedAt":"2026-01-01T00:00:00Z"},{"body":"# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью 2","submittedAt":"2026-01-02T00:00:00Z"},{"body":"# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью 3","submittedAt":"2026-01-03T00:00:00Z"}]}]\n' >"$FIX/prs.json"
 printf '[]\n' >"$FIX/labels-remote.json"
 printf '{"nameWithOwner":"o/r"}\n' >"$FIX/repo.json"
 printf '{"html_url":"https://x/comment"}\n' >"$FIX/api.json"
@@ -472,7 +491,7 @@ if [[ "$ACTIONS" == *"issue edit 53"*"needs-human"* ]]; then
 else ok; fi
 
 out=$(run_pipeline show 54 --json)
-assert_eq "3" "$(jq -r '.verdict.rounds' <<<"$out")" "show reads verdict from PR comments"
+assert_eq "3" "$(jq -r '.verdict.rounds' <<<"$out")" "show reads verdict from PR reviews"
 out=$(run_pipeline stage 54 escalated --note "три раунда из PR")
 assert_contains "$out" "state:escalated" "stage escalated reads PR verdict"
 
@@ -736,6 +755,17 @@ ROUTER=$(jq -r '.[] | select(.name=="pipeline: router") | .on' "$ODIR/automation
 assert_contains "$ROUTER" "headers.x-github-event = issues" "orca router filter event"
 assert_contains "$ROUTER" "body.action in labeled,closed" "orca router filter action"
 assert_contains "$ROUTER" "pick=body.action,body.label.name" "orca router pick"
+ROUTER_PROMPT=$(jq -r '.[] | select(.name=="pipeline: router") | .prompt' "$ODIR/automations.json")
+assert_contains "$ROUTER_PROMPT" "инструмент subagent" "orca router delegates to opencode subagent"
+assert_contains "$ROUTER_PROMPT" "codex exec --model gpt-6.3-astra" "orca router runs codex roles with Astra"
+assert_contains "$ROUTER_PROMPT" "agent ID reviewer" "orca router runs reviewer in opencode"
+assert_contains "$ROUTER_PROMPT" "opencode-go/deepseek-v4.1-flash" "orca router uses DeepSeek for review/fix"
+assert_contains "$ROUTER_PROMPT" "author-visual" "orca router visual agent"
+assert_contains "$ROUTER_PROMPT" "author-docs" "orca router docs agent"
+assert_contains "$ROUTER_PROMPT" "agents/author/role.md" "orca router visual maps to author role"
+assert_contains "$ROUTER_PROMPT" "gh api repos/o/r/issues/<N> --jq '.type.name // empty'" "orca router issue type check"
+assert_contains "$ROUTER_PROMPT" "тип Docs -> author-docs" "orca router docs route"
+assert_contains "$ROUTER_PROMPT" "тип Visual -> author-visual" "orca router visual route"
 SWEEP=$(jq -c '.[] | select(.name=="pipeline: sweep")' "$ODIR/automations.json")
 assert_eq "*/5 * * * *" "$(jq -r '.trigger' <<<"$SWEEP")" "orca sweep schedule"
 assert_eq "bash agents/pipeline sweep --check" "$(jq -r '.precheck' <<<"$SWEEP")" "orca sweep precheck"
@@ -784,6 +814,20 @@ assert_contains "$(cat "$SMOKE/orca-old.out")" "старше" "orca old version"
 INST="$SMOKE/install"
 bash install.sh --target "$INST" --non-interactive --force >"$SMOKE/install.out" 2>&1
 assert_contains "$(cat "$SMOKE/install.out")" "Orca: пропущено" "install skips orca without --orca"
+assert_eq "opencode-go/deepseek-v4.1-flash" "$(jq -r '.model' "$INST/opencode.jsonc")" "install opencode default model"
+assert_eq "null" "$(jq -r '.agents.planner.model' "$INST/opencode.jsonc")" "install leaves codex planner model unset in opencode"
+assert_eq "null" "$(jq -r '.agents["author-docs"].model' "$INST/opencode.jsonc")" "install leaves codex docs model unset in opencode"
+assert_eq "null" "$(jq -r '.agents["author-visual"].model' "$INST/opencode.jsonc")" "install leaves codex visual model unset in opencode"
+assert_eq "opencode-go/deepseek-v4.1-flash" "$(jq -r '.agents.reviewer.model' "$INST/opencode.jsonc")" "install opencode reviewer model"
+assert_eq "opencode-go/deepseek-v4.1-flash" "$(jq -r '.agents.fixer.model' "$INST/opencode.jsonc")" "install opencode fixer model"
+assert_true "install opencode author-visual uses author role" \
+  test "$(jq -r '.agents["author-visual"].system' "$INST/opencode.jsonc")" = "{file:agents/author/role.md}"
+assert_true "install opencode keeps read-only roles" \
+  test "$(jq -r '.agents.reviewer.permissions[0].effect' "$INST/opencode.jsonc")" = "deny"
+assert_contains "$(cat "$INST/.codex/planner.config.toml")" 'model = "gpt-6.3-astra"' "install codex planner model"
+assert_contains "$(cat "$INST/.codex/author-docs.config.toml")" 'model = "gpt-6.3-astra"' "install codex docs model"
+assert_contains "$(cat "$INST/.codex/author-visual.config.toml")" 'model = "gpt-6.3-astra"' "install codex visual model"
+assert_contains "$(cat "$INST/.codex/author-visual.config.toml")" 'sandbox_mode = "workspace-write"' "install codex visual sandbox"
 
 rm -rf "$SMOKE"
 rm -rf "$PG"

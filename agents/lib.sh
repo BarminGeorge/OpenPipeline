@@ -734,6 +734,7 @@ load_task() {
   T_ALL_BLOCKERS=$(jq -r '[.blockedBy.nodes[]? | .number] | sort | .[]' <<<"$obj")
   T_EPIC=$(jq -r '.parent.number // empty' <<<"$obj")
   T_COMMENTS_JSON=$(jq -c '.comments // []' <<<"$obj")
+  T_REVIEWS_JSON=$(jq -c '.reviews // []' <<<"$obj")
   T_BODY=$(jq -r '.body // ""' <<<"$obj")
   T_ISSUE_TYPE=$(jq -r '.issueType.name // ""' <<<"$obj")
 
@@ -773,7 +774,7 @@ load_task() {
   [[ -z "$T_AREA" ]] && T_AREA=$(choice_from_sections "$T_BODY" "$AREAS" "?" "Area" "Область")
   T_BRANCH=$(suggest_branch "$T_NUMBER" "$T_TITLE")
 
-  load_verdict "$T_COMMENTS_JSON"
+  load_verdict "$T_COMMENTS_JSON" "$T_REVIEWS_JSON"
 }
 
 # Lines that can carry a role verdict: no fences, no blockquotes, trimmed.
@@ -791,12 +792,14 @@ verdict_lines() {
 }
 
 load_verdict() {
-  local obj="$1" body lowered first line
+  local obj="$1" reviews="${2:-[]}" body first line
   T_VERDICT_REVIEW=""
   T_VERDICT_FIXES=0
   T_VERDICT_ROUNDS=0
   T_DIRECTION=""
   T_DIRECTION_ROUNDS=0
+  # Старые вердикты-комментарии читаем как fallback. Если на PR есть
+  # GitHub-review с заголовком вердикта, он главнее и не задваивает раунды.
   while IFS= read -r body_json; do
     body=$(jq -r '.' <<<"$body_json")
     local -a lines=()
@@ -824,6 +827,34 @@ load_verdict() {
       esac
     done
   done < <(jq -r 'sort_by(.createdAt // "")[] | (.body // "") | @json' <<<"$obj")
+
+  local review="" rounds=0 seen=0
+  while IFS= read -r body_json; do
+    body=$(jq -r '.' <<<"$body_json")
+    local -a review_lines=()
+    mapfile -t review_lines < <(verdict_lines <<<"$body")
+    first="${review_lines[0]:-}"
+    case "$first" in
+      \#*)
+        if [[ "$first" == *approve* || "$first" == *одобр* ]]; then
+          seen=1; review=approve
+        elif [[ "$first" == *change* || "$first" == *"нужны изменения"* || "$first" == *"НУЖНЫ ИЗМЕНЕНИЯ"* ]]; then
+          seen=1; review=changes; rounds=$((rounds + 1))
+        fi
+        ;;
+      review:*)
+        if [[ "$first" == *approve* ]]; then
+          seen=1; review=approve
+        elif [[ "$first" == *change* ]]; then
+          seen=1; review=changes; rounds=$((rounds + 1))
+        fi
+        ;;
+    esac
+  done < <(jq -r 'sort_by(.submittedAt // .createdAt // "")[] | (.body // "") | @json' <<<"$reviews")
+  if [[ "$seen" == 1 ]]; then
+    T_VERDICT_REVIEW="$review"
+    T_VERDICT_ROUNDS="$rounds"
+  fi
 }
 
 render_task() {
