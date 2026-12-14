@@ -25,8 +25,8 @@ CODEX_HOME="$PWD/.codex" codex exec \
 
 Codex нативно читает `AGENTS.md` и `.agents/skills/`; оба файла создаёт
 установщик. Профиль получает `model` из `pipeline.config.json` → `models`, если
-роль использует `"harness": "codex"` (например, `planner` и `author-visual` на
-`gpt-6.3-astra`); при наличии Codex-ролей установщик создаёт `.codex/` даже без
+роль использует `"harness": "codex"` (например, `planner`, `author-docs` и
+`author-visual` на `gpt-6.3-astra`); при наличии Codex-ролей установщик создаёт `.codex/` даже без
 флага `--codex`. В Orca router такие роли запускаются через
 `codex exec --model <model>`. Секреты и домашний каталог —
 [sandbox.md](sandbox.md).

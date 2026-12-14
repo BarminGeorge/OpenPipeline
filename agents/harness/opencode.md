@@ -24,6 +24,7 @@ opencode run --agent reviewer "agents/pipeline brief 12 --role reviewer; сде�
 "models": {
   "default": { "harness": "opencode", "model": "opencode-go/deepseek-v4.1-flash" },
   "planner": { "harness": "codex", "model": "gpt-6.3-astra" },
+  "docs": { "harness": "codex", "model": "gpt-6.3-astra" },
   "visual": { "harness": "codex", "model": "gpt-6.3-astra" },
   "author": { "harness": "opencode", "model": "opencode-go/deepseek-v4.1-flash" },
   "reviewer": { "harness": "opencode", "model": "opencode-go/deepseek-v4.1-flash" },
@@ -33,8 +34,10 @@ opencode run --agent reviewer "agents/pipeline brief 12 --role reviewer; сде�
 }
 ```
 
-`visual` задаёт модель агента `author-visual` — это тот же `author`, но для
-`Visual`-задачи; если `visual` не задан, используется `author`, затем `default`.
+`docs` задаёт модель агента `author-docs` (issue type `Docs`), `visual` — агента
+`author-visual` (issue type `Visual`); это тот же `author`, но для
+соответствующего типа задачи. Если ключ не задан, используется `author`, затем
+`default`. Остальные типы задач идут в `author`.
 Роль с `"harness": "codex"` Orca router запускает командой `codex exec` с
 моделью из конфига (например, `gpt-6.3-astra` доступна в Codex, а не через
 провайдера OpenCode). Роль с `harness: opencode` router запускает субагентом

@@ -20,6 +20,7 @@
   "models": {
     "default": { "harness": "opencode", "model": "opencode-go/deepseek-v4.1-flash" },
     "planner": { "harness": "codex", "model": "gpt-6.3-astra" },
+    "docs": { "harness": "codex", "model": "gpt-6.3-astra" },
     "visual": { "harness": "codex", "model": "gpt-6.3-astra" },
     "author": { "harness": "opencode", "model": "opencode-go/deepseek-v4.1-flash" },
     "reviewer": { "harness": "opencode", "model": "opencode-go/deepseek-v4.1-flash" },

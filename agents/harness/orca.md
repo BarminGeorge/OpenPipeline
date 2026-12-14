@@ -47,7 +47,7 @@ LLM-роль выбирается только для остальных мет�
 `agents/epic-watch/role.md` не существуют и не нужны):
 
 ```text
-state:ready -> author, для метки visual -> author-visual
+state:ready -> author; issue type Docs -> author-docs; issue type Visual -> author-visual
 state:review -> reviewer
 state:fix -> fixer
 state:epic-final -> finalizer

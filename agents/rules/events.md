@@ -107,7 +107,7 @@ Sweep пропускает `needs-human`, задачи с claim, задачи, �
 
 ### Три раунда
 
-Reviewer считает раунды `review: changes` по комментариям issue и связанного PR (`agents/pipeline show <N> --json` → `verdict.rounds`). На третьем вместо `state:fix` ставит:
+Reviewer считает раунды `review: changes` по заголовкам GitHub-review связанного PR (`agents/pipeline show <N> --json` → `verdict.rounds`); старые `review: changes`-комментарии читаются только как fallback. На третьем вместо `state:fix` ставит:
 
 ```bash
 agents/pipeline stage <N> escalated --note "три раунда не сошлись"
