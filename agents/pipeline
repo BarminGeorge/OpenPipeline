@@ -111,7 +111,7 @@ gh_graphql() {
   slug=$(repo_slug) || return 1
   [[ "$slug" == */* ]] || return 1
   owner="${slug%%/*}"; name="${slug#*/}"
-  gh api graphql -f owner="$owner" -f name="$name" "$@"
+  gh api graphql -f owner="$owner" -f repo="$name" "$@"
 }
 
 # GraphQL fragment shared by single-issue and bulk reads.
