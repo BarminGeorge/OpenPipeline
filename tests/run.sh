@@ -199,6 +199,8 @@ assert_contains "$(role_lint "$LINT_TMP/ROLE-BAD.md")" "Данные и инст
 rm -rf "$LINT_TMP"
 
 assert_eq $'merge\tapproved, mergeable and green' "$(merge_decision state:approved 0 none 0 MERGEABLE ok 0)" "merge ok"
+assert_eq $'fix\tmerge conflict: rebase on base branch' "$(merge_decision state:approved 0 none 0 CONFLICTING ok 0)" "merge conflict"
+assert_eq $'skip\tnot mergeable: UNKNOWN' "$(merge_decision state:approved 0 none 0 UNKNOWN ok 0)" "merge unknown"
 assert_eq $'human\tvisual proof is reviewed by a human' "$(merge_decision state:approved 0 visual 0 MERGEABLE ok 0)" "merge visual"
 assert_eq $'skip\tPR is a draft' "$(merge_decision state:approved 0 none 0 MERGEABLE ok 1)" "merge draft"
 assert_eq $'skip\tchecks are pending' "$(merge_decision state:approved 0 none 0 MERGEABLE pending 0)" "merge pending"
@@ -534,6 +536,21 @@ assert_contains "$out" "merge — approved" "smoke merge decision"
 assert_contains "$(cat "$FIX/actions")" "pr merge 34" "smoke merge action"
 assert_contains "$(cat "$FIX/actions")" "done:" "smoke merge done"
 
+jq -n '{number:56, title:"conflicting", body:"### Goal\n\nx", url:"https://x/56",
+  state:"OPEN", updatedAt:"2026-01-01T00:00:00Z",
+  labels:[{name:"state:approved"}], assignees:[], blockedBy:{nodes:[]},
+  parent:null, comments:[]}' >"$FIX/issue-56.json"
+jq -n '{number:37, body:"Closes #56", headRefName:"56/conflict",
+  baseRefName:"epic/50-test", mergeable:"CONFLICTING", isDraft:false,
+  labels:[], statusCheckRollup:[{status:"COMPLETED", conclusion:"SUCCESS"}]}' \
+  >"$FIX/pr-37.json"
+out=$(run_pipeline merge --pr 37)
+assert_contains "$out" "merge: PR #37 #56: fix — merge conflict" "smoke merge conflict decision"
+ACTIONS=$(cat "$FIX/actions")
+assert_contains "$ACTIONS" "issue edit 56 --add-label state:fix --remove-label state:approved" "smoke merge conflict transitions to fix"
+assert_contains "$ACTIONS" "issue comment 56 --body stage: fix — PR #37: конфликт с epic/50-test" "smoke merge conflict comment"
+if grep -q 'pr merge 37' "$FIX/actions"; then bad "merge conflict should not merge"; else ok; fi
+
 if run_pipeline stage 14 review >"$SMOKE/stage14.out" 2>&1; then
   bad "visual gate should fail without direction"
 else ok; fi
@@ -808,19 +825,29 @@ for i in 0 1 2 3 4 5; do
   if (( i == 0 )); then blocked='[]'; else blocked="[$((n - 1))]"; fi
   plan_issue "$n" "chain $i" 82 "$blocked" "src/chain-$i"
 done
-# Epic 83: foundation -> five parallel leaves (two share Scope) -> join.
+# Epic 83: foundation -> five parallel leaves with disjoint Scope -> join.
 plan_issue 83 "epic fanout" "" '[]' 'src/epic'
 plan_issue 301 "foundation" 83 '[]' 'src/foundation'
 for i in 1 2 3 4 5; do
-  n=$((301 + i)); scope="src/leaf-$i"
-  (( i == 1 || i == 2 )) && scope="src/shared"
-  plan_issue "$n" "leaf $i" 83 '[301]' "$scope"
+  n=$((301 + i))
+  plan_issue "$n" "leaf $i" 83 '[301]' "src/leaf-$i"
 done
 plan_issue 307 "join" 83 '[302,303,304,305,306]' 'src/join'
+# Epic 84: two independent parallel tasks share Scope — must fail.
+plan_issue 84 "epic parallel overlap" "" '[]' 'src/epic'
+plan_issue 401 "parallel a" 84 '[]' 'src/shared'
+plan_issue 402 "parallel b" 84 '[]' 'src/shared'
+# Epic 85: sequential tasks share Scope — warning only, plan passes.
+plan_issue 85 "epic serial overlap" "" '[]' 'src/epic'
+plan_issue 501 "serial a" 85 '[]' 'src/serial'
+plan_issue 502 "serial b" 85 '[501]' 'src/serial'
+plan_issue 503 "serial c" 85 '[502]' 'src/other'
 jq -s '.' "$PC"/issue-82.json "$PC"/issue-201.json "$PC"/issue-202.json \
   "$PC"/issue-203.json "$PC"/issue-204.json "$PC"/issue-205.json "$PC"/issue-206.json \
   "$PC"/issue-83.json "$PC"/issue-301.json "$PC"/issue-302.json "$PC"/issue-303.json \
   "$PC"/issue-304.json "$PC"/issue-305.json "$PC"/issue-306.json "$PC"/issue-307.json \
+  "$PC"/issue-84.json "$PC"/issue-401.json "$PC"/issue-402.json \
+  "$PC"/issue-85.json "$PC"/issue-501.json "$PC"/issue-502.json "$PC"/issue-503.json \
   >"$PC/issues-open.json"
 cp "$PC/issues-open.json" "$PC/issues-all.json"
 run_plan_check() { FAKE_GH_DIR="$PC" PATH="$SMOKE/bin:$PATH" agents/pipeline plan-check "$@"; }
@@ -843,11 +870,24 @@ assert_eq "true" "$(jq -r '.ok' <<<"$out")" "plan-check fanout passes"
 assert_eq "7" "$(jq -r '.tasks' <<<"$out")" "plan-check fanout tasks"
 assert_eq "3" "$(jq -r '.critical_path' <<<"$out")" "plan-check fanout critical path"
 assert_eq "5" "$(jq -r '.width' <<<"$out")" "plan-check fanout width"
-assert_eq "1" "$(jq -r '.scope_overlaps | length' <<<"$out")" "plan-check fanout scope overlap"
-assert_contains "$(jq -r '.warnings | join("; ")' <<<"$out")" "пересечение Scope" "plan-check fanout warning"
+assert_eq "0" "$(jq -r '.scope_overlaps | length' <<<"$out")" "plan-check fanout no scope overlap"
 out=$(run_plan_check 83)
 assert_contains "$out" "plan-check #83: ok" "plan-check fanout text ok"
-assert_contains "$out" "предупреждение: пересечение Scope" "plan-check fanout text warning"
+
+out=$(run_plan_check 84 --json)
+assert_eq "false" "$(jq -r '.ok' <<<"$out")" "plan-check parallel scope overlap fails"
+assert_eq "1" "$(jq -r '.scope_overlaps | length' <<<"$out")" "plan-check parallel scope overlap count"
+assert_eq "true" "$(jq -r '.parallel_scope_conflicts[0].parallel' <<<"$out")" "plan-check parallel scope flags pair"
+assert_contains "$(jq -r '.problems | join("; ")' <<<"$out")" "пересечение Scope у параллельных задач" "plan-check parallel scope problem"
+if run_plan_check 84 >/dev/null 2>&1; then bad "plan-check parallel scope overlap should exit non-zero"; else ok; fi
+out=$(run_plan_check 84 2>&1 || true)
+assert_contains "$out" "пересечение Scope у параллельных задач: #401↔#402" "plan-check parallel scope text"
+
+out=$(run_plan_check 85 --json)
+assert_eq "true" "$(jq -r '.ok' <<<"$out")" "plan-check serial scope overlap passes"
+assert_eq "0" "$(jq -r '.problems | length' <<<"$out")" "plan-check serial scope no problems"
+assert_eq "false" "$(jq -r '.scope_overlaps[0].parallel' <<<"$out")" "plan-check serial scope flags pair"
+assert_contains "$(jq -r '.warnings | join("; ")' <<<"$out")" "последовательные задачи делят Scope" "plan-check serial scope warning"
 if run_plan_check 201 >/dev/null 2>&1; then bad "plan-check should require epic"; else ok; fi
 
 # ---------------------------------------------------------------------------

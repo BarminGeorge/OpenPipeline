@@ -603,6 +603,9 @@ merge_decision() {
   if [[ "$state" != "state:approved" ]]; then printf 'skip\tnot approved: %s\n' "$state"; return; fi
   if [[ "$draft" == 1 ]]; then printf 'skip\tPR is a draft\n'; return; fi
   if [[ "$final_pr" == 1 ]]; then printf 'human\tfinal epic PR is merged by a human\n'; return; fi
+  if [[ "${mergeable^^}" == CONFLICTING ]]; then
+    printf 'fix\tmerge conflict: rebase on base branch\n'; return
+  fi
   if [[ "$mergeable" != "MERGEABLE" ]]; then printf 'skip\tnot mergeable: %s\n' "$mergeable"; return; fi
   if [[ "$checks" == failed ]]; then printf 'human\tchecks are red\n'; return; fi
   if [[ "$checks" == pending ]]; then printf 'skip\tchecks are pending\n'; return; fi

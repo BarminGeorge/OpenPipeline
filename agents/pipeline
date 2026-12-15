@@ -1087,7 +1087,7 @@ cmd_stage() {
   case "$stage" in
     ready) from="state:triage"; to="state:ready"; status=Ready ;;
     review) from="state:ready state:fix"; to="state:review"; status=Review ;;
-    fix) from="state:review"; to="state:fix"; status="In Progress" ;;
+    fix) from="state:review state:approved"; to="state:fix"; status="In Progress" ;;
     approved) from="state:review"; to="state:approved"; status=Review ;;
     epic-final) from="*"; to="state:epic-final"; status=Review ;;
     rework) from="*"; to="state:rework"; status="In Progress" ;;
@@ -1609,7 +1609,9 @@ cmd_children() {
 #
 # Проверяет граф зависимостей открытых детей эпика: длину критического пути,
 # ширину параллелизма и пересечения Scope. При числе задач >= min-tasks
-# линейная цепочка или слишком длинный критический путь — ошибка.
+# линейная цепочка или слишком длинный критический путь — ошибка. Пересечение
+# Scope у несвязанных задач (их можно запустить параллельно) — ошибка;
+# пересечение у последовательных задач — предупреждение.
 cmd_plan_check() {
   local epic="" json=0 min_tasks=6 max_ratio=80
   while [[ $# -gt 0 ]]; do
@@ -1682,18 +1684,36 @@ cmd_plan_check() {
           ) | from_entries)
       ) | .levels) as $levels
     | ([$levels | to_entries[] | select(.value == null) | .key | tonumber]) as $cycle_nodes
-    | (if ($g | length) == 0 then 0 else (($levels | [.[]] | max) + 1) end) as $critical_path
-    | (if ($g | length) == 0 then 0
+    | (if ($g | length) == 0 or ($cycle_nodes | length) > 0 then 0
+       else (($levels | [.[]] | max) + 1) end) as $critical_path
+    | (if ($g | length) == 0 or ($cycle_nodes | length) > 0 then 0
        else ($levels | to_entries | map(.value) | group_by(.) | map(length) | max) end) as $width
     | ([$g[] | select((.blocked_by|length) == 0 and (.external_blockers|length) == 0)] | length) as $startable
     | ([$g[] | select((.external_blockers|length) > 0)
         | {number, blockers:.external_blockers}]) as $external
+    | (reduce range(0; ($g | length) + 1) as $_ (
+        ($g | map({key:(.number|tostring), value:(.blocked_by | map(tostring))}) | from_entries);
+        . as $cur
+        | ($g | map(
+            . as $node
+            | ($node.number|tostring) as $k
+            | {key:$k,
+               value:((($cur[$k] // [])
+                       + [($cur[$k] // [])[] | . as $d | ($cur[$d] // [])[]]) | unique)}
+          ) | from_entries)
+      )) as $reach
     | ([ $g as $nodes2
          | range(0; ($nodes2 | length)) as $i
          | range($i + 1; ($nodes2 | length)) as $j
          | select([$nodes2[$i].scope[] as $a | $nodes2[$j].scope[] as $b
                    | select($a == $b or ($a|startswith($b + "/")) or ($b|startswith($a + "/")))] | length > 0)
-         | {a:$nodes2[$i].number, b:$nodes2[$j].number} ]) as $overlaps
+         | ($nodes2[$i].number|tostring) as $ka
+         | ($nodes2[$j].number|tostring) as $kb
+         | {a:$nodes2[$i].number, b:$nodes2[$j].number,
+            parallel:((((($reach[$ka] // []) | index($kb)) == null)
+                       and ((($reach[$kb] // []) | index($ka)) == null)))} ]) as $overlaps
+    | ([$overlaps[] | select(.parallel)]) as $parallel_overlaps
+    | ([$overlaps[] | select(.parallel | not)]) as $serial_overlaps
     | ([ if ($cycle_nodes | length) > 0 then
            "цикл зависимостей: #" + ($cycle_nodes | map(tostring) | join(", #"))
          elif ($g | length) == 0 then
@@ -1702,12 +1722,15 @@ cmd_plan_check() {
            "линейная цепочка: \($g|length) задач, критический путь \($critical_path), ширина \($width); разведи работу на параллельные ветки foundation → leaves → join"
          elif ($g | length) >= $min_tasks and ($critical_path * 100) > ($g | length) * $max_ratio then
            "критический путь \($critical_path) из \($g|length) задач (\(($critical_path * 100 / ($g|length)) | floor)% > \($max_ratio)%)"
+         else empty end,
+         if ($parallel_overlaps | length) > 0 then
+           "пересечение Scope у параллельных задач: " + ($parallel_overlaps | map("#\(.a)↔#\(.b)") | join(", "))
          else empty end ]) as $problems
     | ([ if ($external | length) > 0 then
            "внешние открытые блокеры: " + ($external | map("#\(.number)→" + (.blockers | map("#\(.)") | join(","))) | join(", "))
          else empty end,
-         if ($overlaps | length) > 0 then
-           "пересечение Scope: " + ($overlaps | map("#\(.a)↔#\(.b)") | join(", "))
+         if ($serial_overlaps | length) > 0 then
+           "последовательные задачи делят Scope: " + ($serial_overlaps | map("#\(.a)↔#\(.b)") | join(", "))
          else empty end ]) as $warnings
     | {epic:$epic, ok:(($problems | length) == 0), tasks:($g | length),
        edges:$edges, startable:$startable, critical_path:$critical_path,
@@ -1715,7 +1738,8 @@ cmd_plan_check() {
        chain_ratio_percent:(if ($g | length) == 0 then 0 else ($critical_path * 100 / ($g | length) | floor) end),
        min_tasks:$min_tasks, max_chain_ratio:$max_ratio,
        problems:$problems, warnings:$warnings,
-       scope_overlaps:$overlaps, external_blockers:$external}
+       scope_overlaps:$overlaps, parallel_scope_conflicts:$parallel_overlaps,
+       serial_scope_overlaps:$serial_overlaps, external_blockers:$external}
   ')
   if [[ "$json" == 1 ]]; then
     printf '%s\n' "$report"
@@ -2001,6 +2025,13 @@ cmd_merge() {
   printf 'merge: PR #%s #%s: %s — %s\n' "$pr" "$number" "$action" "$reason"
   case "$action" in
     skip) return 0 ;;
+    fix)
+      local base_ref head_ref note
+      base_ref=$(jq -r '.baseRefName // "base"' <<<"$pr_json")
+      head_ref=$(jq -r '.headRefName // "PR"' <<<"$pr_json")
+      note="PR #$pr: конфликт с $base_ref. Перебазируй ветку $head_ref на origin/$base_ref, разреши конфликт в Scope, прогони Verify и верни state:review. Конфликт вне Scope — pr-human."
+      cmd_stage "$number" fix --note "$note"
+      return 0 ;;
     human) cmd_pr_human "$pr" --note "$reason"; return 0 ;;
   esac
   gh pr merge "$pr" --squash --delete-branch "${REPO_ARGS[@]}" || die "merge: не удалось смержить PR #$pr"
