@@ -214,6 +214,7 @@ case "$cmd" in
             query=*) query="${2#query=}" ;;
             owner=*) owner="${2#owner=}" ;;
             name=*) name="${2#name=}" ;;
+            repo=*) name="${2#repo=}" ;;
             number=*) number_var="${2#number=}" ;;
             issue_id=*) issue_id="${2#issue_id=}" ;;
           esac
@@ -229,6 +230,10 @@ case "$cmd" in
       issue_id=$(jq -r '.issue_id // empty' <<<"$input" 2>/dev/null || true)
     fi
     if [[ "$graphql" == 1 ]]; then
+      if [[ -z "$owner" || -z "$name" ]]; then
+        printf 'gh api graphql: missing owner/repo variables\n' >&2
+        exit 1
+      fi
       meta_for() {
         local n="$1"
         fixture_issue "$n" | jq -c '{parent:(.parent // null), issueType:(.issueType // null), blockedBy:(.blockedBy // {nodes:[]})}'

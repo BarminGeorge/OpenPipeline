@@ -283,6 +283,10 @@ assert_eq "1" "$T_IS_EPIC" "epic flag"
 assert_eq "your-github-login" "$(agents/pipeline config human)" "config human"
 assert_eq "main" "$(agents/pipeline config default_branch)" "config branch"
 assert_true "config json" jq -e '.protected_paths | index("agents/pipeline")' <<<"$(agents/pipeline config json)" >/dev/null
+CFG_FALSE=$(mktemp)
+printf '{"require_checks": false}\n' >"$CFG_FALSE"
+assert_eq "false" "$(PIPELINE_CONFIG="$CFG_FALSE" agents/pipeline config require_checks)" "config keeps false"
+rm -f "$CFG_FALSE"
 
 for f in agents/lib.sh agents/pipeline install.sh tests/run.sh tests/fake-gh agents/sandbox/run.sh agents/shared/scripts/capture.sh; do
   if bash -n "$f"; then ok; else bad "syntax: $f"; fi
@@ -704,6 +708,23 @@ out=$(run_sweep sweep --min-age 0)
 assert_contains "$out" "#35 state:ready author" "sweep min age zero"
 
 if run_sweep sweep --check; then ok; else bad "sweep check should find work"; fi
+
+# Больше 50 issues: метаданные второго chunk не должны затирать первый.
+MFIX="$SMOKE/sweep-chunks"; mkdir -p "$MFIX"
+printf '{"nameWithOwner":"o/r"}\n' >"$MFIX/repo.json"
+printf '[]\n' >"$MFIX/prs.json"
+jq -n '[{number:1, title:"blocked", body:"", url:"https://x/1", state:"OPEN",
+    updatedAt:"2026-01-01T00:00:00Z", labels:[{name:"state:ready"}], assignees:[],
+    blockedBy:{nodes:[{number:99,state:"OPEN"}]}, parent:null, comments:[]},
+  {number:99, title:"blocker", body:"", url:"https://x/99", state:"OPEN",
+    updatedAt:"2026-01-01T00:00:00Z", labels:[{name:"state:triage"}], assignees:[],
+    blockedBy:{nodes:[]}, parent:null, comments:[]}] +
+  [range(1000; 1050) | {number:., title:"closed", body:"", url:("https://x/" + tostring),
+    state:"CLOSED", updatedAt:"2026-01-01T00:00:00Z", labels:[], assignees:[],
+    blockedBy:{nodes:[]}, parent:null, comments:[]}]' >"$MFIX/issues-all.json"
+out=$(FAKE_GH_DIR="$MFIX" PATH="$SMOKE/bin:$PATH" agents/pipeline sweep --json)
+assert_eq "blocked" "$(jq -r '.[] | select(.number==1) | .reason' <<<"$out")" "sweep metadata across chunks"
+
 EMPTY="$SMOKE/empty"; mkdir -p "$EMPTY"
 printf '[]\n' >"$EMPTY/issues-all.json"; printf '[]\n' >"$EMPTY/prs.json"
 printf '{"nameWithOwner":"o/r"}\n' >"$EMPTY/repo.json"

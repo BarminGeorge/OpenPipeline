@@ -111,7 +111,7 @@ gh_graphql() {
   slug=$(repo_slug) || return 1
   [[ "$slug" == */* ]] || return 1
   owner="${slug%%/*}"; name="${slug#*/}"
-  gh api graphql -f owner="$owner" -f name="$name" "$@"
+  gh api graphql -f owner="$owner" -f repo="$name" "$@"
 }
 
 # GraphQL fragment shared by single-issue and bulk reads.
@@ -139,8 +139,8 @@ add_issue_meta() {
   number=$(jq -r '.number // empty' <<<"$obj") || return 1
   [[ -n "$number" ]] || { printf '%s\n' "$obj"; return 0; }
   if ! meta=$(issue_meta "$number"); then
-    warn "issue #$number: не удалось прочитать parent/blockedBy/type через GraphQL; поля считаются пустыми."
-    printf '%s\n' "$obj"; return 0
+    warn "issue #$number: не удалось прочитать parent/blockedBy/type через GraphQL."
+    return 1
   fi
   jq -c --argjson m "$meta" '
     .blockedBy = ($m.blockedBy // {nodes:[]})
@@ -162,16 +162,19 @@ add_issue_meta_list() {
       query+=" i${number}: issue(number:${number}){$(issue_meta_fields)}"
     done
     query+='}}'
-    if ! meta=$(gh_graphql -f query="$query" --jq '.data.repository // {}' 2>/dev/null); then
-      warn "gh issue list: GraphQL не вернул parent/blockedBy/type; зависимости этой страницы считаются пустыми."
-      continue
+    if ! meta=$(gh_graphql -f query="$query" --jq '.data.repository // {}' 2>/dev/null) \
+      || ! jq -e 'type == "object" and (keys | length) > 0' >/dev/null 2>&1 <<<"$meta"; then
+      warn "gh issue list: GraphQL не вернул parent/blockedBy/type для страницы зависимостей."
+      return 1
     fi
     data=$(jq -c --argjson m "$meta" '
       map(. as $issue
-        | ($m["i" + ($issue.number | tostring)] // {}) as $extra
-        | .blockedBy = ($extra.blockedBy // {nodes:[]})
-        | .parent = ($extra.parent // null)
-        | .issueType = ($extra.issueType // null))' <<<"$data")
+        | ($m["i" + ($issue.number | tostring)]) as $extra
+        | if $extra == null then .
+          else .blockedBy = ($extra.blockedBy // {nodes:[]})
+            | .parent = ($extra.parent // null)
+            | .issueType = ($extra.issueType // null)
+          end)' <<<"$data") || return 1
   done
   printf '%s\n' "$data"
 }
@@ -510,31 +513,54 @@ cmd_sweep() {
   now=$(date -u +%s)
 
   local -A child_total=() child_open=()
-  local obj
-  while IFS= read -r obj; do
-    [[ -z "$obj" ]] && continue
-    load_task "$obj"
-    [[ -z "$T_EPIC" ]] && continue
-    child_total[$T_EPIC]=$(( ${child_total[$T_EPIC]:-0} + 1 ))
-    [[ "$T_STATE_VALUE" == CLOSED ]] || child_open[$T_EPIC]=1
-  done < <(jq -c '.[]' <<<"$issues")
+  # One jq pass extracts only the fields sweep needs; avoid load_task per
+  # issue (dozens of subprocesses each, very slow under Git Bash/Windows).
+  local sweep_lines
+  sweep_lines=$(jq -r '
+    def state_of:
+      (.labels // [] | map(.name)) as $l
+      | (["state:escalated","state:rework","state:epic-final","state:approved","state:review","state:fix","state:ready","state:triage"]
+         | map(. as $s | select($l | index($s))) | .[0])
+        // ($l | map(select(startswith("state:"))) | .[0])
+        // "state:triage";
+    .[] |
+    (.labels // [] | map(.name)) as $l
+    | [
+        (.number | tostring),
+        (.state // ""),
+        state_of,
+        (($l | map(select(startswith("claim:"))) | .[0]) // "" | sub("^claim:"; "")),
+        (if ($l | index("kind:epic")) then "1" else "0" end),
+        (if ($l | index("needs-human")) then "1" else "0" end),
+        ((.updatedAt // "") | if . == "" then "0" else (fromdateiso8601? // 0 | floor | tostring) end),
+        ((.parent.number // "") | tostring),
+        ([(.blockedBy.nodes // [])[] | select(.state == "OPEN") | .number] | sort | map(tostring) | join(","))
+      ] | join("|")
+  ' <<<"$issues")
+
+  local number state_value state claim is_epic needs_human updated_epoch epic open_blockers
+  while IFS='|' read -r number state_value state claim is_epic needs_human updated_epoch epic open_blockers; do
+    [[ -z "$number" ]] && continue
+    [[ -z "$epic" ]] && continue
+    child_total[$epic]=$(( ${child_total[$epic]:-0} + 1 ))
+    [[ "$state_value" == CLOSED ]] || child_open[$epic]=1
+  done <<<"$sweep_lines"
 
   local td; td=$(mktemp -d)
   local findings="$td/findings"; : >"$findings"
-  local seen=" " number state role action reason updated
-  while IFS= read -r obj; do
-    [[ -z "$obj" ]] && continue
-    load_task "$obj"
-    [[ "$T_STATE_VALUE" == OPEN ]] || continue
-    number="$T_NUMBER"; state="$T_STATE"; role=$(role_for_state "$state")
+  local seen=" " role action reason
+  while IFS='|' read -r number state_value state claim is_epic needs_human updated_epoch epic open_blockers; do
+    [[ -z "$number" ]] && continue
+    [[ "$state_value" == OPEN ]] || continue
+    role=$(role_for_state "$state")
     action="relabel"; reason=""
-    if [[ "$T_IS_EPIC" != 1 && "$SWEEP_STATES" != *" $state "* ]]; then
+    if [[ "$is_epic" != 1 && "$SWEEP_STATES" != *" $state "* ]]; then
       continue
     fi
-    if [[ "$T_IS_EPIC" == 1 ]]; then
-      if [[ "$T_NEEDS_HUMAN" == 1 ]]; then
+    if [[ "$is_epic" == 1 ]]; then
+      if [[ "$needs_human" == 1 ]]; then
         reason="needs-human"
-      elif [[ -n "$T_CLAIM" ]]; then
+      elif [[ -n "$claim" ]]; then
         reason="claimed"
       elif [[ "$state" == state:epic-final || "$state" == state:rework ]]; then
         :
@@ -548,26 +574,26 @@ cmd_sweep() {
         reason="epic"
       fi
     else
-      if [[ "$T_NEEDS_HUMAN" == 1 ]]; then
+      if [[ "$needs_human" == 1 ]]; then
         reason="needs-human"
-      elif [[ -n "$T_CLAIM" ]]; then
+      elif [[ -n "$claim" ]]; then
         reason="claimed"
       elif pr_human_refs_issue "$prs" "$number"; then
         reason="human-pr"
-      elif [[ "$state" == state:ready && -n "$T_BLOCKED_BY" ]]; then
+      elif [[ "$state" == state:ready && -n "$open_blockers" ]]; then
         reason="blocked"
       fi
     fi
     if [[ -z "$reason" && "$min_age" -gt 0 ]]; then
-      updated=$(epoch_of "$T_UPDATED")
-      if [[ -n "$updated" && $(( (now - updated) / 60 )) -lt "$min_age" ]]; then
+      if [[ -n "$updated_epoch" && "$updated_epoch" -gt 0 ]] \
+        && (( (now - updated_epoch) / 60 < min_age )); then
         reason="recent"
       fi
     fi
     [[ "$seen" == *" $number "* ]] && continue
     seen+="$number "
     printf '%s|%s|%s|%s|%s\n' "$number" "$state" "$role" "$action" "$reason" >>"$findings"
-  done < <(jq -c '.[]' <<<"$issues")
+  done <<<"$sweep_lines"
 
   local launch=0
   while IFS='|' read -r number state role action reason; do

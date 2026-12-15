@@ -1,6 +1,6 @@
 ---
 name: visual-proof
-description: Собирает визуальную приёмку как GitHub-rendered markdown: скриншоты before/after, видео, trace, mermaid, diff и лог `Verify`. Используй, когда автору или finalizer нужно доказать видимое изменение. Не используй, когда показать нечего: поставь `none` с причиной; для проверки вкуса и направления.
+description: "Собирает визуальную приёмку как GitHub-rendered markdown: скриншоты before/after, видео, trace, mermaid, diff и лог `Verify`. Используй, когда автору или finalizer нужно доказать видимое изменение. Не используй, когда показать нечего: поставь `none` с причиной; для проверки вкуса и направления."
 ---
 
 # Visual proof

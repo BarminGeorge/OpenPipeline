@@ -1,6 +1,6 @@
 ---
 name: fix
-description: Исправляет замечания ревью в PR: проверяет треды, правит в `Scope`, отвечает `fix: accepted/rejected`, пушит head-ветку. Используй, когда у PR есть `state:fix` или незакрытые замечания; роль fixer. Не используй, когда нет `state:fix` или это standalone PR без роли: сначала `pr-fix`.
+description: "Исправляет замечания ревью в PR: проверяет треды, правит в `Scope`, отвечает `fix: accepted/rejected`, пушит head-ветку. Используй, когда у PR есть `state:fix` или незакрытые замечания; роль fixer. Не используй, когда нет `state:fix` или это standalone PR без роли: сначала `pr-fix`."
 ---
 
 # Исправление

@@ -1,6 +1,6 @@
 ---
 name: author
-description: Выполняет задачу из GitHub Issue до PR: читает контракт, задаёт блокирующие вопросы, пишет тесты и код в `Scope`, прогоняет `Verify` и собирает `Visual proof`. Используй, когда задача в `state:ready` и нужен PR; роль author ведёт переход `ready → review`. Не используй, когда нужен ревью, правка после review или планирование: это `review`, `fix`, `plan-epic`.
+description: "Выполняет задачу из GitHub Issue до PR: читает контракт, задаёт блокирующие вопросы, пишет тесты и код в `Scope`, прогоняет `Verify` и собирает `Visual proof`. Используй, когда задача в `state:ready` и нужен PR; роль author ведёт переход `ready → review`. Не используй, когда нужен ревью, правка после review или планирование: это `review`, `fix`, `plan-epic`."
 ---
 
 # Автор

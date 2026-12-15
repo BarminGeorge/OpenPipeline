@@ -52,7 +52,8 @@ config_json() {
   command -v jq >/dev/null 2>&1 \
     || die "нужен jq (https://jqlang.github.io/jq/): без него пайплайн не читает конфиг."
   if [[ -f "$CONFIG_FILE" ]]; then
-    jq -s '.[0] * .[1]' <(printf '%s' "$DEFAULT_CONFIG") "$CONFIG_FILE" 2>/dev/null \
+    { printf '%s\n' "$DEFAULT_CONFIG"; cat "$CONFIG_FILE"; } \
+      | jq -s '.[0] * .[1]' 2>/dev/null \
       || die "pipeline.config.json: невалидный JSON"
   else
     printf '%s' "$DEFAULT_CONFIG"
@@ -66,7 +67,7 @@ CONTRACT_JSON="{}"
 [[ -f "$CONTRACT_FILE" ]] && CONTRACT_JSON=$(cat "$CONTRACT_FILE")
 
 cfg() {
-  jq -r --arg k "$1" '.[$k] // empty | if type == "array" then join("\n") else tostring end' <<<"$CONFIG_JSON"
+  jq -r --arg k "$1" 'if has($k) then .[$k] | if type == "array" then join("\n") else tostring end else empty end' <<<"$CONFIG_JSON"
 }
 
 cfg_list() {

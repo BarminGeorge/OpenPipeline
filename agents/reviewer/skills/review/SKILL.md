@@ -1,6 +1,6 @@
 ---
 name: review
-description: Ревьюит pull request по контракту issue: `Scope`, Acceptance criteria, тесты, `Verify` и треды. Используй, когда есть открытый PR и нужен вердикт approve или changes; роль reviewer ведёт `state:review`. Не используй, когда нужен только diff без вердикта (`pr-review`) или правки (`fix`).
+description: "Ревьюит pull request по контракту issue: `Scope`, Acceptance criteria, тесты, `Verify` и треды. Используй, когда есть открытый PR и нужен вердикт approve или changes; роль reviewer ведёт `state:review`. Не используй, когда нужен только diff без вердикта (`pr-review`) или правки (`fix`)."
 ---
 
 # Ревью
@@ -68,6 +68,8 @@ gh api "repos/<owner>/<repo>/pulls/$pr/reviews" --input "$file"
 ```
 
    `event` и заголовок меняй по правилам выше. Строка не резолвится — перенеси это замечание в `body`, остальные оставь inline.
+
+   `body` пиши в отдельный UTF-8 файл через `write`/`jq` и проверь перед отправкой (`jq -r .body "$file"`): инлайн-строки в PowerShell/Python портят обратные кавычки и `\u000b`. Опубликованный review нельзя отредактировать или удалить. Если body всё же испорчен, не публикуй второй review «для исправления» — сообщи человеку и оставь один вердикт.
 
 6. Ревью у автора PR не запросишь; человека зовёт роль через `agents/pipeline pr-human`.
 7. На повторном ревью закрой исправленные треды и треды с принятым `fix: rejected`:
