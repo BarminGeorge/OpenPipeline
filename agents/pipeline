@@ -30,7 +30,10 @@ OpenPipeline
 Задачи:
   ready [--json]                  задачи, которые можно брать
   sweep [--check|--apply] [--json] [--min-age MINUTES]
+        [--max-launch N] [--max-writers N]
                                   переиграть текущие state:* без claim
+  plan-check <эпик> [--json] [--min-tasks N] [--max-chain-ratio PERCENT]
+                                  проверить граф зависимостей детей эпика
   show <N> [--json]               контракт задачи
   contract <N> [--json]           проверить обязательные поля контракта
   brief <N> [--role R] [--json]   компактный старт сессии: контракт, шаг, файлы
@@ -487,23 +490,32 @@ role_for_state() {
   esac
 }
 
-# sweep [--check|--apply] [--json] [--min-age MINUTES]
+# sweep [--check|--apply] [--json] [--min-age MINUTES] [--max-launch N]
+#       [--max-writers N]
 #
 # Переигрывает текущее состояние: метка state:* без claim получает событие
 # labeled ещё раз. Старые события не переигрываются, смотрится только GitHub.
+# --max-launch ограничивает число новых запусков за один проход, --max-writers
+# не даёт превысить число одновременных claim:author (по умолчанию из
+# pipeline.config.json max_writers, 0 = без лимита).
 cmd_sweep() {
-  local apply=0 check=0 json=0 min_age=5
+  local apply=0 check=0 json=0 min_age=5 max_launch=0 max_writers=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --apply) apply=1; shift ;;
       --check) check=1; shift ;;
       --json) json=1; shift ;;
       --min-age) min_age="$2"; shift 2 ;;
+      --max-launch) max_launch="$2"; shift 2 ;;
+      --max-writers) max_writers="$2"; shift 2 ;;
       --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
       *) shift ;;
     esac
   done
   [[ "$min_age" =~ ^[0-9]+$ ]] || die "--min-age: нужно целое число минут."
+  [[ "$max_launch" =~ ^[0-9]+$ ]] || die "--max-launch: нужно целое число."
+  [[ -z "$max_writers" ]] && max_writers="$(cfg max_writers)"
+  [[ "$max_writers" =~ ^[0-9]+$ ]] || die "--max-writers: нужно целое число."
   [[ "$check" == 1 && "$apply" == 1 ]] && die "sweep: --check и --apply вместе не работают."
 
   local issues prs now
@@ -513,6 +525,7 @@ cmd_sweep() {
   now=$(date -u +%s)
 
   local -A child_total=() child_open=()
+  local active_writers=0
   # One jq pass extracts only the fields sweep needs; avoid load_task per
   # issue (dozens of subprocesses each, very slow under Git Bash/Windows).
   local sweep_lines
@@ -541,6 +554,9 @@ cmd_sweep() {
   local number state_value state claim is_epic needs_human updated_epoch epic open_blockers
   while IFS='|' read -r number state_value state claim is_epic needs_human updated_epoch epic open_blockers; do
     [[ -z "$number" ]] && continue
+    if [[ "$state_value" == OPEN && "$claim" == author ]]; then
+      active_writers=$((active_writers + 1))
+    fi
     [[ -z "$epic" ]] && continue
     child_total[$epic]=$(( ${child_total[$epic]:-0} + 1 ))
     [[ "$state_value" == CLOSED ]] || child_open[$epic]=1
@@ -595,10 +611,23 @@ cmd_sweep() {
     printf '%s|%s|%s|%s|%s\n' "$number" "$state" "$role" "$action" "$reason" >>"$findings"
   done <<<"$sweep_lines"
 
-  local launch=0
+  local capped="$td/capped"; : >"$capped"
+  local launch=0 writers=$active_writers
   while IFS='|' read -r number state role action reason; do
-    [[ -n "$number" && -z "$reason" ]] && launch=$((launch + 1))
+    [[ -z "$number" ]] && continue
+    if [[ -z "$reason" ]]; then
+      if [[ "$max_launch" != 0 && "$launch" -ge "$max_launch" ]]; then
+        reason="max-launch"
+      elif [[ "$role" == author && "$max_writers" != 0 && "$writers" -ge "$max_writers" ]]; then
+        reason="max-writers"
+      else
+        launch=$((launch + 1))
+        [[ "$role" == author ]] && writers=$((writers + 1))
+      fi
+    fi
+    printf '%s|%s|%s|%s|%s\n' "$number" "$state" "$role" "$action" "$reason" >>"$capped"
   done <"$findings"
+  mv "$capped" "$findings"
 
   if [[ "$check" == 1 ]]; then
     rm -rf "$td"
@@ -1574,6 +1603,141 @@ cmd_children() {
     load_task "$(cat "$td/$n.json")"; render_task
   done < <(sort -t$'\t' -k1,1n -k2,2n "$index")
   rm -rf "$td"
+}
+
+# plan-check <эпик> [--json] [--min-tasks N] [--max-chain-ratio PERCENT]
+#
+# Проверяет граф зависимостей открытых детей эпика: длину критического пути,
+# ширину параллелизма и пересечения Scope. При числе задач >= min-tasks
+# линейная цепочка или слишком длинный критический путь — ошибка.
+cmd_plan_check() {
+  local epic="" json=0 min_tasks=6 max_ratio=80
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --json) json=1; shift ;;
+      --min-tasks) min_tasks="$2"; shift 2 ;;
+      --max-chain-ratio) max_ratio="$2"; shift 2 ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      -*) die "plan-check: неизвестный флаг $1" ;;
+      *) epic="$1"; shift ;;
+    esac
+  done
+  [[ "$epic" =~ ^[0-9]+$ ]] || die "plan-check: нужен номер эпика"
+  [[ "$min_tasks" =~ ^[0-9]+$ ]] || die "--min-tasks: нужно целое число."
+  [[ "$max_ratio" =~ ^[0-9]+$ && "$max_ratio" -le 100 ]] \
+    || die "--max-chain-ratio: нужно целое 0..100."
+  local epic_obj; epic_obj=$(gh_issue_view "$epic") || die "issue #$epic не найден"
+  load_task "$epic_obj"
+  [[ "$T_IS_EPIC" == 1 ]] || die "plan-check: #$epic не эпик (нет метки kind:epic)."
+  local issues children report
+  issues=$(gh_issue_list open) || die "plan-check: не удалось прочитать issues"
+  children=$(jq -c --argjson epic "$epic" \
+    '[.[] | select((.parent.number // 0) == $epic)]' <<<"$issues")
+  report=$(jq -n --argjson epic "$epic" --argjson min_tasks "$min_tasks" \
+    --argjson max_ratio "$max_ratio" --argjson nodes "$children" '
+    def scope_paths:
+      ((.body // "") | split("\n")) as $lines
+      | reduce $lines[] as $raw (
+          {in_scope:false, paths:[]};
+          ($raw | gsub("\r"; "")) as $line
+          | if ($line | test("^[[:space:]]*###[[:space:]]+Scope[[:space:]]*$"; "i")) then .in_scope = true
+            elif ($line | test("^[[:space:]]*###[[:space:]]+")) then .in_scope = false
+            elif .in_scope then
+              ($line
+                | sub("^[[:space:]]+"; "")
+                | sub("[[:space:]]+$"; "")
+                | sub("^[-*+][[:space:]]+"; "")
+                | gsub("`"; "")
+                | sub("/+$"; "")) as $p
+              | if ($p != "") and ($p | test("[[:space:]]") | not) then .paths += [$p] else . end
+            else . end
+        ) | .paths;
+    ($nodes | map(. + {scope: scope_paths})) as $ns
+    | ($ns | map({key:(.number|tostring), value:.}) | from_entries) as $by
+    | ($ns | map({
+        number,
+        title,
+        blocked_by: [((.blockedBy.nodes // [])[]
+          | select(.state == "OPEN") | .number) as $b
+          | select($by[($b|tostring)] != null) | $b] | unique,
+        external_blockers: [((.blockedBy.nodes // [])[]
+          | select(.state == "OPEN") | .number) as $b
+          | select($by[($b|tostring)] == null) | $b] | unique,
+        scope
+      })) as $g
+    | ([ $g[] | .blocked_by[] ] | length) as $edges
+    | (reduce range(0; ($g | length) + 1) as $_ (
+        {levels: ($g | map(
+          {key:(.number|tostring),
+           value:(if (.blocked_by|length) == 0 then 0 else null end)}) | from_entries)};
+        . as $st
+        | .levels = ($g | map(
+            . as $node
+            | ($st.levels[($node.number|tostring)]) as $cur
+            | {key:($node.number|tostring),
+               value:(if $cur != null then $cur
+                      else ([$node.blocked_by[] | $st.levels[(.|tostring)]]) as $ls
+                        | if ($ls | any(. == null)) then null else 1 + ($ls | max) end
+                      end)}
+          ) | from_entries)
+      ) | .levels) as $levels
+    | ([$levels | to_entries[] | select(.value == null) | .key | tonumber]) as $cycle_nodes
+    | (if ($g | length) == 0 then 0 else (($levels | [.[]] | max) + 1) end) as $critical_path
+    | (if ($g | length) == 0 then 0
+       else ($levels | to_entries | map(.value) | group_by(.) | map(length) | max) end) as $width
+    | ([$g[] | select((.blocked_by|length) == 0 and (.external_blockers|length) == 0)] | length) as $startable
+    | ([$g[] | select((.external_blockers|length) > 0)
+        | {number, blockers:.external_blockers}]) as $external
+    | ([ $g as $nodes2
+         | range(0; ($nodes2 | length)) as $i
+         | range($i + 1; ($nodes2 | length)) as $j
+         | select([$nodes2[$i].scope[] as $a | $nodes2[$j].scope[] as $b
+                   | select($a == $b or ($a|startswith($b + "/")) or ($b|startswith($a + "/")))] | length > 0)
+         | {a:$nodes2[$i].number, b:$nodes2[$j].number} ]) as $overlaps
+    | ([ if ($cycle_nodes | length) > 0 then
+           "цикл зависимостей: #" + ($cycle_nodes | map(tostring) | join(", #"))
+         elif ($g | length) == 0 then
+           "нет открытых подзадач (native parent)"
+         elif ($g | length) >= $min_tasks and $width < 2 then
+           "линейная цепочка: \($g|length) задач, критический путь \($critical_path), ширина \($width); разведи работу на параллельные ветки foundation → leaves → join"
+         elif ($g | length) >= $min_tasks and ($critical_path * 100) > ($g | length) * $max_ratio then
+           "критический путь \($critical_path) из \($g|length) задач (\(($critical_path * 100 / ($g|length)) | floor)% > \($max_ratio)%)"
+         else empty end ]) as $problems
+    | ([ if ($external | length) > 0 then
+           "внешние открытые блокеры: " + ($external | map("#\(.number)→" + (.blockers | map("#\(.)") | join(","))) | join(", "))
+         else empty end,
+         if ($overlaps | length) > 0 then
+           "пересечение Scope: " + ($overlaps | map("#\(.a)↔#\(.b)") | join(", "))
+         else empty end ]) as $warnings
+    | {epic:$epic, ok:(($problems | length) == 0), tasks:($g | length),
+       edges:$edges, startable:$startable, critical_path:$critical_path,
+       width:$width,
+       chain_ratio_percent:(if ($g | length) == 0 then 0 else ($critical_path * 100 / ($g | length) | floor) end),
+       min_tasks:$min_tasks, max_chain_ratio:$max_ratio,
+       problems:$problems, warnings:$warnings,
+       scope_overlaps:$overlaps, external_blockers:$external}
+  ')
+  if [[ "$json" == 1 ]]; then
+    printf '%s\n' "$report"
+  else
+    local ok tasks edges startable critical width line
+    ok=$(jq -r '.ok' <<<"$report")
+    tasks=$(jq -r '.tasks' <<<"$report")
+    edges=$(jq -r '.edges' <<<"$report")
+    startable=$(jq -r '.startable' <<<"$report")
+    critical=$(jq -r '.critical_path' <<<"$report")
+    width=$(jq -r '.width' <<<"$report")
+    printf 'plan-check #%s: %s\n' "$epic" "$( [[ "$ok" == true ]] && echo ok || echo FAIL )"
+    printf '  задач: %s, связей: %s, стартовых: %s, критический путь: %s, ширина: %s\n' \
+      "$tasks" "$edges" "$startable" "$critical" "$width"
+    while IFS= read -r line; do
+      [[ -n "$line" ]] && printf '  ошибка: %s\n' "$line"
+    done < <(jq -r '.problems[]' <<<"$report")
+    while IFS= read -r line; do
+      [[ -n "$line" ]] && printf '  предупреждение: %s\n' "$line"
+    done < <(jq -r '.warnings[]' <<<"$report")
+  fi
+  jq -e '.ok' <<<"$report" >/dev/null
 }
 
 epic_children_numbers() {
@@ -3007,6 +3171,14 @@ role_model_spec() {
   ' <<<"$CONFIG_JSON"
 }
 
+sweep_cli_args() {
+  local writers
+  writers=$(cfg max_writers)
+  writers="${writers:-0}"
+  [[ "$writers" =~ ^[0-9]+$ ]] || writers=0
+  if [[ "$writers" -gt 0 ]]; then printf ' --max-writers %s' "$writers"; fi
+}
+
 role_route_instruction() {
   local agent="$1" spec harness model prompt_role
   spec=$(role_model_spec "$agent")
@@ -3022,8 +3194,9 @@ role_route_instruction() {
 }
 
 router_prompt() {
-  local slug="$1" root="$2"
+  local slug="$1" root="$2" sweep_args
   local p_author p_docs p_visual p_reviewer p_fixer p_finalizer p_planner p_escalator
+  sweep_args=$(sweep_cli_args)
   p_author=$(role_route_instruction author)
   p_docs=$(role_route_instruction author-docs)
   p_visual=$(role_route_instruction author-visual)
@@ -3036,7 +3209,7 @@ router_prompt() {
     "Ты pipeline router OpenPipeline. Событие GitHub issues: action, label и номер issue возьми из события (body.action, body.label.name, body.issue.number). Репозиторий: $slug, рабочая папка $root." \
     "Сначала выполни детерминированные команды без LLM-сессии:" \
     "- label=state:approved -> bash agents/pipeline merge --issue <N>" \
-    "- action=closed -> bash agents/pipeline epic-watch --issue <N>" \
+    "- action=closed -> bash agents/pipeline epic-watch --issue <N>; bash agents/pipeline sweep --apply$sweep_args" \
     "Только для остальных событий выбери ровно одну роль и выполни её указанным способом:" \
     "- action=labeled, label=state:ready: проверь тип issue командой gh api repos/$slug/issues/<N> --jq '.type.name // empty'" \
     "- state:ready, тип Docs -> author-docs: $p_docs" \
@@ -3301,8 +3474,9 @@ cmd_orca_setup() {
   fi
   orca_sync_hook "$webhook_url" "$webhook_secret" || return 1
 
-  if ! orca_upsert_automation "$ORCA_SWEEP" "bash agents/pipeline sweep --apply" "" \
-      "*/5 * * * *" "bash agents/pipeline sweep --check"; then
+  local sweep_args; sweep_args=$(sweep_cli_args)
+  if ! orca_upsert_automation "$ORCA_SWEEP" "bash agents/pipeline sweep --apply$sweep_args" "" \
+      "*/5 * * * *" "bash agents/pipeline sweep --check$sweep_args"; then
     return 1
   fi
 
@@ -3332,6 +3506,7 @@ main() {
   case "$command_name" in
     ready) cmd_ready "$@" ;;
     sweep) cmd_sweep "$@" ;;
+    plan-check) cmd_plan_check "$@" ;;
     show) cmd_show "$@" ;;
     contract) cmd_contract "$@" ;;
     brief) cmd_brief "$@" ;;

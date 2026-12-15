@@ -16,6 +16,7 @@
   "reviewed_assets": [],
   "require_checks": true,
   "overlap_policy": "block",
+  "max_writers": 4,
   "required_checks": ["pr-guard", "check"],
   "models": {
     "default": { "harness": "opencode", "model": "opencode-go/deepseek-v4.1-flash" },

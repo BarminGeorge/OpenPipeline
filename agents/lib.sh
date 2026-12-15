@@ -14,6 +14,7 @@ DEFAULT_CONFIG='{
   "temp_slug": "agent-pipeline",
   "require_checks": false,
   "overlap_policy": "block",
+  "max_writers": 0,
   "areas": ["docs", "infra", "ui", "api", "data"],
   "protected_paths": [
     "agents/lib.sh",

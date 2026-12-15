@@ -77,11 +77,13 @@ agents/pipeline stage 12 escalated
 
 Ядро не зависит от harness: `agents/<role>/role.md`, `agents/rules/`, `agents/<role>/skills/` и `agents/shared/skills/` — обычный Markdown. Установщик дополнительно создаёт `.agents/skills/`, тонкий `AGENTS.md` и адаптеры под выбранные harness. Бот запускается по метке и получает issue/PR из события.
 
-Примеры привязки триггеров к Orca Bots, Claude Code, Codex и OpenCode — [agents/harness/](agents/harness/README.md). Запуск без домашней папки и секретов — [agents/harness/sandbox.md](agents/harness/sandbox.md). Глобальные лимиты (`max_writers`, `max_reviewers`, `max_epics`) задаются в настройках триггеров.
+Примеры привязки триггеров к Orca Bots, Claude Code, Codex и OpenCode — [agents/harness/](agents/harness/README.md). Запуск без домашней папки и секретов — [agents/harness/sandbox.md](agents/harness/sandbox.md). Глобальные лимиты (`max_writers`, `max_reviewers`, `max_epics`) задаются в настройках триггеров; в Orca `max_writers` из `pipeline.config.json` ограничивает `sweep`.
 
 ## Команды
 
 - `agents/pipeline stage <N> <stage>` — сменить состояние.
+- `agents/pipeline plan-check <эпик>` — проверить граф зависимостей детей эпика: линейная цепочка и слишком длинный критический путь не проходят, пересечения Scope показываются предупреждением.
+- `agents/pipeline sweep [--max-launch N] [--max-writers N]` — переиграть текущие `state:*` без claim с ограничением пачки запусков и числа одновременных авторов.
 - `agents/pipeline contract <N>` — проверить обязательные поля контракта до claim/promote.
 - `agents/pipeline brief <N> [--role R]` — компактный старт сессии: контракт, следующий шаг и файлы для чтения.
 - `agents/pipeline verify --issue <N>` — прогнать `Verify`, записать лог с sha и кодом выхода.
@@ -108,6 +110,7 @@ agents/pipeline stage 12 escalated
 - `require_checks` — считать ли PR без checks незамерженным (`true` в шаблоне). Проект без CI/Actions ставит `false`; без ключа сохраняется прежнее поведение (`false`).
 - `required_checks` — job'ы, которые `agents/pipeline protect --apply` делает обязательными на основной ветке.
 - `overlap_policy` — `block` (по умолчанию) запрещает claim при пересечении `Scope`, `warn` только предупреждает.
+- `max_writers` — сколько авторов может работать одновременно; `sweep` не запускает новых `author` сверх лимита, `0` — без лимита.
 - `models` — harness и модель по ролям: `default`, роль, `docs` для `author-docs` (issue type `Docs`) или `visual` для `author-visual` (issue type `Visual`); `{ "harness": "opencode", "model": "…" }` или `{ "harness": "codex", "model": "…" }`. OpenCode-модели установщик переносит в `opencode.jsonc`, Codex-роли запускает Orca router через `codex exec`. Пример — [agents/harness/opencode.md](agents/harness/opencode.md#модели-по-ролям).
 
 Git-конвенции: `agents/rules/git.md` — единственная точка входа. Установщик ставит ссылку на `git.default.md` (правила шаблона) или на `git.project.md` (свои правила).

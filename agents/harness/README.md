@@ -41,7 +41,7 @@ pr: #34
 
 ## Лимиты
 
-Глобальные лимиты задаются в настройках триггеров: `max_writers`, `max_reviewers`, `max_epics`. Если платформа не умеет глобальный лимит, используй `concurrency` на уровне workflow или слот-метки.
+Глобальные лимиты задаются в настройках триггеров: `max_writers`, `max_reviewers`, `max_epics`. Если платформа не умеет глобальный лимит, используй `concurrency` на уровне workflow или слот-метки; в Orca `sweep --max-writers` берёт `max_writers` из `pipeline.config.json`, а `--max-launch` ограничивает пачку запусков. Параллельные авторы работают в отдельных worktree — см. [sandbox.md](sandbox.md#worktree).
 
 ## GitHub token
 

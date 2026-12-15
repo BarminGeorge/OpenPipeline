@@ -40,8 +40,10 @@ body.action in labeled,closed
 
 ```text
 state:approved -> bash agents/pipeline merge --issue <N>
-closed         -> bash agents/pipeline epic-watch --issue <N>
+closed         -> bash agents/pipeline epic-watch --issue <N>; bash agents/pipeline sweep --apply
 ```
+
+Если в `pipeline.config.json` задан `max_writers`, `orca setup` добавляет к `sweep --apply` и `sweep --check` флаг `--max-writers N`: после закрытия блокера следующий ребёнок стартует сразу, но число одновременных авторов не превышает лимит.
 
 LLM-роль выбирается только для остальных меток (файлы `agents/merge/role.md` и
 `agents/epic-watch/role.md` не существуют и не нужны):
@@ -81,7 +83,7 @@ orca automations create \
   --results-to none
 ```
 
-`--check` возвращает 0 только когда есть задачи без claim. `--apply` переставляет `state:*` и запускает нужную роль через webhook. `--min-age` (5 минут) не даёт расписанию зациклиться на одной задаче.
+`--check` возвращает 0 только когда есть задачи без claim. `--apply` переставляет `state:*` и запускает нужную роль через webhook. `--min-age` (5 минут) не даёт расписанию зациклиться на одной задаче. `--max-launch N` ограничивает пачку новых запусков за проход, `--max-writers N` (по умолчанию из `pipeline.config.json` → `max_writers`) не даёт превысить число одновременных `claim:author`.
 
 Это schedule-автоматизация, а не webhook: она работает, даже если приложение было закрыто. Пропущенные запуски Orca выполняет по `missedRunPolicy`.
 
