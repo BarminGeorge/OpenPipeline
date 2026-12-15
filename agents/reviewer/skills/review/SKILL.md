@@ -1,6 +1,6 @@
 ---
 name: review
-description: Ревьюит pull request по контракту issue: `Scope`, Acceptance criteria, тесты, `Verify` и треды. Используй, когда есть открытый PR и нужен вердикт approve или changes; роль reviewer ведёт `state:review`. Не используй, когда нужен только diff без вердикта (`pr-review`) или правки (`fix`).
+description: "Ревьюит pull request по контракту issue: `Scope`, Acceptance criteria, тесты, `Verify` и треды. Используй, когда есть открытый PR и нужен вердикт approve или changes; роль reviewer ведёт `state:review`. Не используй, когда нужен только diff без вердикта (`pr-review`) или правки (`fix`)."
 ---
 
 # Ревью

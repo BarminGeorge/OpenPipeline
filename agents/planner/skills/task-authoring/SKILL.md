@@ -1,6 +1,6 @@
 ---
 name: task-authoring
-description: Пишет контракт задачи или эпика в GitHub Issues: Goal, Scope, Acceptance criteria, `Verify`, `Visual proof`, связи и Project. Используй, когда planner создаёт или правит issue. Не используй, когда нужна реализация (`author`) или ревью (`review`).
+description: "Пишет контракт задачи или эпика в GitHub Issues: Goal, Scope, Acceptance criteria, `Verify`, `Visual proof`, связи и Project. Используй, когда planner создаёт или правит issue. Не используй, когда нужна реализация (`author`) или ревью (`review`)."
 ---
 
 # Эпики, задачи и визуальная приёмка
