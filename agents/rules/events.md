@@ -10,7 +10,7 @@
 | `state:triage` | новая, нужен триаж | форма issue |
 | `state:ready` | можно брать author | `agents/pipeline promote` / `agents/pipeline stage` |
 | `state:review` | PR открыт, нужен reviewer | author / fixer |
-| `state:fix` | есть замечания, нужен fixer | reviewer |
+| `state:fix` | есть замечания или конфликт merge, нужен fixer | reviewer / merge bot |
 | `state:approved` | ревью пройдено, нужен merge | reviewer |
 | `state:epic-final` | все дети закрыты, нужен финальный PR | epic-watch |
 | `state:rework` | финальный PR отклонён, нужен planner | человек / review-бот |
@@ -28,6 +28,7 @@ state:review --reviewer approve--> state:approved
 state:review --reviewer changes--> state:fix
 state:fix --fixer--> state:review
 state:approved --merge bot--> closed
+state:approved --merge bot conflict--> state:fix
 state:review --third changes--> state:escalated
 state:escalated --escalator--> needs-human
 all children closed --epic-watch--> state:epic-final
@@ -42,7 +43,7 @@ state:rework --planner--> ожидание детей
 |---|---|---|
 | state:ready | author | claim, код, PR, `state:review` |
 | state:review | reviewer | ревью, `state:approved` или `state:fix` |
-| state:fix | fixer | исправления, `state:review` |
+| state:fix | fixer | исправления или rebase при конфликте merge, `state:review` |
 | state:approved | merge bot | `agents/pipeline merge --issue <N>` |
 | state:epic-final | finalizer | финальный PR и пруф, `needs-human` |
 | state:rework | planner | разбор отзыва и новые дети |
@@ -140,9 +141,11 @@ Finalizer собирает PR и пруф, передаёт человеку и 
 
 - финальный PR эпика;
 - `visual`-задачу;
-- PR с `needs-human`, конфликтом или красными проверками.
+- PR с `needs-human` или красными проверками.
 
 `visual` и финальный PR уходят человеку через `agents/pipeline pr-human`.
+
+PR в `state:approved` с `CONFLICTING` merge bot переводит в `state:fix` с заметкой о конфликте: fixer перебазирует ветку на базовую, разрешает конфликт в `Scope`, прогоняет `Verify` и возвращает `state:review`. Конфликт вне `Scope` — `pr-human`. `UNKNOWN` ждёт следующего запуска merge.
 
 ### Ошибки
 
