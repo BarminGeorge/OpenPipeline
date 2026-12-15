@@ -77,7 +77,9 @@ agents/pipeline fail <N> --note "<что случилось и что нужно
 - подзадачу эпика — в ветку эпика;
 - прямую задачу с `Visual proof: none` или `covered by epic` — в `main`.
 
-Не мержит `visual`-задачи, финальный PR эпика, PR с `needs-human`, конфликтом, красными проверками, пустым списком проверок или без `state:approved`. Пустой список можно разрешить через `require_checks: false`, если в проекте нет CI. Такие PR уходят человеку через `agents/pipeline pr-human`. Пока на PR висит `needs-human`, `sweep` не перезапускает merge — иначе человек получал бы повторный запрос каждые пять минут.
+Не мержит `visual`-задачи, финальный PR эпика, PR с `needs-human`, красными проверками, пустым списком проверок или без `state:approved`. Пустой список можно разрешить через `require_checks: false`, если в проекте нет CI. `visual` и финальный PR уходят человеку через `agents/pipeline pr-human`.
+
+Если PR в `state:approved` конфликтует с базовой веткой (`CONFLICTING`), merge bot не оставляет его в `skip`, а переводит issue в `state:fix` с комментарием: перебазировать ветку на базовую, разрешить конфликт в `Scope`, прогнать `Verify` и вернуть `state:review`. Этим занимается fixer; конфликт вне `Scope` — `pr-human`. `UNKNOWN` (GitHub ещё считает mergeability) ждёт следующего запуска. Пока на PR висит `needs-human`, `sweep` не перезапускает merge — иначе человек получал бы повторный запрос каждые пять минут.
 
 ## Уроки
 
