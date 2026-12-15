@@ -40,7 +40,7 @@
     {"event": "state:epic-final", "role": "finalizer", "action": "финальный PR и пруф, `needs-human`"},
     {"event": "state:rework", "role": "planner", "action": "разбор отзыва и новые дети"},
     {"event": "state:escalated", "role": "escalator", "action": "объяснение человеку, `needs-human`"},
-    {"event": "issue closed", "role": "epic-watch", "action": "`agents/pipeline epic-watch --issue <N>`"},
+    {"event": "issue closed", "role": "epic-watch → sweep", "action": "`epic-watch --issue <N>`, затем `sweep --apply`: следующий ребёнок стартует сразу"},
     {"event": "needs-human", "role": "notifier", "action": "уведомление человеку"},
     {"event": "расписание `*/5`", "role": "sweep", "action": "перезапуск текущих `state:*` без claim"}
   ]

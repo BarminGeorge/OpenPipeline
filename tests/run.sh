@@ -746,6 +746,110 @@ if [[ "$ACTIONS" == *"issue edit 32"* || "$ACTIONS" == *"issue edit 33"* \
 else ok; fi
 assert_eq "2" "$(grep -c 'issue edit 31 ' "$SFIX/actions")" "sweep apply one pass per task"
 
+# sweep WIP limits: max_writers (option and config) and max_launch.
+WFIX="$SMOKE/sweep-wip"; mkdir -p "$WFIX"
+printf '{"nameWithOwner":"o/r"}\n' >"$WFIX/repo.json"
+printf '[]\n' >"$WFIX/prs.json"
+wip_issue() {
+  local number="$1" labels="$2"
+  jq -n --argjson number "$number" --argjson labels "$labels" --arg body "$BODY" \
+    '{number:$number, title:("wip " + ($number|tostring)), body:$body,
+      url:("https://x/" + ($number|tostring)), state:"OPEN",
+      updatedAt:"2026-01-01T00:00:00Z", labels:($labels | map({name:.})),
+      assignees:[], blockedBy:{nodes:[]}, parent:null, comments:[]}' \
+    >"$WFIX/issue-$number.json"
+}
+wip_issue 1 '["state:ready","claim:author"]'
+wip_issue 2 '["state:ready"]'
+wip_issue 3 '["state:ready"]'
+wip_issue 4 '["state:ready"]'
+jq -s '.' "$WFIX"/issue-1.json "$WFIX"/issue-2.json "$WFIX"/issue-3.json "$WFIX"/issue-4.json \
+  >"$WFIX/issues-open.json"
+cp "$WFIX/issues-open.json" "$WFIX/issues-all.json"
+run_wip() { FAKE_GH_DIR="$WFIX" PATH="$SMOKE/bin:$PATH" agents/pipeline "$@"; }
+out=$(run_wip sweep --max-writers 2 --json)
+assert_eq "1" "$(jq '[.[] | select(.launch)] | length' <<<"$out")" "sweep max writers launches up to limit"
+assert_eq "author" "$(jq -r '.[] | select(.number==2) | .role' <<<"$out")" "sweep max writers launches ready task"
+assert_eq "max-writers" "$(jq -r '.[] | select(.number==3) | .reason' <<<"$out")" "sweep max writers skips over limit"
+out=$(run_wip sweep --max-launch 2 --json)
+assert_eq "2" "$(jq '[.[] | select(.launch)] | length' <<<"$out")" "sweep max launch caps batch"
+assert_eq "max-launch" "$(jq -r '.[] | select(.number==4) | .reason' <<<"$out")" "sweep max launch marks skipped"
+WIP_CONFIG=$(mktemp)
+printf '{"max_writers":1}\n' >"$WIP_CONFIG"
+out=$(PIPELINE_CONFIG="$WIP_CONFIG" FAKE_GH_DIR="$WFIX" PATH="$SMOKE/bin:$PATH" agents/pipeline sweep --json)
+assert_eq "0" "$(jq '[.[] | select(.launch)] | length' <<<"$out")" "sweep reads max writers config"
+assert_eq "max-writers" "$(jq -r '.[] | select(.number==2) | .reason' <<<"$out")" "sweep config max writers reason"
+rm -f "$WIP_CONFIG"
+
+# ---------------------------------------------------------------------------
+# plan-check: dependency graph and parallelism
+# ---------------------------------------------------------------------------
+
+PC="$SMOKE/plan-check"; mkdir -p "$PC"
+printf '{"nameWithOwner":"o/r"}\n' >"$PC/repo.json"
+printf '[]\n' >"$PC/prs.json"
+plan_issue() {
+  local number="$1" title="$2" parent="$3" blocked="$4" scope="$5"
+  jq -n --argjson number "$number" --arg title "$title" --arg parent "$parent" \
+    --argjson blocked "$blocked" --arg scope "$scope" '
+    def body($s): "### Goal\n\nx\n\n### Context\n\nx\n\n### Scope\n\n- `" + $s + "`\n\n### Acceptance criteria\n\n- [ ] x\n\n### Visual proof\n\nnone — test\n\n### Verify\n\nbash tests/run.sh";
+    {number:$number, title:$title, body:body($scope),
+     url:("https://x/" + ($number|tostring)), state:"OPEN",
+     updatedAt:"2026-01-01T00:00:00Z",
+     labels:[{name:(if $parent == "" then "kind:epic" else "state:triage" end)}],
+     assignees:[], blockedBy:{nodes:($blocked | map({number:., state:"OPEN"}))},
+     parent:(if $parent == "" then null else {number:($parent|tonumber)} end),
+     comments:[]}' >"$PC/issue-$number.json"
+}
+# Epic 82: six tasks in one chain — must fail.
+plan_issue 82 "epic chain" "" '[]' 'src/epic'
+for i in 0 1 2 3 4 5; do
+  n=$((201 + i))
+  if (( i == 0 )); then blocked='[]'; else blocked="[$((n - 1))]"; fi
+  plan_issue "$n" "chain $i" 82 "$blocked" "src/chain-$i"
+done
+# Epic 83: foundation -> five parallel leaves (two share Scope) -> join.
+plan_issue 83 "epic fanout" "" '[]' 'src/epic'
+plan_issue 301 "foundation" 83 '[]' 'src/foundation'
+for i in 1 2 3 4 5; do
+  n=$((301 + i)); scope="src/leaf-$i"
+  (( i == 1 || i == 2 )) && scope="src/shared"
+  plan_issue "$n" "leaf $i" 83 '[301]' "$scope"
+done
+plan_issue 307 "join" 83 '[302,303,304,305,306]' 'src/join'
+jq -s '.' "$PC"/issue-82.json "$PC"/issue-201.json "$PC"/issue-202.json \
+  "$PC"/issue-203.json "$PC"/issue-204.json "$PC"/issue-205.json "$PC"/issue-206.json \
+  "$PC"/issue-83.json "$PC"/issue-301.json "$PC"/issue-302.json "$PC"/issue-303.json \
+  "$PC"/issue-304.json "$PC"/issue-305.json "$PC"/issue-306.json "$PC"/issue-307.json \
+  >"$PC/issues-open.json"
+cp "$PC/issues-open.json" "$PC/issues-all.json"
+run_plan_check() { FAKE_GH_DIR="$PC" PATH="$SMOKE/bin:$PATH" agents/pipeline plan-check "$@"; }
+
+out=$(run_plan_check 82 --json)
+assert_eq "false" "$(jq -r '.ok' <<<"$out")" "plan-check chain fails"
+assert_eq "6" "$(jq -r '.tasks' <<<"$out")" "plan-check chain tasks"
+assert_eq "6" "$(jq -r '.critical_path' <<<"$out")" "plan-check chain critical path"
+assert_eq "1" "$(jq -r '.width' <<<"$out")" "plan-check chain width"
+assert_contains "$(jq -r '.problems | join("; ")' <<<"$out")" "линейная цепочка" "plan-check chain problem"
+if run_plan_check 82 >/dev/null 2>&1; then bad "plan-check chain should exit non-zero"; else ok; fi
+out=$(run_plan_check 82 2>&1 || true)
+assert_contains "$out" "plan-check #82: FAIL" "plan-check chain text fail"
+assert_contains "$out" "линейная цепочка" "plan-check chain text problem"
+out=$(run_plan_check 82 --json --min-tasks 10)
+assert_eq "true" "$(jq -r '.ok' <<<"$out")" "plan-check min tasks threshold"
+
+out=$(run_plan_check 83 --json)
+assert_eq "true" "$(jq -r '.ok' <<<"$out")" "plan-check fanout passes"
+assert_eq "7" "$(jq -r '.tasks' <<<"$out")" "plan-check fanout tasks"
+assert_eq "3" "$(jq -r '.critical_path' <<<"$out")" "plan-check fanout critical path"
+assert_eq "5" "$(jq -r '.width' <<<"$out")" "plan-check fanout width"
+assert_eq "1" "$(jq -r '.scope_overlaps | length' <<<"$out")" "plan-check fanout scope overlap"
+assert_contains "$(jq -r '.warnings | join("; ")' <<<"$out")" "пересечение Scope" "plan-check fanout warning"
+out=$(run_plan_check 83)
+assert_contains "$out" "plan-check #83: ok" "plan-check fanout text ok"
+assert_contains "$out" "предупреждение: пересечение Scope" "plan-check fanout text warning"
+if run_plan_check 201 >/dev/null 2>&1; then bad "plan-check should require epic"; else ok; fi
+
 # ---------------------------------------------------------------------------
 # orca setup (issue #4)
 # ---------------------------------------------------------------------------
@@ -787,10 +891,11 @@ assert_contains "$ROUTER_PROMPT" "agents/author/role.md" "orca router visual map
 assert_contains "$ROUTER_PROMPT" "gh api repos/o/r/issues/<N> --jq '.type.name // empty'" "orca router issue type check"
 assert_contains "$ROUTER_PROMPT" "тип Docs -> author-docs" "orca router docs route"
 assert_contains "$ROUTER_PROMPT" "тип Visual -> author-visual" "orca router visual route"
+assert_contains "$ROUTER_PROMPT" "epic-watch --issue <N>; bash agents/pipeline sweep --apply --max-writers 4" "orca router close starts next task"
 SWEEP=$(jq -c '.[] | select(.name=="pipeline: sweep")' "$ODIR/automations.json")
 assert_eq "*/5 * * * *" "$(jq -r '.trigger' <<<"$SWEEP")" "orca sweep schedule"
-assert_eq "bash agents/pipeline sweep --check" "$(jq -r '.precheck' <<<"$SWEEP")" "orca sweep precheck"
-assert_eq "bash agents/pipeline sweep --apply" "$(jq -r '.prompt' <<<"$SWEEP")" "orca sweep prompt"
+assert_eq "bash agents/pipeline sweep --check --max-writers 4" "$(jq -r '.precheck' <<<"$SWEEP")" "orca sweep precheck"
+assert_eq "bash agents/pipeline sweep --apply --max-writers 4" "$(jq -r '.prompt' <<<"$SWEEP")" "orca sweep prompt"
 assert_eq "2" "$(jq 'length' "$ODIR/automations.json")" "orca automations count"
 assert_eq "1" "$(grep -c 'automation create pipeline: router' "$ODIR/actions")" "orca router created once"
 assert_eq "1" "$(grep -c 'hook create' "$SFIX/actions")" "orca hook created once"

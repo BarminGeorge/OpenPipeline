@@ -47,7 +47,7 @@ state:rework --planner--> ожидание детей
 | state:epic-final | finalizer | финальный PR и пруф, `needs-human` |
 | state:rework | planner | разбор отзыва и новые дети |
 | state:escalated | escalator | объяснение человеку, `needs-human` |
-| issue closed | epic-watch | `agents/pipeline epic-watch --issue <N>` |
+| issue closed | epic-watch → sweep | `epic-watch --issue <N>`, затем `sweep --apply`: следующий ребёнок стартует сразу |
 | needs-human | notifier | уведомление человеку |
 | расписание `*/5` | sweep | перезапуск текущих `state:*` без claim |
 <!-- pipeline:rules:end -->
@@ -75,12 +75,14 @@ Webhook и `github.labeled` видят только новое событие. �
 - `agents/pipeline sweep --apply` — снимает и заново ставит `state:*`. Harness получает событие `labeled` и запускает роль.
 - `agents/pipeline sweep --json` — список задач с номером, состоянием, ролью, действием и причиной пропуска.
 - `--min-age <минуты>` (по умолчанию 5) пропускает задачи со свежим `updatedAt`. Это защищает от петли: после `--apply` метка обновляет issue, и следующий проход ждёт.
+- `--max-launch <N>` — не запускать больше N задач за один проход (по умолчанию 0 — без лимита). Лишние кандидаты получают причину `max-launch`.
+- `--max-writers <N>` — не запускать новых `author`, если уже работают N задач с `claim:author` (по умолчанию берётся `max_writers` из `pipeline.config.json`, 0 — без лимита). Лишние кандидаты получают причину `max-writers`; reviewer, fixer и merge не тормозятся.
 
 Sweep пропускает `needs-human`, задачи с claim, задачи, чей PR уже помечен `needs-human` (иначе merge каждые 5 минут заново зовёт человека), и `state:ready` с открытыми blocked-by. Эпики не идут в очередь, кроме `state:epic-final` и `state:rework`.
 
 Эпик, у которого все дети закрыты и нет открытого финального PR, получает `agents/pipeline epic-watch --epic <N>`. `epic-watch` сам проверяет состояние и не ставит второй `state:epic-final`.
 
-В Orca sweep запускается расписанием каждые 5 минут: precheck `bash agents/pipeline sweep --check`, промпт `bash agents/pipeline sweep --apply`. Расписание переживает выключение Orca: при следующем запуске оно видит текущее состояние. Настройка — `agents/harness/orca.md`.
+В Orca sweep запускается расписанием каждые 5 минут: precheck `bash agents/pipeline sweep --check`, промпт `bash agents/pipeline sweep --apply`; при заданном `max_writers` setup добавляет `--max-writers N`. Закрытие задачи в router сразу запускает `epic-watch` и `sweep --apply`, поэтому следующий ребёнок не ждёт пятиминутное расписание. Расписание переживает выключение Orca: при следующем запуске оно видит текущее состояние. Настройка — `agents/harness/orca.md`.
 
 ## Обязательные правила
 
