@@ -9,35 +9,15 @@ description: "Выполняет задачу из GitHub Issue до PR: чит�
 
 ## Claim
 
-`OpenPipeline/pipeline claim <N> --agent <agent> --role author` (метка `claim:author`); ветка — `<N>/<slug>`. Снять: `OpenPipeline/pipeline release <N>`.
+`OpenPipeline/pipeline claim <N> --role author`. После claim выбери ветку `<N>/<slug>`.
 
 Ребёнок эпика: PR в ветку эпика, не в `main`; нет ветки — создай от свежего `main` и запушь.
 
 ## Тип issue
 
-Тип issue выбирает плейбук и префикс заголовка PR. GitHub хранит типы на аккаунте (Settings → Planning → Issue types); шаблон не фиксирует имена, но ждёт их в нижнем регистре.
-
-Прочитай тип до первой правки:
-
-```bash
-gh api "repos/{owner}/{repo}/issues/<N>" --jq '.type.name // "Task"'
-```
-
-Имя типа совпало с плейбуком в `playbooks/` — прочитай его и работай по нему. Иначе — общий порядок ниже.
+Открой плейбук из `brief` до первой правки. Он задаёт формат заголовка PR. Для `Task` действует общий порядок.
 
 `Visual` — направление утверждает человек до реализации: цикл `direction:` и два прохода — в [visual.md](playbooks/visual.md). Без `direction: ok` задача не переходит в `state:review`.
-
-| Type | Заголовок PR | Плейбук |
-|---|---|---|
-| `Feature` | `feat(...)` | [feature.md](playbooks/feature.md) |
-| `Visual` | `feat(...)`, `fix(...)` | [visual.md](playbooks/visual.md) |
-| `Bug` | `fix(...)` | [bug.md](playbooks/bug.md) |
-| `Refactor` | `refactor(...)` | [refactor.md](playbooks/refactor.md) |
-| `Docs` | `docs(...)` | [docs.md](playbooks/docs.md) |
-| `Test` | `test(...)` | [test.md](playbooks/test.md) |
-| `Perf` | `perf(...)` | [perf.md](playbooks/perf.md) |
-| `Chore` | `build(...)`, `ci(...)`, `chore(...)` | [chore.md](playbooks/chore.md) |
-| `Task` | любой | плейбука нет, общий порядок ниже |
 
 ## Вопросы
 
@@ -45,11 +25,9 @@ gh api "repos/{owner}/{repo}/issues/<N>" --jq '.type.name // "Task"'
 
 ## Реализация
 
-- Плейбук типа прочитан до первой правки; общие шаги ниже его не отменяют.
 - Ветка задачи уже есть — `git switch <N>/<slug>`, не создавай вторую; открытый PR обнови, второй не открывай.
 - Тесты из `Acceptance criteria` первыми: новый тест падает до кода, старые не ослабляй. UI — детерминированный скриншот.
 - Меняй пути из `Scope`. Нужен ещё файл — не стоп: добавь пути и причину в `## Изменения Scope` PR, issue не правь. Защищённый путь — стоп, нужен `scope:override`.
-- `Verify` по ходу. Перед PR прогони `OpenPipeline/pipeline verify --issue <N>`: команда запускает `Verify`, пишет лог с commit sha и кодом выхода. Claim продлевает активность в PR и issue; отдельный heartbeat не нужен.
 - Скриншоты — в `${TMPDIR:-/tmp}/{{TEMP_SLUG}}/...`, не в репозиторий. Секреты и внешние ассеты не коммить.
 
 ## Visual proof
@@ -58,7 +36,9 @@ gh api "repos/{owner}/{repo}/issues/<N>" --jq '.type.name // "Task"'
 
 ## PR
 
-Прогони проверки проекта. Перед PR сверь базу: `git fetch origin` и при необходимости перебазируй ветку на актуальную `origin/main` или ветку эпика, чтобы не создавать конфликт с уже смерженными задачами. В PR: `Closes #N`, что сделано, как проверить, секция `Verify` с командами, результатом, логом и sha, ссылка на пруф и команда сборки (или `none`/`covered by epic`). Затем `OpenPipeline/pipeline stage <N> review`.
+Перед PR сверь базу: `git fetch origin` и при необходимости перебазируй ветку на актуальную `origin/main` или ветку эпика, чтобы не создавать конфликт с уже смерженными задачами.
+
+На итоговом коммите один раз выполни `OpenPipeline/pipeline verify --issue <N>`. Вставь содержимое проверенного лога под `## Verify` как есть. Блок кода и SHA уже внутри. Укажи `Closes #<N>`, результат и пруф или причину `none`. Затем `OpenPipeline/pipeline stage <N> review` снимает claim.
 
 ## Когда не использовать
 

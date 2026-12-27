@@ -8,7 +8,7 @@ description: "Объясняет человеку, почему задача з�
 ## Факты
 
 ```bash
-OpenPipeline/pipeline show <N> --json
+gh issue view <N> --json comments
 gh pr view <PR> --json body,comments,reviews,reviewDecision,statusCheckRollup
 gh api "repos/{owner}/{repo}/pulls/<PR>/comments" --paginate
 ```
@@ -17,15 +17,7 @@ gh api "repos/{owner}/{repo}/pulls/<PR>/comments" --paginate
 
 ## Объяснение
 
-Один комментарий `human: <UTC> — <причина>`:
-
-```text
-human: 2026-12-10T12:00:00Z — после трёх раундов не сходится X.
-Пробовали: A, B.
-Осталось решить: C.
-```
-
-Без истории и обвинений: человек должен увидеть решение, которое от него нужно.
+Для `--note` сформулируй, в чём проблема, что уже пробовали и какое решение требуется. Не пересказывай всю переписку.
 
 ## Урок
 

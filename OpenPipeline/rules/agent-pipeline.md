@@ -77,7 +77,7 @@ OpenPipeline/pipeline fail <N> --note "<что случилось и что ну
 
 Не мержит `visual`-задачи, финальный PR эпика, PR с `needs-human`, красными проверками, пустым списком проверок или без `state:approved`. Пустой список можно разрешить через `require_checks: false`, если в проекте нет CI. `visual` и финальный PR уходят человеку через `OpenPipeline/pipeline pr-human`.
 
-Если PR в `state:approved` конфликтует с базовой веткой (`CONFLICTING`), merge bot не оставляет его в `skip`, а переводит issue в `state:fix` с комментарием: перебазировать ветку на базовую, разрешить конфликт в `Scope`, прогнать `Verify` и вернуть `state:review`. Этим занимается fixer; конфликт вне `Scope` — `pr-human`. `UNKNOWN` (GitHub ещё считает mergeability) ждёт следующего запуска. Пока на PR висит `needs-human`, `sweep` не перезапускает merge — иначе человек получал бы повторный запрос каждые пять минут.
+Если PR в `state:approved` конфликтует с базовой веткой (`CONFLICTING`), merge bot не оставляет его в `skip`, а переводит issue в `state:fix` с комментарием: перебазировать ветку на базовую, разрешить конфликт в `Scope`, прогнать `Verify` и вернуть `state:review`. Этим занимается fixer; конфликт вне `Scope` — `human` по issue. `UNKNOWN` (GitHub ещё считает mergeability) ждёт следующего запуска. Пока на PR висит `needs-human`, `sweep` не перезапускает merge — иначе человек получал бы повторный запрос каждые пять минут.
 
 ## Уроки
 
@@ -95,11 +95,11 @@ OpenPipeline/pipeline fail <N> --note "<что случилось и что ну
 
 ## Уведомления
 
-Передавай причину один раз через `human <N> --note` для задачи с claim или `pr-human <PR> --note` для приёмки PR. CLI ставит `needs-human`. Когда агент работает под аккаунтом человека, self-mention не уведомляет. Поэтому `notify-human.yml` отправляет короткое упоминание от GitHub Actions. Не дублируй его вручную. Служебные переходы видны по меткам.
+Передавай причину один раз через `human <N> --note` для задачи с claim или `pr-human <PR> --note` для приёмки PR. Если детали уже есть в пруфе, вызови `pr-human <PR>` без `--note`. CLI ставит `needs-human`. Когда агент работает под аккаунтом человека, self-mention не уведомляет. Поэтому `notify-human.yml` отправляет короткое упоминание от GitHub Actions. Не дублируй его вручную. Служебные переходы видны по меткам.
 
 ## Ревью-цикл
 
-Как проверять и оформлять — в скиллах: `reviewer` грузит skill `review` (поверх `pr-review`), `fixer` — skill `fix` (поверх `pr-fix`). Здесь только переходы.
+В пайплайне роли используют `review` и `fix`. Для разовых запросов вне пайплайна есть `pr-review` и `pr-fix`.
 
 - `reviewer` публикует вердикт `approve` или `changes` заголовком одного GitHub-review (`pulls/{pr}/reviews`) и ставит соответствующий stage. Отдельный комментарий `review: ...` не пишется.
 - Замечания — inline-треды в том же review с коротким `body`; формат каждого — `**Проблема:** …` и `**Предлагаемое исправление:** …`.
@@ -141,8 +141,8 @@ OpenPipeline/pipeline fail <N> --note "<что случилось и что ну
 - `OpenPipeline/planner/skills/plan-epic/SKILL.md` — отдельная задача «эпик».
 - `OpenPipeline/planner/skills/rework-epic/SKILL.md` — переделка отклонённого финального PR эпика.
 - `OpenPipeline/author/skills/author/SKILL.md` — как выполнять issue до PR.
-- `OpenPipeline/reviewer/skills/review/SKILL.md` — как ревьюить PR проекта (использует `pr-review`).
-- `OpenPipeline/fixer/skills/fix/SKILL.md` — как фиксить замечания (использует `pr-fix`).
+- `OpenPipeline/reviewer/skills/review/SKILL.md` — как ревьюить PR проекта.
+- `OpenPipeline/fixer/skills/fix/SKILL.md` — как фиксить замечания.
 - `OpenPipeline/shared/skills/pr-review/SKILL.md` и `OpenPipeline/shared/skills/pr-fix/SKILL.md` — diff, inline-треды, реакции и закрытие обсуждений.
 - `OpenPipeline/rules/git.md` — единственная точка входа к git-правилам: `git.default.md` или `git.project.md`.
 - `.github/ISSUE_TEMPLATE/agent-task.yml` — форма задачи.

@@ -5,15 +5,13 @@ description: "Ревьюит pull request по контракту issue: `Scope`
 
 # Ревью
 
-Чтение PR — skill `pr-review`; здесь — что проверять и как оформить. Публикуй сразу: подтверждение в пайплайне не нужно. `Visual proof` не проверяй: пруф для человека, а `none` на путях проекта ловит `PR guard`.
+До чтения diff выполни `OpenPipeline/pipeline claim <N> --role reviewer`, включая повторное ревью. При отказе остановись. Claim снимет `stage`.
 
-## Claim
-
-`OpenPipeline/pipeline claim <N> --role reviewer` (метка `claim:reviewer`). Снимать не нужно: `stage` снимает claim со старым `state:*`.
+Используй PR из `brief`. Если он не указан, [найди PR](../../../shared/skills/pr-review/references/find-pr.md). Проверяй и публикуй ревью на одном SHA. При смене HEAD перечитай diff.
 
 ## Что проверить
 
-- **Scope.** `Scope` — ожидание, не контракт: diff вне его допустим с `## Изменения Scope` и причиной. Причина по делу (общий код, тест рядом, тип) — не блокер; «так вышло» — `review: changes`. Защищённые пути (`OpenPipeline/pipeline`, `OpenPipeline/lib.sh`, `install.sh`, `pipeline.config.json`, `.github/workflows/**`) без `scope:override` — блокер.
+- **Scope.** `Scope` — ожидание, не контракт: diff вне его допустим с `## Изменения Scope` и причиной. Причина по делу (общий код, тест рядом, тип) — не блокер; «так вышло» — `review: changes`. Защищённые пути из `pipeline.config.json` без `scope:override` — блокер.
 - **Acceptance criteria.** Закрой каждый пункт по факту, не по описанию PR.
 - **Тесты.** Проверяют поведение, не ослаблены и не удалены ради зелёного прогона.
 - **Контракт.** `Verify` воспроизводится на чистом PR: сверь команды, результат и sha с diff. Нет лога или он от другого sha — `review: changes`.

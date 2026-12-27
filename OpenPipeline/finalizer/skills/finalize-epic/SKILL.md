@@ -7,8 +7,9 @@ description: "Собирает финальный PR ветки эпика и ma
 
 ## Вход
 
+Продолжай только при `state:epic-final` в `brief`.
+
 ```bash
-gh issue view <эпик> --json state,labels
 OpenPipeline/pipeline children <эпик> --json
 ```
 
@@ -19,19 +20,21 @@ OpenPipeline/pipeline children <эпик> --json
 ```bash
 git fetch origin
 git switch epic/<N>-<slug>
-git pull --ff-only
-gh pr list --state open --head epic/<N>-<slug>
+git merge --ff-only @{upstream}
+gh pr list --state open --head epic/<N>-<slug> --json number,labels
 ```
 
-PR уже есть — обновляй тело и комментарий с пруфом. Нет — создай после пруфа.
+Если PR уже ждёт человека, заверши сессию. Иначе обнови существующий PR или создай один после проверки.
 
 ## Пруф
 
+Выполни итоговые проверки один раз. Вставь готовый лог под `## Verify` в PR. Если у эпика нет команд Verify, запиши SHA, команды, вывод и код выхода одним блоком `text` в тройных обратных кавычках. Тот же лог используй для пруфа.
+
 ```bash
-OpenPipeline/pipeline proof --issue <эпик> --out "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/<эпик>.md"
+OpenPipeline/pipeline proof --issue <эпик> --verify <лог> --out "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/<эпик>.md"
 ```
 
-Пруф показывает Goal эпика, итоговый diff и приёмку (skill `visual-proof`). Опубликуй его комментарием к PR.
+Пруф показывает Goal эпика, итоговый diff и приёмку (skill `visual-proof`). После создания PR опубликуй пруф один раз. При повторном запуске обнови существующий комментарий.
 
 ## PR
 
@@ -44,7 +47,7 @@ gh pr create --base main --head epic/<N>-<slug> --title "..." --body-file <body.
 ## Передача
 
 ```bash
-OpenPipeline/pipeline pr-human <PR> --note "финальный PR эпика #<эпик>: <что смотреть>"
+OpenPipeline/pipeline pr-human <PR>
 gh issue edit <эпик> --remove-label state:epic-final
 ```
 

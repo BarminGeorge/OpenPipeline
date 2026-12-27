@@ -449,6 +449,10 @@ assert_eq "1" "$(jq -r '.acceptance_count' <<<"$out")" "brief json acceptance"
 assert_eq "bash tests/run.sh" "$(jq -r '.verify[0]' <<<"$out")" "brief json verify"
 assert_contains "$(jq -r '.next' <<<"$out")" "OpenPipeline/pipeline claim 13 --role author" "brief json next"
 
+out=$(run_pipeline brief 14 --role author --json)
+assert_eq "Visual" "$(jq -r '.issue_type' <<<"$out")" "brief returns issue type"
+assert_contains "$out" "playbooks/visual.md" "brief selects visual playbook"
+assert_contains "$(jq -r '.acceptance' <<<"$out")" "- [ ]" "brief contains acceptance text"
 out=$(run_pipeline contract 13)
 assert_contains "$out" "contract: ok" "smoke contract ok"
 if run_pipeline contract 16 >"$SMOKE/contract16.out" 2>&1; then
@@ -468,6 +472,14 @@ assert_contains "$(cat "$SMOKE/claim13.out")" "#12" "claim overlap names the tas
 
 out=$(run_pipeline verify --issue 13 --dry-run)
 assert_contains "$out" "bash tests/run.sh" "verify dry-run"
+
+# Silent commands used to produce an unfenced log rejected by PR guard.
+jq '.number=603 | .issueType.name="Chore" | .body="### Verify\n\ntrue"' "$FIX/issue-13.json" >"$FIX/issue-603.json"
+out=$(run_pipeline brief 603 --role author --json)
+assert_contains "$out" "playbooks/chore.md" "brief selects nonvisual playbook"
+run_pipeline verify --issue 603 --out "$SMOKE/silent.log" >/dev/null || bad "silent verification"
+assert_contains "$(cat "$SMOKE/silent.log")" "exit: 0" "silent command status"
+assert_eq "" "$(verify_evidence "$(printf '## Verify\n\n'; cat "$SMOKE/silent.log")")" "silent log accepted in PR"
 
 out=$(run_pipeline status --json)
 assert_eq "1" "$(jq -r '.active' <<<"$out")" "smoke status active"
@@ -513,6 +525,10 @@ printf 'direction: draft — проверка\n' >"$SMOKE/draft.md"
 out=$(run_pipeline human 13 --note-file "$SMOKE/draft.md")
 assert_contains "$out" "direction: draft — проверка" "human keeps draft"
 assert_eq "1" "$(grep -c 'issue comment 13 ' "$FIX/actions")" "one draft handoff"
+printf '{"number":602,"labels":[]}\n' >"$FIX/pr-602.json"
+out=$(run_pipeline pr-human 602)
+assert_contains "$(cat "$FIX/actions")" "pr edit 602 --add-assignee" "handoff assigns human"
+if grep -q 'pr comment 602' "$FIX/actions"; then bad "no redundant proof handoff"; else ok; fi
 out=$(run_pipeline pr-human 601)
 assert_contains "$out" "уже передан" "pr-human idempotent"
 out=$(run_pipeline human 601)
@@ -952,7 +968,7 @@ assert_contains "$ROUTER_PROMPT" "agent ID reviewer" "orca router runs reviewer 
 assert_contains "$ROUTER_PROMPT" "opencode-go/deepseek-v4.1-flash" "orca router uses DeepSeek for review/fix"
 assert_contains "$ROUTER_PROMPT" "author-visual" "orca router visual agent"
 assert_contains "$ROUTER_PROMPT" "author-docs" "orca router docs agent"
-assert_contains "$ROUTER_PROMPT" "OpenPipeline/author/role.md" "orca router visual maps to author role"
+assert_contains "$ROUTER_PROMPT" "OpenPipeline/pipeline brief <N> --role author" "orca router starts with author brief"
 assert_contains "$ROUTER_PROMPT" "gh api repos/o/r/issues/<N> --jq '.type.name // empty'" "orca router issue type check"
 assert_contains "$ROUTER_PROMPT" "тип Docs -> author-docs" "orca router docs route"
 assert_contains "$ROUTER_PROMPT" "тип Visual -> author-visual" "orca router visual route"

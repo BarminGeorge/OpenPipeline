@@ -8,16 +8,7 @@ Closes #
 
 ## Verify
 
-Команды из issue, результат и ссылка на лог. Лог создаёт `OpenPipeline/pipeline verify --issue <N>`; он содержит commit sha.
-
-```bash
-# вставь команды и хвост вывода
-```
-
-Результат: все команды завершились успешно.
-
-Лог: `${TMPDIR:-/tmp}/{{TEMP_SLUG}}/verify/<N>.log` (или ссылка на комментарий/артефакт).
-Commit: `<sha>`
+<!-- Вставь сюда содержимое проверенного файла лога OpenPipeline/pipeline verify --issue <N> с SHA, командами и кодами выхода или ссылку «Лог: https://…». Новые тройные кавычки не нужны. -->
 
 ## Visual proof
 
@@ -48,5 +39,5 @@ Commit: `<sha>`
 ## Чеклист
 
 - [ ] Проверки проекта зелёные
-- [ ] В issue выставлен `state:review`, снят claim (`OpenPipeline/pipeline release <N>`)
+- [ ] Для задачи выполнен `OpenPipeline/pipeline stage <N> review` (снимает claim)
 - [ ] Ветка называется `<номер>/<slug>`, заголовок PR — `тип(место): что сделано`
