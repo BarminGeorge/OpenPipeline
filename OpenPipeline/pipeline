@@ -6,6 +6,11 @@
 
 set -o pipefail
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+if [[ "$1" == setup ]] && ! command -v jq >/dev/null; then
+  if [[ " $* " == *" --json "* ]]; then echo '{"ok":false,"status":{"jq":"missing"}}'
+  else echo "Для настройки установи jq." >&2; fi
+  exit 1
+fi
 # shellcheck source=lib.sh
 source "$SCRIPT_DIR/lib.sh"
 source "$SCRIPT_DIR/trace.sh"
@@ -86,7 +91,10 @@ Orca:
                                   загрузить скриншот/видео/trace и получить URL
   roadmap [--sync|--check]        карта эпиков
   check-docs                      проверить относительные ссылки
-  config [key|json]               настройки проекта
+  setup [--checks github|self-hosted|local] [--harness NAME] [--orca|--no-orca]
+  setup --check [--json]          проверить готовность проекта
+  setup --html [--out FILE] [--force]  собрать офлайн-панель
+  config [get KEY|set KEY VALUE|json]  настройки проекта
 
 Мониторинг:
   trace N [--json|--markdown|--publish]
@@ -3112,6 +3120,11 @@ cmd_protect() {
 
 cmd_config() {
   local key="${1:-json}"
+  if [[ "$key" == get || "$key" == set ]]; then
+    source "$SCRIPT_DIR/harness/setup.sh"
+    setup_config "$@"
+    return
+  fi
   if [[ "$key" == json ]]; then printf '%s\n' "$CONFIG_JSON"; return 0; fi
   if ! jq -e --arg k "$key" 'has($k)' <<<"$CONFIG_JSON" >/dev/null; then
     printf 'unknown key: %s\n' "$key" >&2; return 1
@@ -3664,6 +3677,7 @@ main() {
     roadmap) cmd_roadmap "$@" ;;
     pr-guard|pr_guard) cmd_pr_guard "$@" ;;
     protect) cmd_protect "$@" ;;
+    setup) source "$SCRIPT_DIR/harness/setup.sh" && cmd_setup "$@" ;;
     config) cmd_config "$@" ;;
     orca) cmd_orca "$@" ;;
     help) usage ;;

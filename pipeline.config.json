@@ -1,6 +1,7 @@
 {
   "project": "Your project",
   "default_branch": "main",
+  "checks": { "mode": "github", "runner_labels": ["self-hosted", "linux"] },
   "human": "your-github-login",
   "temp_slug": "agent-pipeline",
   "areas": ["docs", "infra", "ui", "api", "data"],

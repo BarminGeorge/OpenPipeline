@@ -1,4 +1,28 @@
-# Роли и папки
+# Настройка OpenPipeline
+
+Из локальной копии шаблона запусти `bash install.sh --target ../my-project`. Мастер спросит название, логин для приёмки, ветку, папку логов, адаптер и режим проверок. Для установки без вопросов используй `--non-interactive`.
+
+```bash
+bash install.sh --target ../my-project --non-interactive --human octocat --harness codex --checks local
+```
+
+Для проекта, где пайплайн уже установлен, запускай команды из корня проекта.
+
+| Команда после `bash OpenPipeline/pipeline` | Что делает |
+|---|---|
+| `setup` | Открывает мастер. Подключение [Orca](harness/orca.md) можно пропустить |
+| `setup --harness claude --checks self-hosted` | Добавляет адаптер и сохраняет выбранный режим |
+| `setup --check --json` | Диагностика проекта без изменения настроек |
+| `config get checks.mode` | Показывает режим из `pipeline.config.json` |
+| `config set checks.runner_labels '["self-hosted","linux"]'` | Записывает JSON-массив |
+| `setup --html` | Обновляет офлайн-панель `OpenPipeline/setup.html` |
+| `update` | Обновляет файлы шаблона с учётом `OpenPipeline/.managed` |
+
+Открой панель в браузере без сервера. Заметки и отметки хранятся в этом браузере. В Git добавь HTML и `.managed`. Изменённую вручную страницу сохранят при обновлении. Команда `setup --html --force` заменяет её, а `setup --html --out preview.html` создаёт отдельную копию.
+
+Режимы `github`, `self-hosted` и `local` определяют подсказки панели. Выбор режима сам по себе не меняет workflows и не публикует результаты. Для диагностики недоступные проверки отмечены отдельно. Ошибки обязательных инструментов и обнаруженные проблемы дают ненулевой код выхода. Для GitHub Project заполни `.github/project.json` по примеру `.github/project.json.example`.
+
+## Роли и папки
 
 Пайплайн разложен по ролям. В папке роли — её `role.md` и скиллы, которые нужны только этой роли. Общие скиллы лежат в `shared/`, чтобы не дублировать их по ролям.
 

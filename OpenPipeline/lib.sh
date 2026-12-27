@@ -10,6 +10,7 @@ CONFIG_FILE="${PIPELINE_CONFIG:-$PIPELINE_ROOT/pipeline.config.json}"
 DEFAULT_CONFIG='{
   "project": "Project",
   "default_branch": "main",
+  "checks": { "mode": "github", "runner_labels": ["self-hosted", "linux"] },
   "human": "owner",
   "temp_slug": "agent-pipeline",
   "monitoring": { "trace": true, "publish": true, "optimizer": true, "batch": 50 },
@@ -88,7 +89,7 @@ HUMAN="${PIPELINE_HUMAN:-${HUMAN:-$(cfg human)}}"
 REQUIRE_CHECKS=$(jq -r '.require_checks' <<<"$CONFIG_JSON")
 [[ -n "$REQUIRE_CHECKS" ]] || REQUIRE_CHECKS=true
 mapfile -t PROTECTED_PATHS < <(cfg_list protected_paths)
-PROTECTED_PATHS+=(OpenPipeline/trace.sh OpenPipeline/trace.jq)
+PROTECTED_PATHS+=(OpenPipeline/trace.sh OpenPipeline/trace.jq OpenPipeline/harness/setup.sh OpenPipeline/harness/adapters.sh OpenPipeline/setup.template.html)
 PROTECTED_PATHS+=(OpenPipeline/pipeline OpenPipeline/lib.sh OpenPipeline/update.sh)
 mapfile -t PROTECTED_PREFIXES < <(cfg_list protected_prefixes)
 mapfile -t BUILD_ARTIFACTS < <(cfg_list build_artifacts)

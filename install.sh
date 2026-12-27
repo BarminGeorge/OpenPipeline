@@ -2,7 +2,7 @@
 # Install the OpenPipeline template into an existing project.
 #
 # Usage:
-#   bash install.sh --target ../my-project [--update]
+#   bash install.sh --target ../my-project [--update] [--checks github|self-hosted|local] [--harness NAME]
 #   bash install.sh --target ../my-project --project "My app" --human octocat
 #   bash install.sh --target ../my-project --git-rules project
 #   bash install.sh --target ../my-project --orca
@@ -70,7 +70,7 @@ copy_entry() {
     [[ -z "$rel" ]] && continue
     [[ "$SKIP_PATHS" == *" $rel "* ]] && continue
     case "/$rel/" in
-      */__pycache__/*|*/.git/*|*/node_modules/*|*/.venv/*|*/target/*|*/dist/*|*/build/*|*/out/*) continue ;;
+      */__pycache__/*|*/.git/*|*/node_modules/*|*/.venv/*|*/target/*|*/dist/*|*/build/*|*/out/*|*/OpenPipeline/setup.html) continue ;;
     esac
     copy_file "$ROOT/$rel" "$TARGET/$rel" "$force"
   done < <(cd "$ROOT" && find "$entry" -type f | sort)
@@ -98,8 +98,8 @@ write_config() {
   if [[ -e "$path" && "$force" != 1 ]]; then
     printf 'skip  %s\n' "$path"; return 0
   fi
-  jq --arg project "$PROJECT" --arg human "$HUMAN" --arg branch "$BRANCH" --arg slug "$TEMP_SLUG" \
-    '.project = $project | .human = $human | .default_branch = $branch | .temp_slug = $slug' \
+  jq --arg project "$PROJECT" --arg human "$HUMAN" --arg branch "$BRANCH" --arg slug "$TEMP_SLUG" --arg mode "${checks:-github}" \
+    '.project = $project | .human = $human | .default_branch = $branch | .temp_slug = $slug | .checks.mode = $mode' \
     "$ROOT/pipeline.config.json" >"$path"
   printf 'write %s\n' "$path"
 }
@@ -562,6 +562,9 @@ deploy() {
     esac
     printf '%s  %s\n' "$hash" "$rel" >> "$WORK/managed"
   done < <(cd "$TARGET" && find . -type f | sed 's|^./||' | LC_ALL=C sort)
+  if [[ -n "${known[OpenPipeline/setup.html]:-}" ]]; then
+    printf '%s  OpenPipeline/setup.html\n' "${known[OpenPipeline/setup.html]}" >>"$WORK/managed"
+  fi
   cp "$WORK/managed" "$dest/$manifest"
 }
 
@@ -570,6 +573,7 @@ main() {
   local target="" update=0 existing=0
   PROJECT=""; HUMAN=""; BRANCH=""; TEMP_SLUG="" git_rules="default"
   local -a orca_args=()
+  local checks="" harness="" bot=pipeline
   local force=0 non_interactive=0 orca_mode="" webhook_url=""
   local claude=0 codex=0 opencode=1 antigravity=0
   while [[ $# -gt 0 ]]; do
@@ -583,7 +587,10 @@ main() {
       --git-rules) git_rules="$2"; shift 2 ;;
       --orca) orca_mode=on; shift ;;
       --no-orca) orca_mode=off; shift ;;
-      --bot|--test-issue|--timeout) [[ -n "${2:-}" ]] || die "$1: нужно значение"; orca_args+=("$1" "$2"); shift 2 ;;
+      --checks) checks="${2:?нужен режим}"; shift 2 ;;
+      --harness) harness="${2:?нужен адаптер}"; shift 2 ;;
+      --bot) bot="${2:?нужно имя}"; orca_args+=("$1" "$bot"); shift 2 ;;
+      --test-issue|--timeout) [[ -n "${2:-}" ]] || die "$1: нужно значение"; orca_args+=("$1" "$2"); shift 2 ;;
       --test-chain|--skip-test) orca_args+=("$1"); shift ;;
       --webhook-url) [[ -n "${2:-}" ]] || die "$1: нужно значение"; webhook_url="$2"; shift 2 ;;
       --claude) claude=1; shift ;;
@@ -636,11 +643,20 @@ main() {
   [[ -n "$TEMP_SLUG" ]] || TEMP_SLUG=$(jq -r '.temp_slug // "agent-pipeline"' <<<"$defaults")
 
   if [[ "$non_interactive" != 1 ]]; then
-    PROJECT=$(ask "Имя проекта" "$PROJECT")
-    HUMAN=$(ask "GitHub-логин человека для assignee" "$HUMAN")
-    BRANCH=$(ask "Основная ветка" "$BRANCH")
-    TEMP_SLUG=$(ask "Папка во временном каталоге" "$TEMP_SLUG")
+    [[ "$PROJECT" != "Your project" ]] || PROJECT=$(basename "$destination")
+    PROJECT=$(ask "Название проекта на панели" "$PROJECT")
+    HUMAN=$(ask "GitHub-логин для ручной приёмки PR" "$HUMAN")
+    BRANCH=$(ask "Основная ветка, в которую сливать PR" "$BRANCH")
+    TEMP_SLUG=$(ask "Подкаталог временных логов и проверок" "$TEMP_SLUG")
+    [[ -n "$harness" ]] || harness=$(ask "Адаптер для запуска агентов (opencode, codex, claude, antigravity, all)" "opencode")
+    [[ -n "$checks" ]] || checks=$(ask "Где проверять PR (github, self-hosted на своём сервере, local на этом ПК)" "github")
   fi
+  case "$checks" in ""|github|self-hosted|local) ;; *) die "неверный режим проверок" ;; esac
+  case "$harness" in
+    "") ;; opencode) opencode=1 ;; codex) codex=1 ;; claude) claude=1 ;; antigravity) antigravity=1 ;;
+    all) claude=1; codex=1; opencode=1; antigravity=1 ;;
+    *) die "неверный адаптер" ;;
+  esac
 
   WORK=$(mktemp -d)
   trap 'rm -rf "$WORK"' EXIT
@@ -663,6 +679,9 @@ main() {
     if [[ "$existing" == 1 ]]; then cp "$config" "$TARGET/pipeline.config.json"; fi
     if jq -e 'any(.models[]?; .harness == "codex")' "$TARGET/pipeline.config.json" >/dev/null; then codex=1; fi
 
+    # Ship only the adapter writers so the installed wizard can add a harness offline.
+    declare -f write_if_missing write_agents_common adapter_role_prompt write_antigravity_adapter \
+      write_claude_adapter write_codex_adapter write_opencode_adapter >"$TARGET/OpenPipeline/harness/adapters.sh"
     write_thin_agents_md "$force"
     write_agents_common "$force"
     [[ "$antigravity" == 1 ]] && write_antigravity_adapter "$force"
@@ -673,27 +692,22 @@ main() {
   deploy "$destination" "$update" "$force"
   TARGET="$destination"
   printf 'OpenPipeline установлен в %s/OpenPipeline\n' "$TARGET"
+  if [[ -n "$checks" && "$existing" == 1 ]]; then
+    bash "$TARGET/OpenPipeline/pipeline" config set checks.mode "$checks"
+  fi
+  local SETUP_ORCA_STATUS=""
   if [[ "$update" == 1 && -f "$config" && "$HUMAN" == your-github-login ]]; then
     printf 'Укажите human в pipeline.config.json.\n' >&2
   fi
   if [[ "$orca_mode" != off ]]; then
     if [[ "$orca_mode" == on || "$non_interactive" != 1 ]]; then
-      setup_orca "$non_interactive" "$webhook_url" || true
+      setup_orca "$non_interactive" "$webhook_url" && SETUP_ORCA_STATUS=ok || SETUP_ORCA_STATUS=attention
     elif [[ "$update" != 1 ]]; then
       printf 'Orca: пропущено — настрой вручную по OpenPipeline/harness/orca.md.\n'
     fi
   fi
 
-  [[ "$existing" == 0 ]] || return 0
-  printf '\nДальше:\n'
-  printf '  cd %s\n' "$TARGET"
-  printf '  # AGENTS.md и .agents/ уже созданы; добавь свои инструкции под свой harness\n'
-  printf '  # адаптеры: OpenCode по умолчанию; --claude, --codex, --antigravity, --all-harnesses\n'
-  printf '  # свои git-правила: OpenPipeline/rules/git.project.md (--git-rules project)\n'
-  printf '  # настрой harness по OpenPipeline/harness/README.md\n'
-  printf '  OpenPipeline/pipeline labels --apply\n'
-  printf '  OpenPipeline/pipeline protect --apply   # PR + pr-guard/CI на %s\n' "${BRANCH:-main}"
-  printf '  OpenPipeline/pipeline check-docs\n'
+  SETUP_ORCA_STATUS="$SETUP_ORCA_STATUS" SETUP_SKIP_ORCA=1 bash "$TARGET/OpenPipeline/pipeline" setup --html --bot "$bot"
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; fi
