@@ -10,7 +10,7 @@ body:
         работать без уточнений: что сделать, где границы, как проверить.
 
         После заполнения человек или агент-триаж ставит `state:ready`:
-        `agents/pipeline promote <N>` переносит Area в Project и выдаёт задачу агенту.
+        `OpenPipeline/pipeline promote <N>` переносит Area в Project и выдаёт задачу агенту.
         Агенты берут любую `state:ready` задачу; если её нельзя отдавать агенту,
         человек ставит `needs-human`.
 
@@ -18,7 +18,7 @@ body:
         (`epic.yml`); подзадача попадает в эпик нативной связью parent, блокеры —
         связью blocked-by. Отдельных полей в теле для этого нет.
 
-        Порядок автора — `agents/author/role.md`, оркестрация — `agents/rules/agent-pipeline.md`.
+        Порядок автора — `OpenPipeline/author/role.md`, оркестрация — `OpenPipeline/rules/agent-pipeline.md`.
         В задаче опиши результат и приёмку, не пересказывай пайплайн.
 
         Тип issue форма не выставляет: после создания поставь его сам —
@@ -82,12 +82,12 @@ body:
       label: Visual proof
       description: |
         Первое слово задаёт режим: `visual` — пруф, `none — причина` — показать нечего,
-        `covered by epic #N` — приёмка на эпике. Для `visual` дай команду `agents/pipeline proof`.
+        `covered by epic #N` — приёмка на эпике. Для `visual` дай команду `OpenPipeline/pipeline proof`.
         По умолчанию — markdown для GitHub (рендерит Goal, mermaid, diff).
         Скриншоты — только для реального визуального изменения; схемы — mermaid.
       placeholder: |
         visual
-        agents/pipeline proof --issue 42 --base origin/main --shot before=before.png --shot after=after.png --trace trace.zip
+        OpenPipeline/pipeline proof --issue 42 --base origin/main --shot before=before.png --shot after=after.png --trace trace.zip
         ${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/42.md: отрендеренный Goal, before/after, trace, diff; постится комментарием к PR.
     validations:
       required: true

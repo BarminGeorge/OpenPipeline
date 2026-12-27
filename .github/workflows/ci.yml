@@ -30,19 +30,19 @@ jobs:
 
       - name: pipeline syntax
         run: |
-          files=(agents/lib.sh agents/pipeline)
-          for f in agents/sandbox/run.sh agents/shared/scripts/capture.sh; do
+          files=(OpenPipeline/lib.sh OpenPipeline/pipeline OpenPipeline/update.sh)
+          for f in OpenPipeline/sandbox/run.sh OpenPipeline/shared/scripts/capture.sh; do
             [[ -f "$f" ]] && files+=("$f")
           done
-          bash -n "${files[@]}"
+          for file in "${files[@]}"; do bash -n "$file"; done
 
       - name: pipeline contracts
         run: |
-          agents/pipeline check-docs
-          agents/pipeline check-skills
-          agents/pipeline check-rules
-          agents/pipeline rules --check
-          agents/pipeline lessons --check
+          bash OpenPipeline/pipeline check-docs
+          bash OpenPipeline/pipeline check-skills
+          bash OpenPipeline/pipeline check-rules
+          bash OpenPipeline/pipeline rules --check
+          bash OpenPipeline/pipeline lessons --check
 
       # Placeholder for the project's own stack. The template repository has
       # install.sh and runs its full suite in template-ci.yml.

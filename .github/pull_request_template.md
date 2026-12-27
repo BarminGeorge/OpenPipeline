@@ -8,7 +8,7 @@ Closes #
 
 ## Verify
 
-Команды из issue, результат и ссылка на лог. Лог создаёт `agents/pipeline verify --issue <N>`; он содержит commit sha.
+Команды из issue, результат и ссылка на лог. Лог создаёт `OpenPipeline/pipeline verify --issue <N>`; он содержит commit sha.
 
 ```bash
 # вставь команды и хвост вывода
@@ -23,7 +23,7 @@ Commit: `<sha>`
 
 Одно из:
 
-- `visual` — markdown-пруф (`agents/pipeline proof --issue <N>`), опубликован комментарием к PR: отрендеренный Goal, mermaid для схем, diff с подсветкой. Скриншот — только для реального визуального изменения.
+- `visual` — markdown-пруф (`OpenPipeline/pipeline proof --issue <N>`), опубликован комментарием к PR: отрендеренный Goal, mermaid для схем, diff с подсветкой. Скриншот — только для реального визуального изменения.
 - `none — <причина>` — показать нечего; допустимо только вне `src/**` и `assets/`.
 - `covered by epic #N` — визуальная приёмка на эпике.
 
@@ -48,5 +48,5 @@ Commit: `<sha>`
 ## Чеклист
 
 - [ ] Проверки проекта зелёные
-- [ ] В issue выставлен `state:review`, снят claim (`agents/pipeline release <N>`)
+- [ ] В issue выставлен `state:review`, снят claim (`OpenPipeline/pipeline release <N>`)
 - [ ] Ветка называется `<номер>/<slug>`, заголовок PR — `тип(место): что сделано`

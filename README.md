@@ -23,11 +23,32 @@ flowchart LR
 2. Роль получает событие, делает один переход и ставит следующий `state:*`: `ready → review → fix/approved`. Следующий бот запускается по метке.
 3. `merge bot` мержит `none` и подзадачи эпика; `visual` и финальный PR смотрит человек. После трёх `review: changes` задача уходит в `state:escalated`.
 
-Полная машина состояний и триггеры — [agents/rules/events.md](agents/rules/events.md#переходы), роли — [agents/README.md](agents/README.md).
+Полная машина состояний и триггеры — [OpenPipeline/rules/events.md](OpenPipeline/rules/events.md#переходы), роли — [OpenPipeline/README.md](OpenPipeline/README.md).
 
-## Установка
+## Установка и обновление одной командой
 
-Нужны Bash 4+, Git, GitHub CLI (`gh`) и `jq`; для скриншотов и видео — `agents/pipeline attach` (стандартный `gh` не умеет `--attach`). Python не нужен.
+Нужны Bash 4+, Git, GitHub CLI (`gh`) и `jq`; для скриншотов и видео — `OpenPipeline/pipeline attach` (стандартный `gh` не умеет `--attach`). Python не нужен.
+
+Из любой папки целевого Git-репозитория выполни в Bash или Git Bash
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BarminGeorge/OpenPipeline/main/OpenPipeline/update.sh | bash
+```
+
+Команда загружает текущую `main` во временный каталог и запускает установщик. Проверь источник перед запуском. В корне проекта появятся `OpenPipeline/`, файлы GitHub и адаптеры. Вложенного репозитория не будет. Для первого запуска имя берётся из каталога, ветка из `origin/HEAD` (запасной вариант `main`), логин из `gh`. Проверь их в `pipeline.config.json`.
+
+Из корня уже установленного проекта достаточно
+
+```bash
+bash OpenPipeline/pipeline update
+```
+
+- Добавь `OpenPipeline/.managed` в Git вместе с установкой. В нём хеши поставленных файлов. При следующем запуске обновятся файлы без локальных правок. Строки `skip` укажут на расхождения, которые нужно сверить вручную.
+- Конфигурация проекта, `.gitignore`, указатель Git-правил и `git.project.md` сохраняются. Скиллы и правила хранятся в `OpenPipeline/`. Адаптеры содержат описание и путь к исходнику.
+- При переходе с `agents/` установщик сверяет общие файлы с последним шаблоном до переименования и переносит `git.project.md`. Старую папку оставляет для сравнения. Проверь свои ссылки и внешние триггеры. Для существующей Orca повтори `bash OpenPipeline/pipeline orca setup`, чтобы заменить пути в автоматизациях.
+- Команда не делает commit, push или настройку удалённого репозитория. Для своего форка задай `OPENPIPELINE_SOURCE` с адресом Git-репозитория и веткой `main`.
+
+## Установка из локальной копии
 
 ```bash
 git clone https://github.com/BarminGeorge/OpenPipeline.git
@@ -35,23 +56,25 @@ cd OpenPipeline
 bash install.sh --target ../my-project
 ```
 
-Свои git-правила: добавь `--git-rules project` — установщик создаст `agents/rules/git.project.md` из дефолта и направит на него `agents/rules/git.md`.
+Для обновления из локальной копии используй `bash install.sh --target ../my-project --update`.
 
-Установщик спрашивает имя проекта, GitHub-логин человека, основную ветку и временную папку. Затем копирует `agents/`, `.github/`, добавляет `.gitignore`, создаёт `pipeline.config.json`, тонкий `AGENTS.md`, кросс-харнес `.agents/skills/` и по умолчанию `opencode.jsonc`. Флаги `--claude`, `--codex`, `--antigravity` (или `--all-harnesses`) добавляют `.claude/`, `.codex/` и `.agents/`-адаптер Antigravity. Существующие файлы не перезаписываются без `--force`. Тесты, README шаблона и сам установщик в проект не копируются.
+Свои git-правила: добавь `--git-rules project` — установщик создаст `OpenPipeline/rules/git.project.md` из дефолта и направит на него `OpenPipeline/rules/git.md`.
+
+Установщик спрашивает имя проекта, GitHub-логин человека, основную ветку и временную папку. Затем копирует `OpenPipeline/`, `.github/`, добавляет `.gitignore`, создаёт `pipeline.config.json`, тонкий `AGENTS.md`, кросс-харнес `.agents/skills/` и по умолчанию `opencode.jsonc`. Флаги `--claude`, `--codex`, `--antigravity` (или `--all-harnesses`) добавляют `.claude/`, `.codex/` и `.agents/`-адаптер Antigravity. Существующие файлы не перезаписываются без `--force`. Тесты, README шаблона и сам установщик в проект не копируются.
 
 После установки:
 
 1. Проверить `AGENTS.md` и `.agents/` — установщик уже создал кросс-харнес карту; добавь свои инструкции для агентов под свой harness.
-2. Настроить триггеры по [agents/rules/events.md](agents/rules/events.md) и [agents/harness/README.md](agents/harness/README.md).
-3. `agents/pipeline labels --apply` — создать метки из `.github/labels.json`.
-4. `agents/pipeline protect --apply` — закрыть основную ветку: только PR, обязательные `pr-guard` и `CI`, без force-push. Без этого агенты могут пушить в `main`, а merge bot — мержить без проверок.
+2. Настроить триггеры по [OpenPipeline/rules/events.md](OpenPipeline/rules/events.md) и [OpenPipeline/harness/README.md](OpenPipeline/harness/README.md).
+3. `OpenPipeline/pipeline labels --apply` — создать метки из `.github/labels.json`.
+4. `OpenPipeline/pipeline protect --apply` — закрыть основную ветку: только PR, обязательные `pr-guard` и `CI`, без force-push. Без этого агенты могут пушить в `main`, а merge bot — мержить без проверок.
 5. Подключить GitHub Project по `.github/project.json.example` — на нём живёт дорожная карта; нужны поле `Wave` и milestone `MVP`.
-6. Проверить: `agents/pipeline check-docs`, затем `agents/pipeline labels --check`.
+6. Проверить: `OpenPipeline/pipeline check-docs`, затем `OpenPipeline/pipeline labels --check`.
 
 ## Что в проекте
 
 ```text
-agents/          роли, правила, скиллы, harness и CLI
+OpenPipeline/          роли, правила, скиллы, harness и CLI
 .agents/         кросс-харнес скиллы/правила и hooks (создаёт install.sh)
 .claude/ .codex/ адаптеры по флагам --claude/--codex
 .github/        формы задачи/эпика/бага, PR-шаблон, метки, workflows
@@ -64,36 +87,36 @@ pipeline.config.json
 
 ## Состояния и роли
 
-Состояния — метки `state:*` и `needs-human`; полный список, переходы и триггеры — [events.md](agents/rules/events.md#состояния). Роль меняет состояние командой и этим закрывает свои критерии выхода:
+Состояния — метки `state:*` и `needs-human`; полный список, переходы и триггеры — [events.md](OpenPipeline/rules/events.md#состояния). Роль меняет состояние командой и этим закрывает свои критерии выхода:
 
 ```bash
-agents/pipeline stage 12 review
-agents/pipeline stage 12 fix
-agents/pipeline stage 12 approved
-agents/pipeline stage 12 escalated
+OpenPipeline/pipeline stage 12 review
+OpenPipeline/pipeline stage 12 fix
+OpenPipeline/pipeline stage 12 approved
+OpenPipeline/pipeline stage 12 escalated
 ```
 
 ## Harness
 
-Ядро не зависит от harness: `agents/<role>/role.md`, `agents/rules/`, `agents/<role>/skills/` и `agents/shared/skills/` — обычный Markdown. Установщик дополнительно создаёт `.agents/skills/`, тонкий `AGENTS.md` и адаптеры под выбранные harness. Бот запускается по метке и получает issue/PR из события.
+Ядро не зависит от harness: `OpenPipeline/<role>/role.md`, `OpenPipeline/rules/`, `OpenPipeline/<role>/skills/` и `OpenPipeline/shared/skills/` — обычный Markdown. Установщик дополнительно создаёт `.agents/skills/`, тонкий `AGENTS.md` и адаптеры под выбранные harness. Бот запускается по метке и получает issue/PR из события.
 
-Примеры привязки триггеров к Orca Bots, Claude Code, Codex и OpenCode — [agents/harness/](agents/harness/README.md). Запуск без домашней папки и секретов — [agents/harness/sandbox.md](agents/harness/sandbox.md). Глобальные лимиты (`max_writers`, `max_reviewers`, `max_epics`) задаются в настройках триггеров.
+Примеры привязки триггеров к Orca Bots, Claude Code, Codex и OpenCode — [OpenPipeline/harness/](OpenPipeline/harness/README.md). Запуск без домашней папки и секретов — [OpenPipeline/harness/sandbox.md](OpenPipeline/harness/sandbox.md). Глобальные лимиты (`max_writers`, `max_reviewers`, `max_epics`) задаются в настройках триггеров.
 
 ## Команды
 
-- `agents/pipeline stage <N> <stage>` — сменить состояние.
-- `agents/pipeline contract <N>` — проверить обязательные поля контракта до claim/promote.
-- `agents/pipeline brief <N> [--role R]` — компактный старт сессии: контракт, следующий шаг и файлы для чтения.
-- `agents/pipeline verify --issue <N>` — прогнать `Verify`, записать лог с sha и кодом выхода.
-- `agents/pipeline rules --check` — сверить таблицы состояний с `agents/rules/state-machine.json`; `--write` обновляет блок.
-- `agents/pipeline lessons --check` — проверить журнал уроков и ссылки на тесты.
-- `agents/pipeline check-skills` и `agents/pipeline check-rules` — проверить метаданные скиллов и ссылки ролей.
-- `agents/pipeline fail <N> --note "<причина>"` — сбой роли: снять claim и позвать человека.
-- `agents/pipeline protect --apply` — правила защиты основной ветки (PR + проверки).
-- `agents/pipeline merge --issue <issue>` или `agents/pipeline merge --pr <PR>` — merge bot.
-- `agents/pipeline epic-watch --issue <issue>` — проверить, закрыт ли эпик.
-- `agents/pipeline proof --issue <N>`, `agents/pipeline attach --file <файл>`, `agents/pipeline roadmap --sync`, `agents/pipeline labels --check`.
-- Полный список — `agents/pipeline --help`.
+- `OpenPipeline/pipeline stage <N> <stage>` — сменить состояние.
+- `OpenPipeline/pipeline contract <N>` — проверить обязательные поля контракта до claim/promote.
+- `OpenPipeline/pipeline brief <N> [--role R]` — компактный старт сессии: контракт, следующий шаг и файлы для чтения.
+- `OpenPipeline/pipeline verify --issue <N>` — прогнать `Verify`, записать лог с sha и кодом выхода.
+- `OpenPipeline/pipeline rules --check` — сверить таблицы состояний с `OpenPipeline/rules/state-machine.json`; `--write` обновляет блок.
+- `OpenPipeline/pipeline lessons --check` — проверить журнал уроков и ссылки на тесты.
+- `OpenPipeline/pipeline check-skills` и `OpenPipeline/pipeline check-rules` — проверить метаданные скиллов и ссылки ролей.
+- `OpenPipeline/pipeline fail <N> --note "<причина>"` — сбой роли: снять claim и позвать человека.
+- `OpenPipeline/pipeline protect --apply` — правила защиты основной ветки (PR + проверки).
+- `OpenPipeline/pipeline merge --issue <issue>` или `OpenPipeline/pipeline merge --pr <PR>` — merge bot.
+- `OpenPipeline/pipeline epic-watch --issue <issue>` — проверить, закрыт ли эпик.
+- `OpenPipeline/pipeline proof --issue <N>`, `OpenPipeline/pipeline attach --file <файл>`, `OpenPipeline/pipeline roadmap --sync`, `OpenPipeline/pipeline labels --check`.
+- Полный список — `OpenPipeline/pipeline --help`.
 
 ## Настройки
 
@@ -106,14 +129,15 @@ agents/pipeline stage 12 escalated
 - `reviewed_assets` — префиксы путей, куда генератор может добавлять новые бинарные файлы.
 - `build_artifacts` — артефакты сборки, которые PR guard не пускает в diff.
 - `require_checks` — считать ли PR без checks незамерженным (`true` в шаблоне). Проект без CI/Actions ставит `false`; без ключа сохраняется прежнее поведение (`false`).
-- `required_checks` — job'ы, которые `agents/pipeline protect --apply` делает обязательными на основной ветке.
+- `claim_ttl_hours` — сколько часов без активности ждать перед освобождением задачи. По умолчанию 2. Проверка запускается каждые 15 минут.
+- `required_checks` — job'ы, которые `OpenPipeline/pipeline protect --apply` делает обязательными на основной ветке.
 - `overlap_policy` — `block` (по умолчанию) запрещает claim при пересечении `Scope`, `warn` только предупреждает.
 
-Git-конвенции: `agents/rules/git.md` — единственная точка входа. Установщик ставит ссылку на `git.default.md` (правила шаблона) или на `git.project.md` (свои правила).
+Git-конвенции: `OpenPipeline/rules/git.md` — единственная точка входа. Установщик ставит ссылку на `git.default.md` (правила шаблона) или на `git.project.md` (свои правила).
 
 ## Улучшения шаблона
 
-Шаблон — MIT: форкай и меняй под свой проект. Если улучшаешь сам пайплайн (`agents/`, workflows, `install.sh`), отправь изменение PR в этот репозиторий. В инициализированном проекте эта просьба лежит в `agents/CONTRIBUTING.md` и `agents/LICENSE`, для разработки самого шаблона — [CONTRIBUTING.md](CONTRIBUTING.md).
+Шаблон — MIT: форкай и меняй под свой проект. Если улучшаешь сам пайплайн (`OpenPipeline/`, workflows, `install.sh`), отправь изменение PR в этот репозиторий. В инициализированном проекте эта просьба лежит в `OpenPipeline/CONTRIBUTING.md` и `OpenPipeline/LICENSE`, для разработки самого шаблона — [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Лицензия
 

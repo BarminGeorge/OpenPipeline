@@ -31,7 +31,7 @@ if [[ -n "$GIT_BIN" && "$GIT_BIN" == *.exe ]]; then
   chmod +x "$BIN/git"
 fi
 
-cp -R "$ROOT/agents" "$ROOT/.github" "$ROOT/pipeline.config.json" "$REPO/"
+cp -R "$ROOT/OpenPipeline" "$ROOT/.github" "$ROOT/pipeline.config.json" "$REPO/"
 cp "$ROOT/tests/fake-gh" "$BIN/gh"
 chmod +x "$BIN/gh"
 export PATH="$BIN:$PATH"
@@ -134,17 +134,17 @@ pr_body_file="$TMP/pr-body.md"
 printf '%s\n' "$PR_BODY" >"$pr_body_file"
 pr_json 10 1/eval "$PR_BODY"
 
-guard_out=$(PR_BODY="$PR_BODY" PR_BRANCH=1/eval PR_NUMBER=10 BASE=main agents/pipeline pr-guard 2>&1)
+guard_out=$(PR_BODY="$PR_BODY" PR_BRANCH=1/eval PR_NUMBER=10 BASE=main OpenPipeline/pipeline pr-guard 2>&1)
 assert_contains "$guard_out" "PR guard: ok" "author guard accepts the PR"
 
 # --- reviewer: approve and merge -------------------------------------------
 issue_json 1 state:review '[]'
-stage_out=$(agents/pipeline stage 1 approved 2>&1)
+stage_out=$(OpenPipeline/pipeline stage 1 approved 2>&1)
 assert_contains "$stage_out" "state:approved" "reviewer approves"
 assert_contains "$(cat "$FIX/actions")" "issue edit 1 --add-label state:approved" "approve action recorded"
 
 issue_json 1 state:approved '[]'
-merge_out=$(agents/pipeline merge --issue 1 2>&1)
+merge_out=$(OpenPipeline/pipeline merge --issue 1 2>&1)
 assert_contains "$merge_out" "merge — approved" "merge bot takes approved PR"
 assert_contains "$(cat "$FIX/actions")" "pr merge 10" "merge action recorded"
 
@@ -156,7 +156,7 @@ git add secrets.env
 git commit -qm "bad change"
 issue_json 1 state:ready '[]'
 pr_json 11 1/eval-bad 'Closes #1'
-bad_out=$(PR_BODY='Closes #1' PR_BRANCH=1/eval-bad PR_NUMBER=11 BASE=main agents/pipeline pr-guard 2>&1)
+bad_out=$(PR_BODY='Closes #1' PR_BRANCH=1/eval-bad PR_NUMBER=11 BASE=main OpenPipeline/pipeline pr-guard 2>&1)
 assert_contains "$bad_out" "Verify" "guard requires Verify evidence"
 assert_contains "$bad_out" "Scope" "guard rejects files outside Scope"
 assert_contains "$bad_out" "секрет" "guard finds a secret"
@@ -165,7 +165,7 @@ assert_contains "$bad_out" "секрет" "guard finds a secret"
 git switch -q main
 issue_json 3 state:review '[{"body":"review: changes — one"},{"body":"review: changes — two"},{"body":"review: changes — three"}]'
 : >"$FIX/actions"
-esc_out=$(agents/pipeline stage 3 escalated --note "три раунда" 2>&1)
+esc_out=$(OpenPipeline/pipeline stage 3 escalated --note "три раунда" 2>&1)
 assert_contains "$esc_out" "state:escalated" "third changes escalates"
 if grep -q 'needs-human' "$FIX/actions"; then bad "escalation sets needs-human too early"; else ok; fi
 

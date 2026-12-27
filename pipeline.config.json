@@ -5,8 +5,9 @@
   "temp_slug": "agent-pipeline",
   "areas": ["docs", "infra", "ui", "api", "data"],
   "protected_paths": [
-    "agents/lib.sh",
-    "agents/pipeline",
+    "OpenPipeline/lib.sh",
+    "OpenPipeline/pipeline",
+    "OpenPipeline/update.sh",
     "install.sh",
     "pipeline.config.json"
   ],
@@ -14,6 +15,7 @@
   "build_artifacts": ["target/", "dist/", "build/", "node_modules/", "out/"],
   "visual_proof_required_for": ["src/", "app/", "lib/", "assets/", "public/"],
   "reviewed_assets": [],
+  "claim_ttl_hours": 2,
   "require_checks": true,
   "overlap_policy": "block",
   "required_checks": ["pr-guard", "check"]

@@ -28,25 +28,14 @@ jobs:
         run: jq --version && gh --version
 
       - name: syntax
-        run: bash -n agents/lib.sh agents/pipeline install.sh tests/run.sh tests/eval/run.sh agents/sandbox/run.sh agents/shared/scripts/capture.sh
+        run: |
+          for file in install.sh tests/*.sh tests/eval/run.sh tests/fake-*; do bash -n "$file"; done
 
       - name: tests
         run: bash tests/run.sh
 
+      - name: install and update
+        run: bash tests/update.sh
+
       - name: eval
         run: bash tests/eval/run.sh
-
-      - name: docs
-        run: agents/pipeline check-docs
-
-      - name: skills
-        run: agents/pipeline check-skills
-
-      - name: roles
-        run: agents/pipeline check-rules
-
-      - name: rules
-        run: agents/pipeline rules --check
-
-      - name: lessons
-        run: agents/pipeline lessons --check

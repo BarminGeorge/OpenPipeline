@@ -12,10 +12,10 @@ body:
         префиксу `[EPIC]`; `Priority` ставится только эпику — порядок работы
         задаёт карта, а не задачи.
 
-        Правила — `agents/planner/skills/task-authoring/SKILL.md`, приёмка — `agents/shared/skills/visual-proof/SKILL.md`.
+        Правила — `OpenPipeline/planner/skills/task-authoring/SKILL.md`, приёмка — `OpenPipeline/shared/skills/visual-proof/SKILL.md`.
 
         Эпик — строка дорожной карты на GitHub: `Scope` и `Size` нужны Project и
-        `agents/pipeline roadmap --sync`, чтобы видеть фронт работ и объём.
+        `OpenPipeline/pipeline roadmap --sync`, чтобы видеть фронт работ и объём.
         Волна — поле `Wave`, граница MVP — milestone `MVP`.
 
         Тип issue выставь после создания:
@@ -67,7 +67,7 @@ body:
       description: Markdown-пруф финального состояния для GitHub (mermaid для схем) и команда сборки.
       placeholder: |
         visual
-        agents/pipeline proof --issue <эпик> --base origin/main --mermaid arch=docs/architecture.mmd
+        OpenPipeline/pipeline proof --issue <эпик> --base origin/main --mermaid arch=docs/architecture.mmd
         ${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/<эпик>.md: постится комментарием к финальному PR.
     validations:
       required: true

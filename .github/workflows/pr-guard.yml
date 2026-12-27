@@ -38,7 +38,7 @@ jobs:
         run: git fetch --no-tags origin "+${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
 
       - name: Validate task contract
-        if: hashFiles('trusted/agents/pipeline') != ''
+        if: hashFiles('trusted/OpenPipeline/pipeline', 'trusted/agents/pipeline') != ''
         working-directory: pr
         env:
           GH_TOKEN: ${{ github.token }}
@@ -46,12 +46,15 @@ jobs:
           PR_BRANCH: ${{ github.event.pull_request.head.ref }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE: ${{ github.base_ref }}
-        run: bash "$GITHUB_WORKSPACE/trusted/agents/pipeline" pr-guard
+        run: |
+          guard="$GITHUB_WORKSPACE/trusted/OpenPipeline/pipeline"
+          [[ -f "$guard" ]] || guard="$GITHUB_WORKSPACE/trusted/agents/pipeline"
+          bash "$guard" pr-guard
 
       # Bootstrapping only: the base branch does not have the guard yet (the
       # very PR that introduces it). After merge this step never runs.
       - name: Validate task contract (bootstrap fallback)
-        if: hashFiles('trusted/agents/pipeline') == ''
+        if: hashFiles('trusted/OpenPipeline/pipeline', 'trusted/agents/pipeline') == ''
         working-directory: pr
         env:
           GH_TOKEN: ${{ github.token }}
@@ -59,4 +62,4 @@ jobs:
           PR_BRANCH: ${{ github.event.pull_request.head.ref }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE: ${{ github.base_ref }}
-        run: bash agents/pipeline pr-guard
+        run: bash OpenPipeline/pipeline pr-guard

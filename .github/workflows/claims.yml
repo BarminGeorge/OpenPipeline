@@ -2,8 +2,8 @@ name: Claims
 
 on:
   schedule:
-    # Hourly: release claims with no activity for the role TTL.
-    - cron: "17 * * * *"
+    # release claims with no activity for the role TTL.
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -26,4 +26,4 @@ jobs:
       - name: release stale claims
         env:
           GH_TOKEN: ${{ secrets.PIPELINE_TOKEN || github.token }}
-        run: bash agents/pipeline stale --apply
+        run: bash OpenPipeline/pipeline stale --apply

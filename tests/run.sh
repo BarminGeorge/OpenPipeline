@@ -3,8 +3,8 @@
 
 set -o pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
-# shellcheck source=../agents/lib.sh
-source agents/lib.sh
+# shellcheck source=../OpenPipeline/lib.sh
+source OpenPipeline/lib.sh
 
 PASS=0
 FAIL=0
@@ -134,7 +134,7 @@ assert_eq "" "$(deviation_reason $'## Изменения Scope\n\n— нет —
 assert_eq "" "$(deviation_reason $'## Изменения Scope\n\n<!-- нет -->')" "deviation comment"
 assert_eq "причина" "$(deviation_reason $'## Изменения Scope\n\nпричина\n\n## Чеклист')" "deviation stops"
 
-assert_true "protected pipeline" is_protected agents/pipeline
+assert_true "protected pipeline" is_protected OpenPipeline/pipeline
 assert_true "protected workflow" is_protected .github/workflows/ci.yml
 assert_false "protected src" is_protected src/app/map.py
 assert_true "build artifact" is_build_artifact target/debug/app
@@ -266,38 +266,38 @@ assert_eq "S" "$T_SIZE" "epic size from body"
 assert_eq "S" "$(task_json | jq -r '.size')" "epic size json"
 assert_eq "1" "$T_IS_EPIC" "epic flag"
 
-assert_eq "your-github-login" "$(agents/pipeline config human)" "config human"
-assert_eq "main" "$(agents/pipeline config default_branch)" "config branch"
-assert_true "config json" jq -e '.protected_paths | index("agents/pipeline")' <<<"$(agents/pipeline config json)" >/dev/null
+assert_eq "your-github-login" "$(OpenPipeline/pipeline config human)" "config human"
+assert_eq "main" "$(OpenPipeline/pipeline config default_branch)" "config branch"
+assert_true "config json" jq -e '.protected_paths | index("OpenPipeline/pipeline")' <<<"$(OpenPipeline/pipeline config json)" >/dev/null
 
-for f in agents/lib.sh agents/pipeline install.sh tests/run.sh tests/fake-gh agents/sandbox/run.sh agents/shared/scripts/capture.sh; do
+for f in tests/update.sh OpenPipeline/update.sh OpenPipeline/lib.sh OpenPipeline/pipeline install.sh tests/run.sh tests/fake-gh OpenPipeline/sandbox/run.sh OpenPipeline/shared/scripts/capture.sh; do
   if bash -n "$f"; then ok; else bad "syntax: $f"; fi
 done
 
-out=$(bash agents/sandbox/run.sh --check 2>/dev/null || true)
+out=$(bash OpenPipeline/sandbox/run.sh --check 2>/dev/null || true)
 assert_contains "$out" "docker:" "sandbox check"
 
-if agents/pipeline check-skills >/dev/null; then ok; else bad "check-skills"; fi
-if agents/pipeline check-rules >/dev/null; then ok; else bad "check-rules"; fi
-if agents/pipeline rules --check >/dev/null; then ok; else bad "rules --check"; fi
-if agents/pipeline lessons --check >/dev/null; then ok; else bad "lessons --check"; fi
-assert_eq "L-001" "$(agents/pipeline lessons --json | jq -r '.[0].id')" "lessons json"
+if OpenPipeline/pipeline check-skills >/dev/null; then ok; else bad "check-skills"; fi
+if OpenPipeline/pipeline check-rules >/dev/null; then ok; else bad "check-rules"; fi
+if OpenPipeline/pipeline rules --check >/dev/null; then ok; else bad "rules --check"; fi
+if OpenPipeline/pipeline lessons --check >/dev/null; then ok; else bad "lessons --check"; fi
+assert_eq "L-001" "$(OpenPipeline/pipeline lessons --json | jq -r '.[0].id')" "lessons json"
 LESSONS_TMP=$(mktemp -d)
-mkdir -p "$LESSONS_TMP/agents/rules"
+mkdir -p "$LESSONS_TMP/OpenPipeline/rules"
 printf '%s\n' '# Уроки' '' '| id | дата | источник | повторение | правило | тест |' '|---|---|---|---|---|---|' \
   '| L-002 | 2026-01-01 | #1 | дважды | правило | `tests/missing.sh` |' \
-  >"$LESSONS_TMP/agents/rules/lessons.md"
-if PIPELINE_ROOT="$LESSONS_TMP" agents/pipeline lessons --check >/dev/null 2>&1; then
+  >"$LESSONS_TMP/OpenPipeline/rules/lessons.md"
+if PIPELINE_ROOT="$LESSONS_TMP" OpenPipeline/pipeline lessons --check >/dev/null 2>&1; then
   bad "lessons check should catch a missing test"
 else ok; fi
 rm -rf "$LESSONS_TMP"
 assert_contains "$(rules_render)" "## Переходы" "rules render"
-assert_contains "$(rules_block agents/rules/events.md)" "state:ready" "rules block"
+assert_contains "$(rules_block OpenPipeline/rules/events.md)" "state:ready" "rules block"
 RULES_TMP=$(mktemp -d)
-mkdir -p "$RULES_TMP/agents/rules"
-cp agents/rules/state-machine.json agents/rules/events.md "$RULES_TMP/agents/rules/"
-sed -i '/pipeline:rules:end/i | `state:fake` | лишняя | тест |' "$RULES_TMP/agents/rules/events.md"
-if PIPELINE_ROOT="$RULES_TMP" agents/pipeline rules --check >/dev/null 2>&1; then
+mkdir -p "$RULES_TMP/OpenPipeline/rules"
+cp OpenPipeline/rules/state-machine.json OpenPipeline/rules/events.md "$RULES_TMP/OpenPipeline/rules/"
+sed -i '/pipeline:rules:end/i | `state:fake` | лишняя | тест |' "$RULES_TMP/OpenPipeline/rules/events.md"
+if PIPELINE_ROOT="$RULES_TMP" OpenPipeline/pipeline rules --check >/dev/null 2>&1; then
   bad "rules check should catch stale block"
 else ok; fi
 rm -rf "$RULES_TMP"
@@ -387,7 +387,7 @@ jq -n '{
   number: 35, body: "Closes #54", headRefName: "54/verdict", baseRefName: "main",
   mergeable: "MERGEABLE", isDraft: false, labels: [],
   statusCheckRollup: [{status:"COMPLETED", conclusion:"SUCCESS"}],
-  comments: [{body:"review: changes — one"},{body:"review: changes — two"},{body:"review: changes — three"}]
+  comments: [{body:"review: changes — one"}], reviews: [{body:"review: changes — two"},{body:"review: changes — three"}]
 }' >"$FIX/pr-35.json"
 jq -s '.' "$FIX/issue-12.json" "$FIX/issue-13.json" "$FIX/issue-20.json" >"$FIX/issues-open.json"
 cp "$FIX/issues-open.json" "$FIX/issues-all.json"
@@ -403,7 +403,7 @@ printf '{"nameWithOwner":"o/r"}\n' >"$FIX/repo.json"
 printf '{"html_url":"https://x/comment"}\n' >"$FIX/api.json"
 : >"$FIX/actions"
 
-run_pipeline() { PATH="$SMOKE/bin:$PATH" agents/pipeline "$@"; }
+run_pipeline() { PATH="$SMOKE/bin:$PATH" OpenPipeline/pipeline "$@"; }
 
 out=$(run_pipeline ready)
 assert_contains "$out" "#13" "smoke ready"
@@ -416,13 +416,13 @@ assert_eq "10" "$(jq -r '.epic' <<<"$out")" "smoke show epic"
 out=$(run_pipeline brief 13)
 assert_contains "$out" "Goal: На экране видна легенда." "brief goal"
 assert_contains "$out" "Next:" "brief next"
-assert_contains "$out" "agents/pipeline claim 13 --role author" "brief next claim"
-assert_contains "$out" "agents/author/skills/author/SKILL.md" "brief skill"
+assert_contains "$out" "OpenPipeline/pipeline claim 13 --role author" "brief next claim"
+assert_contains "$out" "OpenPipeline/author/skills/author/SKILL.md" "brief skill"
 out=$(run_pipeline brief 13 --json)
 assert_eq "author" "$(jq -r '.role' <<<"$out")" "brief json role"
 assert_eq "1" "$(jq -r '.acceptance_count' <<<"$out")" "brief json acceptance"
 assert_eq "bash tests/run.sh" "$(jq -r '.verify[0]' <<<"$out")" "brief json verify"
-assert_contains "$(jq -r '.next' <<<"$out")" "agents/pipeline claim 13 --role author" "brief json next"
+assert_contains "$(jq -r '.next' <<<"$out")" "OpenPipeline/pipeline claim 13 --role author" "brief json next"
 
 out=$(run_pipeline contract 13)
 assert_contains "$out" "contract: ok" "smoke contract ok"
@@ -482,6 +482,18 @@ ACTIONS=$(cat "$FIX/actions")
 assert_contains "$ACTIONS" "issue edit 53 --add-label needs-human" "fail sets needs-human"
 assert_contains "$ACTIONS" "сбой: нет данных" "fail keeps reason"
 
+printf '{"number":601,"labels":[{"name":"needs-human"}]}\n' >"$FIX/pr-601.json"
+cp "$FIX/pr-601.json" "$FIX/issue-601.json"
+printf 'direction: draft — проверка\n' >"$SMOKE/draft.md"
+out=$(run_pipeline human 13 --note-file "$SMOKE/draft.md")
+assert_contains "$out" "direction: draft — проверка" "human keeps draft"
+assert_eq "1" "$(grep -c 'issue comment 13 ' "$FIX/actions")" "one draft handoff"
+out=$(run_pipeline pr-human 601)
+assert_contains "$out" "уже передан" "pr-human idempotent"
+out=$(run_pipeline human 601)
+assert_contains "$out" "уже передано" "human idempotent"
+if grep -q 'comment 601' "$FIX/actions"; then bad "duplicate human ping"; else ok; fi
+
 out=$(run_pipeline roadmap)
 assert_contains "$out" "### Эпики" "smoke roadmap"
 assert_contains "$out" "#20" "smoke roadmap epic"
@@ -506,10 +518,12 @@ assert_contains "$PROOF_PAIR" "| after | " "smoke proof after label"
 assert_contains "$PROOF_PAIR" "## Trace" "smoke proof trace"
 assert_contains "$PROOF_PAIR" "[GIF](demo.gif)" "smoke proof gif"
 
+assert_eq "human" "$(merge_decision state:approved 0 none 0 CONFLICTING ok 0 | cut -f1)" "merge conflict needs a decision"
 out=$(run_pipeline merge --pr 34)
 assert_contains "$out" "merge — approved" "smoke merge decision"
 assert_contains "$(cat "$FIX/actions")" "pr merge 34" "smoke merge action"
-assert_contains "$(cat "$FIX/actions")" "done:" "smoke merge done"
+assert_contains "$out" "Project=Done" "smoke merge done"
+if grep -Eq "comment .*--body (release|done):" "$FIX/actions"; then bad "no service comments"; else ok; fi
 
 if run_pipeline stage 14 review >"$SMOKE/stage14.out" 2>&1; then
   bad "visual gate should fail without direction"
@@ -557,10 +571,10 @@ printf '[{"name":"state:ready","color":"ededed","description":"x"},{"name":"bug"
   >"$LABELS_PRUNE/labels-remote.json"
 printf '{"nameWithOwner":"o/r"}\n' >"$LABELS_PRUNE/repo.json"
 : >"$LABELS_PRUNE/actions"
-out=$(FAKE_GH_DIR="$LABELS_PRUNE" PATH="$SMOKE/bin:$PATH" agents/pipeline labels --apply)
+out=$(FAKE_GH_DIR="$LABELS_PRUNE" PATH="$SMOKE/bin:$PATH" OpenPipeline/pipeline labels --apply)
 assert_contains "$out" "лишние метки не тронуты" "labels apply keeps extra without --prune"
 if grep -q 'label delete' "$LABELS_PRUNE/actions"; then bad "labels apply deleted without --prune"; else ok; fi
-out=$(FAKE_GH_DIR="$LABELS_PRUNE" PATH="$SMOKE/bin:$PATH" agents/pipeline labels --apply --prune)
+out=$(FAKE_GH_DIR="$LABELS_PRUNE" PATH="$SMOKE/bin:$PATH" OpenPipeline/pipeline labels --apply --prune)
 assert_contains "$out" "удалена: bug" "labels --prune deletes extras"
 
 # PR guard accepts every working state of an open PR (issue #55 is state:fix).
@@ -586,7 +600,7 @@ jq -n --arg body "$BODY" '{
 printf '{"number":36,"labels":[],"assignees":[]}\n' >"$FIX/pr-36.json"
 PG_OUT=$(cd "$PG" && PR_BODY=$'Closes #55\n\n## Verify\n\n```text\n$ bash tests/run.sh\nexit: 0\n```' \
   PR_BRANCH=55/prguard BASE=main PR_NUMBER=36 FAKE_GH_DIR="$FIX" PATH="$SMOKE/bin:$PATH" \
-  bash "$REPO_ROOT/agents/pipeline" pr-guard 2>&1)
+  bash "$REPO_ROOT/OpenPipeline/pipeline" pr-guard 2>&1)
 assert_contains "$PG_OUT" "PR guard: ok" "pr-guard accepts state:fix"
 
 if run_pipeline labels --check >"$SMOKE/labels.out" 2>&1; then
@@ -647,11 +661,12 @@ jq -s '.' "$SFIX"/issue-31.json "$SFIX"/issue-32.json "$SFIX"/issue-33.json \
 jq -s '.' "$SFIX"/issue-37.json "$SFIX"/issue-38.json "$SFIX"/issue-48.json \
   >"$SFIX/issues-closed.json"
 jq -s '.' "$SFIX"/issue-*.json >"$SFIX/issues-all.json"
-jq -n '[{number:900, body:"Closes #46", headRefName:"epic/46-final", labels:[]},
-        {number:901, body:"Closes #47", headRefName:"epic/47-final", labels:[]},
+jq -n '[{number:899, body:"Closes #36", headRefName:"epic/36-rework", labels:[]},
+        {number:900, body:"Closes #46", headRefName:"epic/46-final", labels:[]},
+        {number:901, body:"Closes #47", headRefName:"epic/47-final", labels:[{name:"needs-human"}]},
         {number:902, body:"Closes #51", headRefName:"51/human", labels:[{name:"needs-human"}]}]' >"$SFIX/prs.json"
 
-run_sweep() { FAKE_GH_DIR="$SFIX" PATH="$SMOKE/bin:$PATH" agents/pipeline "$@"; }
+run_sweep() { FAKE_GH_DIR="$SFIX" PATH="$SMOKE/bin:$PATH" OpenPipeline/pipeline "$@"; }
 
 out=$(run_sweep sweep)
 assert_contains "$out" "#31 state:ready author" "sweep ready"
@@ -681,6 +696,15 @@ assert_eq "final-pr" "$(jq -r '.[] | select(.number==47) | .reason' <<<"$out")" 
 assert_eq "epic-watch" "$(jq -r '.[] | select(.number==36) | .action' <<<"$out")" "sweep json epic watch"
 assert_eq "true" "$(jq -r '.[] | select(.number==36) | .launch' <<<"$out")" "sweep json launch"
 
+# Page two must not erase the first page's parent and blockedBy metadata.
+jq '. + [range(100;151) | {number:.,state:"CLOSED"}]' "$SFIX/issues-all.json" >"$SFIX/pages"
+mv "$SFIX/issues-all.json" "$SFIX/original"
+mv "$SFIX/pages" "$SFIX/issues-all.json"
+out=$(run_sweep sweep --json)
+assert_eq "blocked" "$(jq -r '.[] | select(.number==34) | .reason' <<<"$out")" "blocked on page one"
+assert_eq "epic-watch" "$(jq -r '.[] | select(.number==36) | .action' <<<"$out")" "parent on page one"
+mv "$SFIX/original" "$SFIX/issues-all.json"
+
 out=$(run_sweep sweep --min-age 0)
 assert_contains "$out" "#35 state:ready author" "sweep min age zero"
 
@@ -688,10 +712,12 @@ if run_sweep sweep --check; then ok; else bad "sweep check should find work"; fi
 EMPTY="$SMOKE/empty"; mkdir -p "$EMPTY"
 printf '[]\n' >"$EMPTY/issues-all.json"; printf '[]\n' >"$EMPTY/prs.json"
 printf '{"nameWithOwner":"o/r"}\n' >"$EMPTY/repo.json"
-if FAKE_GH_DIR="$EMPTY" PATH="$SMOKE/bin:$PATH" agents/pipeline sweep --check; then
+if FAKE_GH_DIR="$EMPTY" PATH="$SMOKE/bin:$PATH" OpenPipeline/pipeline sweep --check; then
   bad "sweep check should be quiet without work"
 else ok; fi
 
+out=$(run_sweep stale)
+assert_contains "$out" "claim:reviewer" "stale reviewer detected"
 out=$(run_sweep sweep --apply)
 assert_contains "$out" "#36: state:epic-final" "sweep apply epic watch"
 assert_contains "$out" "Перезапущено" "sweep apply summary"
@@ -719,7 +745,7 @@ chmod +x "$SMOKE/bin/orca"
 WEBHOOK="https://orca.example/hooks/test-secret"
 
 run_orca() {
-  FAKE_GH_DIR="$SFIX" FAKE_ORCA_DIR="$ODIR" PATH="$SMOKE/bin:$PATH" agents/pipeline "$@"
+  FAKE_GH_DIR="$SFIX" FAKE_ORCA_DIR="$ODIR" PATH="$SMOKE/bin:$PATH" OpenPipeline/pipeline "$@"
 }
 
 out=$(run_orca orca check)
@@ -738,8 +764,8 @@ assert_contains "$ROUTER" "body.action in labeled,closed" "orca router filter ac
 assert_contains "$ROUTER" "pick=body.action,body.label.name" "orca router pick"
 SWEEP=$(jq -c '.[] | select(.name=="pipeline: sweep")' "$ODIR/automations.json")
 assert_eq "*/5 * * * *" "$(jq -r '.trigger' <<<"$SWEEP")" "orca sweep schedule"
-assert_eq "bash agents/pipeline sweep --check" "$(jq -r '.precheck' <<<"$SWEEP")" "orca sweep precheck"
-assert_eq "bash agents/pipeline sweep --apply" "$(jq -r '.prompt' <<<"$SWEEP")" "orca sweep prompt"
+assert_eq "bash OpenPipeline/pipeline sweep --check" "$(jq -r '.precheck' <<<"$SWEEP")" "orca sweep precheck"
+assert_eq "bash OpenPipeline/pipeline sweep --apply" "$(jq -r '.prompt' <<<"$SWEEP")" "orca sweep prompt"
 assert_eq "2" "$(jq 'length' "$ODIR/automations.json")" "orca automations count"
 assert_eq "1" "$(grep -c 'automation create pipeline: router' "$ODIR/actions")" "orca router created once"
 assert_eq "1" "$(grep -c 'hook create' "$SFIX/actions")" "orca hook created once"
@@ -760,7 +786,7 @@ assert_contains "$(cat "$SFIX/actions")" "issue close 700" "orca chain test clos
 
 EMPTY_ORCA="$SMOKE/orca-empty"; mkdir -p "$EMPTY_ORCA"; printf '[]\n' >"$EMPTY_ORCA/automations.json"
 if FAKE_GH_DIR="$SFIX" FAKE_ORCA_DIR="$EMPTY_ORCA" \
-    PATH="$SMOKE/bin:$PATH" agents/pipeline orca setup --no-input \
+    PATH="$SMOKE/bin:$PATH" OpenPipeline/pipeline orca setup --no-input \
     >"$SMOKE/orca-url.out" 2>&1; then
   bad "orca setup should stop without a webhook url"
 else ok; fi
@@ -768,7 +794,7 @@ assert_contains "$(cat "$SMOKE/orca-url.out")" "Webhook URL не передан"
 assert_eq "0" "$(jq 'length' "$EMPTY_ORCA/automations.json")" "orca setup no half config without url"
 printf '{"ok":true,"result":{"bots":[]}}\n' >"$EMPTY_ORCA/bots.json"
 if FAKE_GH_DIR="$SFIX" FAKE_ORCA_DIR="$EMPTY_ORCA" FAKE_ORCA_BOTS="$EMPTY_ORCA/bots.json" \
-    PATH="$SMOKE/bin:$PATH" agents/pipeline orca setup --no-input --webhook-url "$WEBHOOK" \
+    PATH="$SMOKE/bin:$PATH" OpenPipeline/pipeline orca setup --no-input --webhook-url "$WEBHOOK" \
     >"$SMOKE/orca-missing.out" 2>&1; then
   bad "orca setup should stop without a bot"
 else ok; fi
@@ -776,7 +802,7 @@ assert_contains "$(cat "$SMOKE/orca-missing.out")" "Новый бот" "orca set
 assert_eq "0" "$(jq 'length' "$EMPTY_ORCA/automations.json")" "orca setup no half config"
 
 if FAKE_GH_DIR="$SFIX" FAKE_ORCA_DIR="$ODIR" FAKE_ORCA_VERSION=1.4.100 \
-    PATH="$SMOKE/bin:$PATH" agents/pipeline orca check >"$SMOKE/orca-old.out" 2>&1; then
+    PATH="$SMOKE/bin:$PATH" OpenPipeline/pipeline orca check >"$SMOKE/orca-old.out" 2>&1; then
   bad "orca check should reject an old version"
 else ok; fi
 assert_contains "$(cat "$SMOKE/orca-old.out")" "старше" "orca old version"

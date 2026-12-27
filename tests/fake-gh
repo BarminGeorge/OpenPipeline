@@ -101,7 +101,7 @@ case "$cmd" in
             --add-label|--remove-label|--add-assignee|--remove-assignee|--title|--body|--body-file|--milestone|--add-sub-issue|--remove-sub-issue|--type)
               shift 2 ;;
             --add-blocked-by|--blocked-by|--parent|--attach)
-              die "gh issue edit не поддерживает $1; используй gh api или agents/pipeline."
+              die "gh issue edit не поддерживает $1; используй gh api или OpenPipeline/pipeline."
               ;;
             *) die "gh issue edit: неизвестный флаг $1" ;;
           esac
@@ -114,7 +114,7 @@ case "$cmd" in
         while [[ $# -gt 0 ]]; do
           case "$1" in
             --body|--body-file) shift 2 ;;
-            --attach) die "gh issue comment не поддерживает --attach; используй agents/pipeline attach." ;;
+            --attach) die "gh issue comment не поддерживает --attach; используй OpenPipeline/pipeline attach." ;;
             *) die "gh issue comment: неизвестный флаг $1" ;;
           esac
         done
@@ -181,7 +181,7 @@ case "$cmd" in
         while [[ $# -gt 0 ]]; do
           case "$1" in
             --body|--body-file) shift 2 ;;
-            --attach) die "gh pr comment не поддерживает --attach; используй agents/pipeline attach." ;;
+            --attach) die "gh pr comment не поддерживает --attach; используй OpenPipeline/pipeline attach." ;;
             *) die "gh pr comment: неизвестный флаг $1" ;;
           esac
         done
@@ -229,6 +229,7 @@ case "$cmd" in
       issue_id=$(jq -r '.issue_id // empty' <<<"$input" 2>/dev/null || true)
     fi
     if [[ "$graphql" == 1 ]]; then
+      [[ -n "$name" && "$query" == *'name:$name'* ]] || die "GraphQL repository name missing"
       meta_for() {
         local n="$1"
         fixture_issue "$n" | jq -c '{parent:(.parent // null), issueType:(.issueType // null), blockedBy:(.blockedBy // {nodes:[]})}'

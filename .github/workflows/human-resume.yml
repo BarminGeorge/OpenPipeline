@@ -19,9 +19,12 @@ permissions:
 jobs:
   resume:
     if: >-
-      (github.event_name == 'issue_comment') ||
-      (github.event_name == 'pull_request_review') ||
-      (github.event_name == 'pull_request_review_comment') ||
+      (github.actor == (vars.PIPELINE_HUMAN || github.repository_owner) &&
+        ((github.event_name == 'issue_comment' &&
+          (contains(github.event.comment.body, '/resume') || contains(github.event.comment.body, '/rework') ||
+           contains(github.event.comment.body, 'review:') || contains(github.event.comment.body, 'direction:'))) ||
+         ((github.event_name == 'pull_request_review' || github.event_name == 'pull_request_review_comment') &&
+          startsWith(github.event.pull_request.head.ref, 'epic/')))) ||
       ((github.event_name == 'issues' || github.event_name == 'pull_request_target') &&
         github.event.label.name == 'needs-human')
     runs-on: ubuntu-latest
@@ -48,22 +51,23 @@ jobs:
                 core.notice(`/resume ignored: ${payload.comment.user.login} is not ${human}`);
                 return;
               }
-              if (!/(?:\/resume\b|\/rework\b|review:\s*changes\b|^\s*direction:\s*(?:ok|changes)\b)/im.test(payload.comment.body || '')) return;
+              if (!/^\s*(?:\/resume\b|\/rework\b|review:\s*changes\b|direction:\s*(?:ok|changes)\b)/im.test(payload.comment.body || '')) return;
               number = payload.issue.number;
               isPr = Boolean(payload.issue.pull_request);
               fromComment = true;
-              wantChanges = /(?:\/rework\b|review:\s*changes\b)/im.test(payload.comment.body || '');
+              wantChanges = /^\s*(?:\/rework\b|review:\s*changes\b)/im.test(payload.comment.body || '');
             } else if (event === 'pull_request_review') {
               if (payload.review.user.login !== human) {
                 core.notice(`review ignored: ${payload.review.user.login} is not ${human}`);
                 return;
               }
               if (!String(payload.pull_request.head.ref || '').startsWith('epic/')) return;
+              if (payload.review.state === 'approved') return;
               number = payload.pull_request.number;
               isPr = true;
               epicPr = true;
               fromComment = true;
-              wantChanges = payload.review.state === 'changes'
+              wantChanges = ['changes', 'changes_requested'].includes(payload.review.state)
                 || /review:\s*changes\b/im.test(payload.review.body || '');
             } else if (event === 'pull_request_review_comment') {
               if (payload.comment.user.login !== human) {
@@ -75,7 +79,7 @@ jobs:
               isPr = true;
               epicPr = true;
               fromComment = true;
-              wantChanges = /(?:\/rework\b|review:\s*changes\b)/im.test(payload.comment.body || '');
+              wantChanges = /^\s*(?:\/rework\b|review:\s*changes\b)/im.test(payload.comment.body || '');
             } else if (event === 'pull_request_target') {
               number = payload.pull_request.number;
               isPr = true;
@@ -124,8 +128,6 @@ jobs:
               };
             }
 
-            const acted = [];
-
             async function resumeIssue(n, requireWaiting, changes) {
               const { state, labels } = await stateOf(n);
               if (state !== 'open') return;
@@ -155,7 +157,6 @@ jobs:
               await github.rest.issues.update({
                 owner, repo, issue_number: n, labels: next, assignees: [],
               });
-              acted.push(n);
               core.info(`resumed issue #${n}: ${next.join(', ')}`);
             }
 
@@ -167,7 +168,6 @@ jobs:
               await github.rest.issues.update({
                 owner, repo, issue_number: n, labels: next, assignees: [],
               });
-              acted.push(n);
               core.info(`resumed PR #${n}`);
             }
 
@@ -200,10 +200,3 @@ jobs:
 
             for (const n of linkedIssues) await resumeIssue(n, !epicPr, wantChanges);
             for (const n of linkedPrs) await resumePr(n, true);
-
-            if (event === 'issue_comment' && acted.length > 0) {
-              await github.rest.issues.createComment({
-                owner, repo, issue_number: number,
-                body: `@${human} — принял возврат, продолжаю пайплайн. Снято: ${acted.map((n) => `#${n}`).join(', ')}.`,
-              });
-            }

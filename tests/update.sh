@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export OPENPIPELINE_SOURCE="$work/template"
+dest="$work/my project"
+git init -q -b main "$OPENPIPELINE_SOURCE"
+cp -R OpenPipeline .github .gitignore install.sh pipeline.config.json "$OPENPIPELINE_SOURCE/"
+publish() {
+  git -C "$OPENPIPELINE_SOURCE" add .
+  git -C "$OPENPIPELINE_SOURCE" -c user.name=test -c user.email=test@example.org commit -qm template
+}
+publish
+git init -q -b main "$dest"
+mkdir -p "$dest/src" "$dest/.github/workflows"
+echo custom > "$dest/.github/workflows/ci.yml"
+echo local > "$dest/AGENTS.md"
+cd "$dest/src"
+bash "$OPENPIPELINE_SOURCE/OpenPipeline/update.sh" --human tester --all-harnesses --git-rules project
+cd "$dest"
+test -x OpenPipeline/pipeline
+test ! -e agents
+test ! -e OpenPipeline/.git
+test ! -e .github/workflows/template-ci.yml
+grep -q 'OpenPipeline/author/skills/author/SKILL.md' .claude/skills/author/SKILL.md
+grep -q 'git.project.md' OpenPipeline/rules/git.md
+echo mine > OpenPipeline/rules/git.project.md
+echo mine >> OpenPipeline/rules/lessons.md
+cp pipeline.config.json "$work/config"
+echo new >> "$OPENPIPELINE_SOURCE/OpenPipeline/README.md"
+echo upstream >> "$OPENPIPELINE_SOURCE/OpenPipeline/rules/lessons.md"
+echo '# new' >> "$OPENPIPELINE_SOURCE/.github/workflows/claims.yml"
+publish
+OpenPipeline/pipeline update
+grep -qx new OpenPipeline/README.md
+grep -qx '# new' .github/workflows/claims.yml
+grep -qx mine OpenPipeline/rules/git.project.md
+grep -qx mine OpenPipeline/rules/lessons.md
+grep -qx local AGENTS.md
+grep -qx custom .github/workflows/ci.yml
+cmp pipeline.config.json "$work/config"
+git add .
+OpenPipeline/pipeline update
+git diff --exit-code
+echo 'update tests passed'
