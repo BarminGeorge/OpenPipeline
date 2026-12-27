@@ -36,6 +36,7 @@ case "$cmd" in
     fi
     ;;
   webhooks)
+    [[ -z "$FAKE_ORCA_OFFLINE" ]] || { echo '{"ok":false}'; exit 1; }
     printf '{"ok":true,"result":{"hooks":[]}}\n'
     ;;
   automations)
@@ -45,15 +46,16 @@ case "$cmd" in
         jq -n --argjson a "$(cat "$STATE")" '{ok:true,result:{automations:$a}}'
         ;;
       create)
+        bot=$(value --bot "$@")
         name=$(value --name "$@")
         prompt=$(value --prompt "$@")
         on=$(value --on "$@")
         trigger=$(value --trigger "$@")
         precheck=$(value --precheck "$@")
         id="auto-$(( $(jq 'length' "$STATE") + 1 ))"
-        jq --arg id "$id" --arg name "$name" --arg prompt "$prompt" \
+        jq --arg id "$id" --arg bot "$bot" --arg name "$name" --arg prompt "$prompt" \
           --arg on "$on" --arg trigger "$trigger" --arg precheck "$precheck" \
-          '. + [{id:$id, name:$name, prompt:$prompt, on:$on, trigger:$trigger, precheck:$precheck}]' \
+          '. + [{id:$id, botName:$bot, name:$name, prompt:$prompt, on:$on, trigger:$trigger, precheck:$precheck}]' \
           "$STATE" >"$STATE.tmp" && mv "$STATE.tmp" "$STATE"
         printf 'automation create %s\n' "$name" >>"$ACTIONS.tmp"
         jq -n --arg id "$id" '{ok:true,result:{automation:{id:$id}}}'

@@ -9,7 +9,7 @@
 #   bash install.sh --target ../my-project --no-orca
 #   bash install.sh --target ../my-project --all-harnesses
 #   bash install.sh --target ../my-project --claude --codex --antigravity
-#   bash install.sh --target ../my-project --non-interactive --force --orca --webhook-url URL
+#   bash install.sh --target ../my-project --non-interactive --force --orca --bot pipeline --webhook-url URL --test-chain
 
 set -eo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -490,7 +490,7 @@ setup_orca() {
   local non_interactive="$1" webhook="$2"
   local pipeline="$TARGET/OpenPipeline/pipeline"
   [[ -f "$pipeline" ]] || return 0
-  local -a args=(orca setup)
+  local -a args=(orca setup "${orca_args[@]}")
   [[ -n "$webhook" ]] && args+=(--webhook-url "$webhook")
   [[ "$non_interactive" == 1 ]] && args+=(--no-input)
   (cd "$TARGET" && bash "$pipeline" "${args[@]}")
@@ -569,11 +569,12 @@ main() {
   command -v jq >/dev/null 2>&1 || die "нужен jq (https://jqlang.github.io/jq/)"
   local target="" update=0 existing=0
   PROJECT=""; HUMAN=""; BRANCH=""; TEMP_SLUG="" git_rules="default"
+  local -a orca_args=()
   local force=0 non_interactive=0 orca_mode="" webhook_url=""
   local claude=0 codex=0 opencode=1 antigravity=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --update) update=1; non_interactive=1; orca_mode=off; shift ;;
+      --update) update=1; non_interactive=1; shift ;;
       --target) target="$2"; shift 2 ;;
       --project) PROJECT="$2"; shift 2 ;;
       --human) HUMAN="$2"; shift 2 ;;
@@ -582,7 +583,9 @@ main() {
       --git-rules) git_rules="$2"; shift 2 ;;
       --orca) orca_mode=on; shift ;;
       --no-orca) orca_mode=off; shift ;;
-      --webhook-url) webhook_url="$2"; shift 2 ;;
+      --bot|--test-issue|--timeout) [[ -n "${2:-}" ]] || die "$1: нужно значение"; orca_args+=("$1" "$2"); shift 2 ;;
+      --test-chain|--skip-test) orca_args+=("$1"); shift ;;
+      --webhook-url) [[ -n "${2:-}" ]] || die "$1: нужно значение"; webhook_url="$2"; shift 2 ;;
       --claude) claude=1; shift ;;
       --codex) codex=1; shift ;;
       --opencode) opencode=1; shift ;;
@@ -674,18 +677,9 @@ main() {
     printf 'Укажите human в pipeline.config.json.\n' >&2
   fi
   if [[ "$orca_mode" != off ]]; then
-    local run_orca=0
-    if [[ "$orca_mode" == on ]]; then
-      run_orca=1
-    elif [[ "$non_interactive" != 1 ]] \
-        && (cd "$TARGET" && bash "$TARGET/OpenPipeline/pipeline" orca check >/dev/null 2>&1); then
-      run_orca=1
-    fi
-    if [[ "$run_orca" == 1 ]]; then
-      if ! setup_orca "$non_interactive" "$webhook_url"; then
-        printf 'Orca: настройка не завершена — проект установлен, но боты/webhook не подключены. Повтори: OpenPipeline/pipeline orca setup.\n' >&2
-      fi
-    else
+    if [[ "$orca_mode" == on || "$non_interactive" != 1 ]]; then
+      setup_orca "$non_interactive" "$webhook_url" || true
+    elif [[ "$update" != 1 ]]; then
       printf 'Orca: пропущено — настрой вручную по OpenPipeline/harness/orca.md.\n'
     fi
   fi

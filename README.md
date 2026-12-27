@@ -60,6 +60,10 @@ OpenPipeline/pipeline optimize --last
 
 [Что записывается, когда отправляется комментарий и как отключить мониторинг](OpenPipeline/monitoring.md). Для подключения расписания к существующей Orca после обновления выполни `bash OpenPipeline/pipeline orca setup`.
 
+## Автонастройка Orca
+
+Для установленного проекта запусти `bash OpenPipeline/pipeline orca setup --bot pipeline`. При первой установке из локальной копии можно сразу выполнить `bash install.sh --target ../my-project --orca --bot pipeline`. Для каждого проекта выбери отдельное имя бота. [Инструкция по созданию бота, подключению webhook и проверке цепочки](OpenPipeline/harness/orca.md).
+
 ## Установка из локальной копии
 
 ```bash

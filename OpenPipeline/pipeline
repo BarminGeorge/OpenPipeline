@@ -63,7 +63,7 @@ OpenPipeline
   epic-watch --issue <N> | --epic <N>
 
 Orca:
-  orca check                      проверить CLI, версию и запуск
+  orca check [--bot NAME]         проверить CLI, runtime, бота и Cloud
   orca setup [--bot NAME] [--webhook-url URL] [--webhook-secret SECRET]
              [--test-issue N|--test-chain] [--skip-test] [--no-input]
                                   webhook, router и расписание sweep
@@ -3163,19 +3163,6 @@ version_ge() {
   return 0
 }
 
-orca_error() {
-  local out="$1" message
-  message=$(jq -r '.error.message // empty' <<<"$out" 2>/dev/null | head -n1) || true
-  [[ -z "$message" ]] && message=$(printf '%s' "$out" | head -n1)
-  printf '%s\n' "$message"
-}
-
-redact() {
-  local text="$1" secret="${2:-}"
-  [[ -n "$secret" ]] && text="${text//"$secret"/<webhook>}"
-  printf '%s' "$text" | tr '\n' ' ' | cut -c1-240
-}
-
 clipboard_read() {
   if command -v powershell.exe >/dev/null 2>&1; then
     powershell.exe -NoProfile -Command "Get-Clipboard -Raw" 2>/dev/null | tr -d '\r'
@@ -3191,6 +3178,7 @@ clipboard_read() {
 }
 
 orca_probe() {
+  unset ORCA_ENVIRONMENT ORCA_PAIRING_CODE
   ORCA_BIN=$(orca_cli) || { say "Orca CLI не найден: установи Orca и запусти его."; return 1; }
   ORCA_VERSION=$("$ORCA_BIN" --version 2>/dev/null \
     | sed -nE 's/^[^0-9]*([0-9]+(\.[0-9]+)+).*/\1/p' | head -n1)
@@ -3206,16 +3194,40 @@ orca_probe() {
   return 0
 }
 
-orca_bot_exists() {
-  local bot="$1" list
-  list=$("$ORCA_BIN" bot list --json 2>/dev/null) || return 1
-  jq -e --arg b "$bot" '(.result.bots // []) | any(.name == $b)' >/dev/null 2>&1 <<<"$list"
+orca_select_bot() {
+  local list matches
+  list=$("$ORCA_BIN" bot list --json 2>/dev/null) &&
+    matches=$(jq -ce --arg name "$1" 'select(.ok==true and (.result.bots|type=="array")) |
+      [.result.bots[] | select(.name==$name)]' <<<"$list") || {
+    say "Orca: список ботов недоступен. Проверь подключение."; return 2; }
+  [[ "$matches" != '[]' ]] || return 1
+  [[ $(jq length <<<"$matches") == 1 ]] || { say "Orca: несколько ботов с именем $1. Укажи уникальное имя."; return 2; }
+  ORCA_BOT_ID=$(jq -r '.[0].id // .[0].botId // empty' <<<"$matches")
+  ORCA_BOT_COUNT=$(jq '.result.bots|length' <<<"$list")
 }
 
-automation_id() {
-  local name="$1" list
-  list=$("$ORCA_BIN" automations list --json 2>/dev/null) || return 1
-  jq -r --arg n "$name" '(.result.automations // [])[] | select(.name == $n) | .id' <<<"$list" | head -n1
+orca_cloud_check() {
+  "$ORCA_BIN" webhooks list --bot "$1" --json 2>/dev/null | jq -e '.ok==true' >/dev/null 2>&1 ||
+    { say "Orca Cloud недоступен: войди в Orca и проверь бота $1."; return 1; }
+}
+
+# Read all three IDs before changing anything. Names are shared across projects.
+orca_inventory() {
+  local list
+  list=$("$ORCA_BIN" automations list --json 2>/dev/null) &&
+    ORCA_IDS=$(jq -ce --arg bot "$ORCA_BOT" --arg id "$ORCA_BOT_ID" --arg repo "$1" --argjson count "$ORCA_BOT_COUNT" '
+      select(.ok==true and (.result.automations|type=="array")) |
+      reduce (.result.automations[] | select(.name|IN("pipeline: router","pipeline: sweep","pipeline: optimizer"))) as $a
+      ({}; ($a.botId // $a.bot.id? // "") as $bid | ($a.botName // $a.bot.name? // "") as $name |
+        if (if $bid!="" and $id!="" then $bid==$id
+            elif $name!="" then $name==$bot
+            elif $count==1 then true else error("unknown bot") end)
+        then if .[$a.name]!=null or ($a.id|not) then error("ambiguous automation")
+          elif $a.name=="pipeline: router" and (($a.prompt // "") | contains("Репозиторий: ") and (contains("Репозиторий: "+$repo+",")|not))
+          then error("wrong repo")
+          else .[$a.name]=$a.id end
+        else . end)' <<<"$list" 2>/dev/null) ||
+    { say "Orca: проверь список автоматизаций, дубли имён и привязку бота к проекту. Для другого проекта выбери отдельного бота (--bot)."; return 1; }
 }
 
 role_model_spec() {
@@ -3278,6 +3290,7 @@ router_prompt() {
   printf '%s\n' \
     "Ты pipeline router OpenPipeline. Событие GitHub issues: action, label и номер issue возьми из события (body.action, body.label.name, body.issue.number). Репозиторий: $slug, рабочая папка $root." \
     "Проверь репозиторий до любых действий. Если он не $slug или событие не closed и не labeled со state:*, сразу выйди." \
+    "Для тестового issue с заголовком, начинающимся на chore: проверка цепочки Orca, при state:ready запусти author только для bash OpenPipeline/pipeline claim <N> --role author и остановись. Не создавай ветку, PR или коммит. При закрытии такого теста ничего не запускай." \
     "Для следующих событий выполни указанные команды и заверши сессию:" \
     "- label=state:approved -> bash OpenPipeline/pipeline merge --issue <N>" \
     "- action=closed -> bash OpenPipeline/pipeline epic-watch --issue <N>; bash OpenPipeline/pipeline sweep --apply$sweep_args" \
@@ -3298,7 +3311,7 @@ router_prompt() {
 orca_upsert_automation() {
   local name="$1" prompt="$2" on="${3:-}" trigger="${4:-}" precheck="${5:-}"
   local id out
-  id=$(automation_id "$name") || true
+  id=$(jq -r --arg name "$name" '.[$name] // empty' <<<"$ORCA_IDS") || return 1
   if [[ -n "$id" ]]; then
     local -a args=(automations edit "$id" --prompt "$prompt" --runs-in new --results-to none)
     if [[ -n "$on" ]]; then
@@ -3310,8 +3323,8 @@ orca_upsert_automation() {
       [[ -z "$on" ]] && args+=(--on none)
     fi
     [[ -n "$precheck" ]] && args+=(--precheck "$precheck" --precheck-timeout 120)
-    if ! out=$("$ORCA_BIN" "${args[@]}" --json 2>&1); then
-      say "Orca: не удалось обновить \"$name\": $(orca_error "$out")"; return 1
+    if ! out=$("$ORCA_BIN" "${args[@]}" --json 2>/dev/null) || ! jq -e '.ok==true' >/dev/null 2>&1 <<<"$out"; then
+      say "Orca: не удалось обновить \"$name\""; return 1
     fi
     printf '%s обновлена\n' "$name"
   else
@@ -3319,51 +3332,40 @@ orca_upsert_automation() {
     [[ -n "$on" ]] && args+=(--on "$on")
     [[ -n "$trigger" ]] && args+=(--trigger "$trigger")
     [[ -n "$precheck" ]] && args+=(--precheck "$precheck" --precheck-timeout 120)
-    if ! out=$("$ORCA_BIN" "${args[@]}" --json 2>&1); then
-      say "Orca: не удалось создать \"$name\": $(orca_error "$out")"; return 1
+    if ! out=$("$ORCA_BIN" "${args[@]}" --json 2>/dev/null) || ! jq -e '.ok==true' >/dev/null 2>&1 <<<"$out"; then
+      say "Orca: не удалось создать \"$name\""; return 1
     fi
     printf '%s создана\n' "$name"
   fi
 }
 
 orca_sync_hook() {
-  local url="$1" secret="${2:-}" slug rows id=""
-  slug=$(api_repo) || true
-  [[ -n "$slug" ]] || { say "GitHub: не удалось определить репозиторий."; return 1; }
-  if ! rows=$(gh api --paginate "repos/$slug/hooks?per_page=100" \
-      --jq '.[] | [.id, (.config.url // ""), ((.events // []) | join(","))] | @tsv' 2>/dev/null); then
-    say "GitHub: не удалось прочитать hooks; нужен scope repo."; return 1
-  fi
+  local url="$1" secret="$2" slug="$3" rows="$4" id=""
   local hook url_check _events
   while IFS=$'\t' read -r hook url_check _events; do
     [[ -z "$hook" ]] && continue
     if [[ "$url_check" == "$url" ]]; then id="$hook"; break; fi
   done <<<"$rows"
 
-  local -a config=(-F "config[url]=$url" -f 'config[content_type]=json')
+  local -a config=(-f "config[url]=$url" -f 'config[content_type]=json')
   [[ -n "$secret" ]] && config+=(-f "config[secret]=$secret")
 
   local -a event_args=(-f 'events[]=issues')
   if [[ -n "$id" ]]; then
-    local err; err=$(mktemp)
     if gh api -X PATCH "repos/$slug/hooks/$id" -F active=true "${event_args[@]}" \
-        "${config[@]}" >/dev/null 2>"$err"; then
+        "${config[@]}" >/dev/null 2>&1; then
       printf 'webhook:         обновлён hook %s\n' "$id"
-      rm -f "$err"; return 0
+      return 0
     fi
-    say "GitHub: не удалось обновить hook $id: $(redact "$(cat "$err")" "$url")"
-    rm -f "$err"; return 1
+    say "GitHub: не удалось обновить hook $id. Проверь права на webhooks."; return 1
   fi
 
-  local err; err=$(mktemp)
   if id=$(gh api -X POST "repos/$slug/hooks" -f name=web -F active=true \
-      "${event_args[@]}" "${config[@]}" \
-      --jq '.id' 2>"$err"); then
+      "${event_args[@]}" "${config[@]}" --jq '.id' 2>/dev/null) && [[ "$id" =~ ^[0-9]+$ ]]; then
     printf 'webhook:         создан hook %s\n' "$id"
-    rm -f "$err"; return 0
+    return 0
   fi
-  say "GitHub: не удалось создать hook: $(redact "$(cat "$err")" "$url")"
-  rm -f "$err"; return 1
+  say "GitHub: не удалось создать hook. Проверь права на webhooks."; return 1
 }
 
 orca_test_issue_body() {
@@ -3378,7 +3380,7 @@ orca_test_issue_body() {
 
 ### Scope
 
-- docs/
+- .openpipeline-orca-smoke
 
 ### Non-goals
 
@@ -3394,78 +3396,83 @@ none — проверка инфраструктуры
 
 ### Verify
 
-bash tests/run.sh
+git rev-parse --is-inside-work-tree
 EOF
 }
 
-orca_chain_test() {
-  local issue="$1" timeout="$2" created=0 url number labels claim waited=0
-  local -a restore=()
-  if [[ -z "$issue" ]]; then
-    if ! url=$(gh issue create \
-        --title "chore: проверка цепочки Orca $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-        --body "$(orca_test_issue_body)" --label state:ready "${REPO_ARGS[@]}" 2>/dev/null); then
-      say "Цепочка: не удалось создать тестовый issue."; return 1
-    fi
-    number="${url##*/}"; created=1
+orca_chain_test() (
+  local number="$1" timeout="$2" created=0 url before="" current="" claim="" deadline me
+  local -a start=(--add-label state:ready) cleanup=(--remove-label state:ready)
+  if [[ -z "$number" ]]; then
+    url=$(gh issue create --title "chore: проверка цепочки Orca $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      --body "$(orca_test_issue_body)" "${REPO_ARGS[@]}" 2>/dev/null) ||
+      { say "Цепочка: не удалось создать тестовый issue."; return 1; }
+    number="${url##*/}"
+    [[ "$number" =~ ^[1-9][0-9]*$ ]] || return 1
+    created=1
   else
-    number="$issue"
-    labels=$(gh issue view "$number" --json labels --jq '.labels[].name' "${REPO_ARGS[@]}" 2>/dev/null) || {
-      say "Цепочка: issue #$number не найден."; return 1; }
-    if grep -q '^claim:' <<<"$labels"; then
-      say "Цепочка: #$number уже с claim, возьми другой issue."; return 1
+    before=$(gh issue view "$number" --json labels,assignees,state "${REPO_ARGS[@]}" 2>/dev/null) ||
+      { say "Цепочка: issue #$number не найден."; return 1; }
+    if ! jq -e '.state=="OPEN" and all(.labels[]?.name;
+        (startswith("claim:") or .=="needs-human" or (startswith("state:") and .!="state:triage")) | not)' >/dev/null <<<"$before"; then
+      say "Цепочка: нужен свободный тестовый issue без состояния или в state:triage."; return 1
     fi
-    local state_label
-    while IFS= read -r state_label; do
-      [[ "$state_label" == state:* && "$state_label" != state:ready ]] && restore+=("$state_label")
-    done <<<"$labels"
-    gh issue edit "$number" --add-label state:ready --remove-label state:triage \
-      "${REPO_ARGS[@]}" >/dev/null 2>&1 || true
+    if jq -e 'any(.labels[]?; .name=="state:triage")' >/dev/null <<<"$before"; then
+      start+=(--remove-label state:triage)
+      cleanup+=(--add-label state:triage)
+    fi
   fi
 
-  while (( waited < timeout )); do
-    labels=$(gh issue view "$number" --json labels --jq '.labels[].name' "${REPO_ARGS[@]}" 2>/dev/null || true)
-    claim=$(grep -m1 '^claim:' <<<"$labels" || true)
-    [[ -n "$claim" ]] && break
-    sleep 5
-    waited=$((waited + 5))
+  # Send a separate labeled event even when GitHub only emitted opened on creation.
+  local started=0
+  finish_chain() {
+    local rc=$?
+    trap - EXIT INT TERM
+    if [[ "$started" == 1 ]]; then
+      if [[ "$claim" == claim:author ]]; then
+        cleanup+=(--remove-label claim:author)
+        me=$(gh api user --jq .login 2>/dev/null || true)
+        if [[ "$created" == 1 ]] || { [[ -n "$me" ]] && jq -e --arg me "$me" 'all(.assignees[]?; .login!=$me)' <<<"$before" >/dev/null; }; then
+          cleanup+=(--remove-assignee @me)
+        fi
+      fi
+      gh issue edit "$number" "${cleanup[@]}" "${REPO_ARGS[@]}" >/dev/null 2>&1 ||
+        { say "Цепочка: проверь тестовые метки #$number, очистка не удалась."; rc=1; }
+    fi
+    if [[ "$created" == 1 ]]; then
+      gh issue close "$number" "${REPO_ARGS[@]}" >/dev/null 2>&1 ||
+        { say "Цепочка: не удалось закрыть тестовый issue #$number."; rc=1; }
+    fi
+    exit "$rc"
+  }
+  trap finish_chain EXIT
+  trap 'exit 130' INT TERM
+  gh issue edit "$number" "${start[@]}" "${REPO_ARGS[@]}" >/dev/null 2>&1 ||
+    { say "Цепочка: не удалось поставить state:ready на #$number."; return 1; }
+  started=1
+  deadline=$((SECONDS + timeout))
+  while :; do
+    current=$(gh issue view "$number" --json labels --jq '.labels[].name' "${REPO_ARGS[@]}" 2>/dev/null) ||
+      { say "Цепочка: не удалось прочитать метки #$number."; return 1; }
+    claim=$(grep -m1 '^claim:' <<<"$current" || true)
+    [[ -z "$claim" ]] || break
+    local left=$((deadline - SECONDS))
+    ((left > 0)) || break
+    sleep "$((left < 5 ? left : 5))"
   done
-
-  if [[ -n "$claim" ]]; then
-    printf 'цепочка:         %s на #%s\n' "$claim" "$number"
-  else
-    say "Цепочка: claim не появился за ${timeout}с. Проверь бота и webhook."
+  if [[ "$claim" != claim:author ]]; then
+    say "Цепочка: нет claim:author на #$number. Проверь бота и webhook."; return 1
   fi
-
-  local -a remove=()
-  local label
-  while IFS= read -r label; do
-    case "$label" in state:ready|claim:*) remove+=(--remove-label "$label") ;; esac
-  done <<<"$labels"
-  local obj; obj=$(gh issue view "$number" --json assignees "${REPO_ARGS[@]}" 2>/dev/null || true)
-  local login
-  while IFS= read -r login; do
-    [[ -n "$login" ]] && remove+=(--remove-assignee "$login")
-  done <<<"$(remove_assignees "$obj")"
-  [[ ${#remove[@]} -gt 0 ]] && gh issue edit "$number" "${remove[@]}" "${REPO_ARGS[@]}" >/dev/null 2>&1 || true
-  if [[ "$created" == 1 ]]; then
-    gh issue close "$number" "${REPO_ARGS[@]}" >/dev/null 2>&1 || true
-  else
-    local -a back=()
-    if ((${#restore[@]})); then
-      local s
-      for s in "${restore[@]}"; do back+=(--add-label "$s"); done
-    else
-      back+=(--add-label state:triage)
-    fi
-    gh issue edit "$number" "${back[@]}" "${REPO_ARGS[@]}" >/dev/null 2>&1 || true
-  fi
-  [[ -n "$claim" ]]
-}
+  printf 'цепочка:         %s на #%s\n' "$claim" "$number"
+)
 
 cmd_orca_check() {
   orca_probe || return 1
-  say "orca: ok $ORCA_VERSION, CLI $ORCA_BIN"
+  local bot=pipeline
+  if [[ "$1" == --bot ]]; then bot=$2; fi
+  orca_select_bot "$bot" || { say "Orca: проверь бота $bot."; return 1; }
+  orca_cloud_check "$bot" || return 1
+  say "orca: ok $ORCA_VERSION, бот $bot"
 }
 
 cmd_orca() {
@@ -3483,6 +3490,10 @@ cmd_orca_setup() {
   local test_issue="" skip_test=0 no_input=0 timeout=180 test_chain=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --bot|--webhook-url|--webhook-secret|--test-issue|--timeout|--repo)
+        [[ -n "${2:-}" && "$2" != --* ]] || die "orca setup: нужно значение $1" ;;
+    esac
+    case "$1" in
       --bot) bot="$2"; shift 2 ;;
       --webhook-url) webhook_url="$2"; shift 2 ;;
       --webhook-secret) webhook_secret="$2"; shift 2 ;;
@@ -3492,30 +3503,32 @@ cmd_orca_setup() {
       --no-input) no_input=1; shift ;;
       --timeout) timeout="$2"; shift 2 ;;
       --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
-      *) shift ;;
+      *) die "orca setup: неизвестный параметр" ;;
     esac
   done
-  [[ "$timeout" =~ ^[0-9]+$ ]] || die "--timeout: нужно целое число секунд."
+  [[ -z "$test_issue" || "$test_issue" =~ ^[1-9][0-9]*$ ]] || die "--test-issue: нужен номер."
+  (( skip_test + test_chain <= 1 )) && [[ -z "$test_issue" || ( "$skip_test" == 0 && "$test_chain" == 0 ) ]] ||
+    die "Выбери один режим проверки цепочки."
+  [[ "$timeout" =~ ^(0|[1-9][0-9]{0,5})$ ]] || die "--timeout: нужно целое число секунд."
   ORCA_BOT="$bot"
   orca_probe || return 1
 
-  if ! orca_bot_exists "$bot"; then
+  local selected=0
+  orca_select_bot "$bot" || selected=$?
+  [[ "$selected" != 2 ]] || return 1
+  if [[ "$selected" == 1 ]]; then
     local slug; slug=$(api_repo) || slug="<owner/repo>"
     say "Orca → Новый бот: имя $bot, назначение \"OpenPipeline worker: роли пайплайна по меткам GitHub\", проект $slug, агент opencode."
     if [[ "$no_input" != 1 ]]; then
       printf 'Создай бота и нажми Enter. ' >&2
-      read -r _ || true
+      read -r _ || return 1
+    else
+      return 1
     fi
-    orca_bot_exists "$bot" || { say "Бот $bot не найден: создай его в Orca и повтори."; return 1; }
+    orca_select_bot "$bot" || { say "Бот $bot не найден: создай его в Orca и повтори."; return 1; }
   fi
+  orca_cloud_check "$bot" || return 1
   say "orca: ok $ORCA_VERSION, бот $bot"
-
-  local hooks
-  if ! hooks=$("$ORCA_BIN" webhooks list --bot "$bot" --json 2>&1) \
-      || ! jq -e '.ok == true' >/dev/null 2>&1 <<<"$hooks"; then
-    say "Orca Cloud недоступен: войди в Orca и проверь бота $bot."
-    return 1
-  fi
 
   local slug root
   slug=$(api_repo) || true
@@ -3528,13 +3541,22 @@ cmd_orca_setup() {
   if [[ -z "$webhook_url" && "$no_input" == 1 ]]; then
     say "Webhook URL не передан: запусти setup с --webhook-url."; return 1
   fi
+  if [[ -n "$webhook_url" && ! "$webhook_url" =~ ^https://[^[:space:]]+$ ]]; then
+    say "Webhook URL: нужен HTTPS."; return 1
+  fi
+  orca_inventory "$slug" || return 1
+  local rows
+  if ! rows=$(gh api --paginate "repos/$slug/hooks?per_page=100" \
+      --jq '.[] | [.id, (.config.url // ""), ((.events // []) | join(","))] | @tsv' 2>/dev/null); then
+    say "GitHub: не удалось прочитать webhooks. Проверь доступ к настройкам репозитория."; return 1
+  fi
   if ! orca_upsert_automation "$ORCA_ROUTER" "$(router_prompt "$slug" "$root")" "$ORCA_ROUTER_ON"; then
     return 1
   fi
 
   if [[ -z "$webhook_url" ]]; then
     printf 'Нажми Copy URL на карточке \"%s\" в Orca и Enter. ' "$ORCA_ROUTER" >&2
-    read -r _ || true
+    read -r _ || { say "Для настройки webhook нужен Copy URL."; return 1; }
     webhook_url=$(clipboard_read | tr -d '\r\n')
   fi
   if [[ ! "$webhook_url" =~ ^https://[^[:space:]]+$ ]]; then
@@ -3543,7 +3565,16 @@ cmd_orca_setup() {
   if [[ -z "$webhook_secret" ]]; then
     say "webhook: секрет не задан — URL остаётся единственной защитой. Добавь --webhook-secret."
   fi
-  orca_sync_hook "$webhook_url" "$webhook_secret" || return 1
+  orca_sync_hook "$webhook_url" "$webhook_secret" "$slug" "$rows" || return 1
+  # Only create missing labels. Preserve local names, colours and descriptions.
+  local names name color desc
+  names=$(gh label list --limit 1000 --json name --jq '.[].name' "${REPO_ARGS[@]}" 2>/dev/null) ||
+    { say "GitHub: не удалось проверить метки."; return 1; }
+  while IFS=$'\t' read -r name color desc; do
+    grep -Fxq -- "$name" <<<"$names" && continue
+    gh label create "$name" --color "$color" --description "$desc" "${REPO_ARGS[@]}" >/dev/null 2>&1 ||
+      { say "GitHub: не удалось добавить метку $name."; return 1; }
+  done < <(jq -r '.[] | [.name,.color,(.description // "")] | @tsv' "$PIPELINE_ROOT/.github/labels.json")
 
   local sweep_args; sweep_args=$(sweep_cli_args)
   if ! orca_upsert_automation "$ORCA_SWEEP" "bash OpenPipeline/pipeline sweep --apply$sweep_args" "" \
@@ -3561,6 +3592,11 @@ cmd_orca_setup() {
   if [[ "$skip_test" == 1 ]]; then
     say "Цепочка: проверка пропущена (--skip-test)."
     return 0
+  fi
+  if [[ -z "$test_issue" && "$test_chain" != 1 && "$no_input" != 1 ]]; then
+    local answer
+    printf 'Создать временный issue и запустить author для проверки? [Y/n] ' >&2
+    if read -r answer && [[ "$answer" =~ ^([YyДд]|yes|да)?$ ]]; then test_chain=1; fi
   fi
   if [[ -z "$test_issue" && "$test_chain" != 1 ]]; then
     say "Цепочка: пропущена — передай --test-issue N или --test-chain, чтобы запустить реальную роль."

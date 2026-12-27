@@ -940,6 +940,7 @@ ODIR="$SMOKE/orca"
 mkdir -p "$ODIR"
 printf '[]\n' >"$ODIR/automations.json"
 printf '[]\n' >"$SFIX/hooks.json"
+cp .github/labels.json "$SFIX/labels-remote.json"
 cp tests/fake-orca "$SMOKE/bin/orca"
 chmod +x "$SMOKE/bin/orca"
 WEBHOOK="https://orca.example/hooks/test-secret"
@@ -1022,6 +1023,43 @@ if FAKE_GH_DIR="$SFIX" FAKE_ORCA_DIR="$ODIR" FAKE_ORCA_VERSION=1.4.100 \
   bad "orca check should reject an old version"
 else ok; fi
 assert_contains "$(cat "$SMOKE/orca-old.out")" "старше" "orca old version"
+
+assert_contains "$(cat "$SFIX/actions")" "issue edit 700 --add-label state:ready" "dedicated labeled event"
+assert_contains "$(cat "$SFIX/actions")" "issue edit 700 --remove-label state:ready --remove-label claim:author" "chain cleaned"
+assert_contains "$ROUTER_PROMPT" "claim <N> --role author" "smoke author only claims"
+
+if FAKE_ORCA_OFFLINE=1 run_orca orca check >"$SMOKE/offline"; then bad "check accepts disconnected Cloud"; else ok; fi
+assert_contains "$(cat "$SMOKE/offline")" "Orca Cloud" "offline cloud diagnostic"
+if FAKE_HOOK_ERROR=1 run_orca orca setup --webhook-url "$WEBHOOK" --webhook-secret mockpass --skip-test >"$SMOKE/failed" 2>&1; then
+  bad "setup ignores GitHub hook error"
+else ok; fi
+if grep -Eq 'mockpass|test-secret' "$SMOKE/failed"; then bad "hook error exposed credentials"; else ok; fi
+
+printf '{"state":"OPEN","labels":[{"name":"state:triage"}],"assignees":[{"login":"owner"}]}\n' >"$SFIX/issue-701.json"
+if FAKE_ORCA_CLAIM=claim:reviewer run_orca orca setup --webhook-url "$WEBHOOK" --test-issue 701 --timeout 0 >"$SMOKE/wrong"; then
+  bad "wrong role accepted"
+else ok; fi
+assert_contains "$(cat "$SFIX/actions")" "issue edit 701 --remove-label state:ready --add-label state:triage" "restore triage on wrong claim"
+if grep -E 'issue edit 701 .*--remove-(assignee|label claim:reviewer)' "$SFIX/actions"; then bad "test removed foreign claim or assignee"; else ok; fi
+
+# A separate project with the same automation names must be left alone.
+printf '{"ok":true,"result":{"bots":[{"id":"a","name":"pipeline"},{"id":"b","name":"other"}]}}\n' >"$ODIR/two.json"
+printf '[{"id":"foreign","botId":"a","name":"pipeline: router","prompt":"untouched"}]\n' >"$ODIR/automations.json"
+jq 'map(select(.name!="state:ready"))' .github/labels.json >"$SFIX/labels-remote.json"
+ORCA_INST="$SMOKE/installed orca"
+FAKE_GH_DIR="$SFIX" FAKE_ORCA_DIR="$ODIR" FAKE_ORCA_BOTS="$ODIR/two.json" OPENPIPELINE_TRACE=true \
+  PATH="$SMOKE/bin:$PATH" bash install.sh --target "$ORCA_INST" --non-interactive --orca --bot other \
+  --webhook-url "$WEBHOOK" --test-chain --timeout 0 >"$SMOKE/install-orca.log" 2>&1
+assert_contains "$(cat "$SMOKE/install-orca.log")" "claim:author на #700" "install smoke chain"
+assert_contains "$(cat "$SFIX/actions")" "label create state:ready" "install missing label"
+assert_eq "untouched" "$(jq -r '.[]|select(.id=="foreign")|.prompt' "$ODIR/automations.json")" "unrelated router intact"
+assert_eq 3 "$(jq '[.[]|select(.botName=="other")]|length' "$ODIR/automations.json")" "all three automations assigned to chosen bot"
+if grep -rFq "$WEBHOOK" "$ORCA_INST" "$SMOKE/install-orca.log"; then bad "installed webhook URL"; else ok; fi
+FAKE_ORCA_BOTS="$ODIR/two.json" run_orca orca setup --bot other --webhook-url "$WEBHOOK" --skip-test >/dev/null
+assert_eq 4 "$(jq length "$ODIR/automations.json")" "second project repeat setup"
+if FAKE_ORCA_BOTS="$ODIR/two.json" run_orca orca setup --repo another/repo --bot other --webhook-url "$WEBHOOK" --skip-test >/dev/null; then
+  bad "router redirected to another project"
+else ok; fi
 
 INST="$SMOKE/install"
 bash install.sh --target "$INST" --non-interactive --force >"$SMOKE/install.out" 2>&1

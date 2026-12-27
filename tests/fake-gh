@@ -107,6 +107,10 @@ case "$cmd" in
           esac
         done
         printf 'issue edit %s\n' "$orig" >>"$DIR/actions"
+        if [[ "$orig" == *"--add-label state:ready"* && ( "$number" == 700 || -n "$FAKE_ORCA_CLAIM" ) ]]; then
+          jq --arg claim "${FAKE_ORCA_CLAIM:-claim:author}" '.labels=[{name:"state:ready"},{name:$claim}]' \
+            "$DIR/issue-$number.json" >"$DIR/chain.tmp" && mv "$DIR/chain.tmp" "$DIR/issue-$number.json"
+        fi
         ;;
       comment)
         orig="$*"
@@ -127,7 +131,7 @@ case "$cmd" in
         printf 'issue create\n' >>"$DIR/actions"
         jq -n '{id:700000, number:700, title:"chain test", body:"", url:"https://x/700",
           state:"OPEN", updatedAt:"2026-01-01T00:00:00Z",
-          labels:[{name:"state:ready"},{name:"claim:author"}], assignees:[],
+          labels:[], assignees:[],
           blockedBy:{nodes:[]}, parent:null, comments:[]}' >"$DIR/issue-700.json"
         printf 'https://x/700\n'
         ;;
@@ -259,6 +263,7 @@ case "$cmd" in
             if [[ -f "$DIR/hooks.json" ]]; then emit "$DIR/hooks.json"; else printf '[]\n'; fi
             ;;
           PATCH)
+            if [[ -n "$FAKE_HOOK_ERROR" ]]; then echo "$orig" >&2; exit 1; fi
             hook=$(sed -nE 's#.*repos/[^ ]+/hooks/([0-9]+).*#\1#p' <<<"$path")
             printf 'hook patch %s %s\n' "$hook" "$orig" >>"$DIR/actions"
             emit_json '{}'
