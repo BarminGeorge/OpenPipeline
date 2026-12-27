@@ -1,6 +1,6 @@
 ---
 name: fix
-description: Исправляет замечания ревью в PR: проверяет треды, правит в `Scope`, отвечает `fix: accepted/rejected`, пушит head-ветку. Используй, когда у PR есть `state:fix` или незакрытые замечания; роль fixer. Не используй, когда нет `state:fix` или это standalone PR без роли: сначала `pr-fix`.
+description: "Исправляет замечания ревью в PR: проверяет треды, правит в `Scope`, отвечает `fix: accepted/rejected`, пушит head-ветку. Используй, когда у PR есть `state:fix` или незакрытые замечания; роль fixer. Не используй, когда нет `state:fix` или это standalone PR без роли: сначала `pr-fix`."
 ---
 
 # Исправление
@@ -10,6 +10,15 @@ description: Исправляет замечания ревью в PR: пров�
 ## Claim
 
 `OpenPipeline/pipeline claim <N> --role fixer` (метка `claim:fixer`). Снимать не нужно: `stage` снимает claim со старым `state:*`.
+
+## Конфликт merge
+
+Если `state:fix` пришёл от merge bot (в issue комментарий `stage: fix — PR #...: конфликт с ...`), комментариев ревью может не быть — это штатный вход, не останавливайся.
+
+- `git fetch origin`, затем перебазируй head-ветку PR на `origin/<base>` (для ребёнка эпика базовая ветка — `epic/<N>-<slug>`, не `main`).
+- Разрешай конфликт только в своём `Scope`; генерируемые файлы пересоздавай скриптом, а не правь вручную. Конфликт вне `Scope` или неясно, что оставить — `OpenPipeline/pipeline pr-human <PR> --note "..."`.
+- Прогони `Verify` и `OpenPipeline/pipeline verify --issue <N>`; обнови секцию `Verify` в PR.
+- `git push --force-with-lease` в head-ветку PR и `OpenPipeline/pipeline stage <N> review` — reviewer проверит diff после rebase.
 
 ## Что сделать
 

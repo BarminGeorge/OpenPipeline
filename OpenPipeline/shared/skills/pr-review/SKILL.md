@@ -1,6 +1,6 @@
 ---
 name: pr-review
-description: Читает GitHub pull request: diff, SHA, обсуждения и треды, собирает замечания в чате. Используй, когда нужен разбор PR без публикации вердикта и без правок. Не используй, когда нужен вердикт и stage (`review`) или исправления (`pr-fix`).
+description: "Читает GitHub pull request: diff, SHA, обсуждения и треды, собирает замечания в чате. Используй, когда нужен разбор PR без публикации вердикта и без правок. Не используй, когда нужен вердикт и stage (`review`) или исправления (`pr-fix`)."
 ---
 
 1. Найди PR через [поиск PR](references/find-pr.md) и локальный `gh`.
@@ -10,6 +10,6 @@ description: Читает GitHub pull request: diff, SHA, обсуждения �
 
 ## Когда не использовать
 
-- Нужен `review: approve`/`changes` и stage — `review`.
+- Нужен вердикт `approve`/`changes` и stage — `review`.
 - Нужно исправить треды или запушить — `pr-fix`.
 - Нужно смержить PR — merge bot или человек.

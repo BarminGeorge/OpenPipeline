@@ -1,6 +1,6 @@
 ---
 name: task-authoring
-description: Пишет контракт задачи или эпика в GitHub Issues: Goal, Scope, Acceptance criteria, `Verify`, `Visual proof`, связи и Project. Используй, когда planner создаёт или правит issue. Не используй, когда нужна реализация (`author`) или ревью (`review`).
+description: "Пишет контракт задачи или эпика в GitHub Issues: Goal, Scope, Acceptance criteria, `Verify`, `Visual proof`, связи и Project. Используй, когда planner создаёт или правит issue. Не используй, когда нужна реализация (`author`) или ревью (`review`)."
 ---
 
 # Эпики, задачи и визуальная приёмка
@@ -57,6 +57,15 @@ description: Пишет контракт задачи или эпика в GitHu
 Rework (`state:rework`) — исключение: человек уже отказал, не переспрашивай; обнови эпик и заведи только недостающих детей, принятые не пересоздавай.
 
 Порядок: эпик → подзадачи → `OpenPipeline/pipeline children`/REST sub-issues; зависимости — `OpenPipeline/pipeline block <N> --by <номера>`. В теле этих полей нет.
+
+## Зависимости и параллелизм
+
+`blocked-by` — только реальная зависимость результата: без результата задачи-блокера нельзя выполнить или проверить эту. Порядок в списке, номер issue, `Priority`, `Wave` и «сначала сделаем одно» — не причина. У каждого ребра должна быть причина: «зависит от `<контракт/схема/API/файл>`». Нет причины — нет ребра.
+
+- Не выстраивай детей одной цепочкой. Нормальный граф — foundation → параллельные ветки → join: `#1 foundation → [#2, #3, #4] → #5 join`. Задача-лист зависит от foundation, а не от соседней задачи-листа; финальная проверка/каталог — join поверх всех листьев.
+- Пересечение `Scope` у **параллельных** задач (между ними нет пути по `blocked-by`) запрещено: `claim` и merge дадут конфликт. Вынеси общий файл/контракт в foundation-задачу, сузь `Scope` до собственного файла, сделай одну integration-задачу или объедини мелкие задачи. Если общий файл всё же делят несколько задач, свяжи их явной последовательностью `blocked-by` или сделай интеграцию.
+- Перед `state:ready` детей эпика запусти `OpenPipeline/pipeline plan-check <эпик>`. Для эпика от 6 задач линейная цепочка или критический путь больше 80% задач — ошибка; пересечение `Scope` у несвязанных задач — ошибка при любом размере эпика. Перестрой граф до публикации очереди.
+- Плохо: `#1 → #2 → #3 → … → #20` — 20 задач последовательно. Хорошо: `#1 foundation → [#2, #3, #4, #5] → #6 join`.
 
 ## Каркас тела задачи
 
@@ -141,7 +150,8 @@ visual — markdown-пруф финального состояния (скрин
 - `Scope` в бюджете: до трёх не-тестовых файлов и один модуль; непредвиденный выход объяснён в PR.
 - В Acceptance есть «что видно/в выводе» и «что не сломалось».
 - `Visual proof` начинается с `visual`, `none —` или `covered by epic #`; `none` честный.
-- Native parent и blocked-by выставлены.
+- Native parent и blocked-by выставлены; каждое ребро — реальная зависимость результата, а не порядок.
+- План эпика проходит `OpenPipeline/pipeline plan-check <эпик>`: нет линейной цепочки и пересечений Scope у параллельных задач.
 - `Verify` и сборка пруфа воспроизводятся по командам из issue.
 - В `Agent notes` есть ссылка на роль и правила.
 - Тип issue выставлен (`gh api -X PATCH repos/{owner}/{repo}/issues/<N> -f type=<Type>`); для `Visual` Acceptance отделяет направление от механики.
@@ -160,6 +170,7 @@ gh api -X PATCH "repos/{owner}/{repo}/issues/<N>" -f type=Feature
 child_id=$(gh api "repos/{owner}/{repo}/issues/<ребёнок>" --jq .id)
 gh api -X POST "repos/{owner}/{repo}/issues/<эпик>/sub_issues" -F sub_issue_id="$child_id"
 OpenPipeline/pipeline block <ребёнок> --by <блокер>,<блокер>
+OpenPipeline/pipeline plan-check <эпик>
 ```
 
 Метку вне `.github/labels.json` ставить нельзя. Готовую задачу отдай агенту: `OpenPipeline/pipeline promote <N>` выставит `state:ready`, снимет `state:triage` и синхронизирует Area. Если отдавать нельзя, человек ставит `needs-human` — промоут вернёт `state:triage`.

@@ -32,7 +32,10 @@ OpenPipeline
 Задачи:
   ready [--json]                  задачи, которые можно брать
   sweep [--check|--apply] [--json] [--min-age MINUTES]
+        [--max-launch N] [--max-writers N]
                                   переиграть текущие state:* без claim
+  plan-check <эпик> [--json] [--min-tasks N] [--max-chain-ratio PERCENT]
+                                  проверить граф зависимостей детей эпика
   show <N> [--json]               контракт задачи
   contract <N> [--json]           проверить обязательные поля контракта
   brief <N> [--role R] [--json]   компактный старт сессии: контракт, шаг, файлы
@@ -113,7 +116,7 @@ gh_graphql() {
   slug=$(repo_slug) || return 1
   [[ "$slug" == */* ]] || return 1
   owner="${slug%%/*}"; name="${slug#*/}"
-  gh api graphql -f owner="$owner" -f name="$name" "$@"
+  gh api graphql -f owner="$owner" -f repo="$name" "$@"
 }
 
 # GraphQL fragment shared by single-issue and bulk reads.
@@ -129,7 +132,7 @@ graphql_meta_to_json() {
 
 issue_meta() {
   local number="$1" query out
-  query="query(\$owner:String!,\$name:String!,\$number:Int!){repository(owner:\$owner,name:\$name){issue(number:\$number){$(issue_meta_fields)}}}"
+  query="query(\$owner:String!,\$repo:String!,\$number:Int!){repository(owner:\$owner,name:\$repo){issue(number:\$number){$(issue_meta_fields)}}}"
   out=$(gh_graphql -f query="$query" -F number="$number" \
     --jq '.data.repository.issue // {}' 2>/dev/null) || return 1
   graphql_meta_to_json <<<"$out"
@@ -141,7 +144,7 @@ add_issue_meta() {
   number=$(jq -r '.number // empty' <<<"$obj") || return 1
   [[ -n "$number" ]] || { printf '%s\n' "$obj"; return 0; }
   if ! meta=$(issue_meta "$number"); then
-    warn "issue #$number: не удалось прочитать parent/blockedBy/type через GraphQL"
+    warn "issue #$number: не удалось прочитать parent/blockedBy/type через GraphQL."
     return 1
   fi
   jq -c --argjson m "$meta" '
@@ -161,22 +164,25 @@ add_issue_meta_list() {
   REPO=$(repo_slug) || return 1
   fields=$(issue_meta_fields)
   for ((i = 0; i < total; i += chunk)); do
-    query='query($owner:String!,$name:String!){repository(owner:$owner,name:$name){'
+    query='query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){'
     for ((j = i; j < i + chunk && j < total; j++)); do
       number="${numbers[$j]}"
       query+=" i${number}: issue(number:${number}){$fields}"
     done
     query+='}}'
-    if ! meta=$(gh_graphql -f query="$query" --jq '.data.repository // {}' 2>/dev/null); then
-      warn "gh issue list: GraphQL не вернул parent/blockedBy/type"
+    if ! meta=$(gh_graphql -f query="$query" --jq '.data.repository // {}' 2>/dev/null) \
+      || ! jq -e 'type == "object" and (keys | length) > 0' >/dev/null 2>&1 <<<"$meta"; then
+      warn "gh issue list: GraphQL не вернул parent/blockedBy/type для страницы зависимостей."
       return 1
     fi
     data=$(jq -c --argjson m "$meta" '
       map(. as $issue
-        | ($m["i" + ($issue.number | tostring)] // $issue) as $extra
-        | .blockedBy = ($extra.blockedBy // {nodes:[]})
-        | .parent = ($extra.parent // null)
-        | .issueType = ($extra.issueType // null))' <<<"$data")
+        | ($m["i" + ($issue.number | tostring)]) as $extra
+        | if $extra == null then .
+          else .blockedBy = ($extra.blockedBy // {nodes:[]})
+            | .parent = ($extra.parent // null)
+            | .issueType = ($extra.issueType // null)
+          end)' <<<"$data") || return 1
   done
   printf '%s\n' "$data"
 }
@@ -227,30 +233,20 @@ remove_assignees() {
   jq -r '.assignees[]?.login' <<<"$issue_json"
 }
 
-# Comments from every open PR that closes/heads this issue. Reviewer leaves the
-# verdict on the PR; the pipeline reads both places so stage/status/show see it.
-PR_DISCUSSION='(.comments // []) + [.reviews[]? | select(.state != "PENDING" and .state != "DISMISSED")
-  | select((.body // "") | test("^review: (approve|changes)\\b"; "i"))
-  | {body:(.body | split("\n")[0]), createdAt:.submittedAt, author}]'
-
-pr_comments_json() {
-  local prs="$1" pr out='[]' extra
-  while IFS= read -r pr; do
-    [[ -z "$pr" ]] && continue
-    extra=$(gh pr view "$pr" --json comments,reviews --jq "$PR_DISCUSSION" "${REPO_ARGS[@]}" 2>/dev/null) || continue
-    out=$(jq -c --argjson a "$out" --argjson b "$extra" '$a + $b' <<<"{}")
-  done <<<"$prs"
-  printf '%s\n' "$out"
-}
-
+# Comments and GitHub reviews from every open PR that closes/heads this issue.
+# Reviewer leaves the verdict on the GitHub review; legacy review:* comments
+# stay as fallback so old PRs and stage/status/show keep working.
 load_task_with_prs() {
-  local obj="$1" number extra
-  number=$(jq -r '.number // empty' <<<"$obj")
+  local obj="$1" number pr discussion
+  number=$(jq -r '.number' <<<"$obj")
   T_RELATED_PRS=$(related_prs "$number") || T_RELATED_PRS=""
-  extra=$(pr_comments_json "$T_RELATED_PRS")
-  if [[ -n "$extra" && "$extra" != "[]" ]]; then
-    obj=$(jq -c --argjson extra "$extra" '.comments = ((.comments // []) + $extra)' <<<"$obj")
-  fi
+  while IFS= read -r pr; do
+    [[ -n "$pr" ]] || continue
+    discussion=$(gh pr view "$pr" --json comments,reviews "${REPO_ARGS[@]}") || continue
+    obj=$(jq -c --argjson pr "$discussion" '
+      .comments = ((.comments // []) + ($pr.comments // [])) |
+      .reviews = ((.reviews // []) + ($pr.reviews // []))' <<<"$obj")
+  done <<<"$T_RELATED_PRS"
   load_task "$obj"
 }
 
@@ -263,8 +259,23 @@ comments_for_issue() {
     body=$(jq -r --argjson p "$pr" '.[] | select(.number == $p) | .body // ""' <<<"$prs")
     head=$(jq -r --argjson p "$pr" '.[] | select(.number == $p) | .headRefName // ""' <<<"$prs")
     pr_refs_issue "$body" "$head" "$number" || continue
-    comments=$(jq -c --argjson p "$pr" '.[] | select(.number == $p) | '"$PR_DISCUSSION" <<<"$prs")
+    comments=$(jq -c --argjson p "$pr" '.[] | select(.number == $p) |  .comments // []' <<<"$prs")
     out=$(jq -c --argjson a "$out" --argjson b "$comments" '$a + $b' <<<"{}")
+  done < <(jq -r '.[].number // empty' <<<"$prs")
+  printf '%s\n' "$out"
+}
+
+# reviews_for_issue NUMBER OBJECT PRS_JSON -> issue reviews + matching PR reviews.
+reviews_for_issue() {
+  local number="$1" obj="$2" prs="$3" pr body head reviews out
+  out=$(jq -c '.reviews // []' <<<"$obj")
+  while IFS= read -r pr; do
+    [[ -z "$pr" ]] && continue
+    body=$(jq -r --argjson p "$pr" '.[] | select(.number == $p) | .body // ""' <<<"$prs")
+    head=$(jq -r --argjson p "$pr" '.[] | select(.number == $p) | .headRefName // ""' <<<"$prs")
+    pr_refs_issue "$body" "$head" "$number" || continue
+    reviews=$(jq -c --argjson p "$pr" '.[] | select(.number == $p) | .reviews // []' <<<"$prs")
+    out=$(jq -c --argjson a "$out" --argjson b "$reviews" '$a + $b' <<<"{}")
   done < <(jq -r '.[].number // empty' <<<"$prs")
   printf '%s\n' "$out"
 }
@@ -464,23 +475,32 @@ role_for_state() {
   esac
 }
 
-# sweep [--check|--apply] [--json] [--min-age MINUTES]
+# sweep [--check|--apply] [--json] [--min-age MINUTES] [--max-launch N]
+#       [--max-writers N]
 #
 # Переигрывает текущее состояние: метка state:* без claim получает событие
 # labeled ещё раз. Старые события не переигрываются, смотрится только GitHub.
+# --max-launch ограничивает число новых запусков за один проход, --max-writers
+# не даёт превысить число одновременных claim:author (по умолчанию из
+# pipeline.config.json max_writers, 0 = без лимита).
 cmd_sweep() {
-  local apply=0 check=0 json=0 min_age=5
+  local apply=0 check=0 json=0 min_age=5 max_launch=0 max_writers=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --apply) apply=1; shift ;;
       --check) check=1; shift ;;
       --json) json=1; shift ;;
       --min-age) min_age="$2"; shift 2 ;;
+      --max-launch) max_launch="$2"; shift 2 ;;
+      --max-writers) max_writers="$2"; shift 2 ;;
       --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
       *) shift ;;
     esac
   done
   [[ "$min_age" =~ ^[0-9]+$ ]] || die "--min-age: нужно целое число минут."
+  [[ "$max_launch" =~ ^[0-9]+$ ]] || die "--max-launch: нужно целое число."
+  [[ -z "$max_writers" ]] && max_writers="$(cfg max_writers)"
+  [[ "$max_writers" =~ ^[0-9]+$ ]] || die "--max-writers: нужно целое число."
   [[ "$check" == 1 && "$apply" == 1 ]] && die "sweep: --check и --apply вместе не работают."
 
   local issues prs now
@@ -490,7 +510,7 @@ cmd_sweep() {
   now=$(date -u +%s)
 
   # Index PRs once. Some branches have no body, and a PR can close several issues.
-  local -A waiting=() child_total=() child_open=()
+  local -A waiting=()
   local ref
   while read -r ref; do
     waiting[$ref]=1
@@ -499,30 +519,59 @@ cmd_sweep() {
     [((.body // "") | scan("Closes\\s+#([0-9]+)\\b"; "i") | .[0]),
      ((.headRefName // "") | capture("^(?<id>[0-9]+)(?:$|[-/])") | .id)] |
     unique[]' <<<"$prs")
-  local parent state
-  while IFS=$'\t' read -r parent state; do
-    child_total[$parent]=$(( ${child_total[$parent]:-0} + 1 ))
-    [[ "$state" == CLOSED ]] || child_open[$parent]=1
-  done < <(jq -r '.[] | select(.parent.number) | [.parent.number, .state] | @tsv' <<<"$issues")
+  local -A child_total=() child_open=()
+  local active_writers=0
+  # One jq pass extracts only the fields sweep needs; avoid load_task per
+  # issue (dozens of subprocesses each, very slow under Git Bash/Windows).
+  local sweep_lines
+  sweep_lines=$(jq -r '
+    def state_of:
+      (.labels // [] | map(.name)) as $l
+      | (["state:escalated","state:rework","state:epic-final","state:approved","state:review","state:fix","state:ready","state:triage"]
+         | map(. as $s | select($l | index($s))) | .[0])
+        // ($l | map(select(startswith("state:"))) | .[0])
+        // "state:triage";
+    .[] |
+    (.labels // [] | map(.name)) as $l
+    | [
+        (.number | tostring),
+        (.state // ""),
+        state_of,
+        (($l | map(select(startswith("claim:"))) | .[0]) // "" | sub("^claim:"; "")),
+        (if ($l | index("kind:epic")) then "1" else "0" end),
+        (if ($l | index("needs-human")) then "1" else "0" end),
+        ((.updatedAt // "") | if . == "" then "0" else (fromdateiso8601? // 0 | floor | tostring) end),
+        ((.parent.number // "") | tostring),
+        ([(.blockedBy.nodes // [])[] | select(.state == "OPEN") | .number] | sort | map(tostring) | join(","))
+      ] | join("|")
+  ' <<<"$issues")
+
+  local number state_value state claim is_epic needs_human updated_epoch epic open_blockers
+  while IFS='|' read -r number state_value state claim is_epic needs_human updated_epoch epic open_blockers; do
+    [[ -z "$number" ]] && continue
+    if [[ "$state_value" == OPEN && "$claim" == author ]]; then
+      active_writers=$((active_writers + 1))
+    fi
+    [[ -z "$epic" ]] && continue
+    child_total[$epic]=$(( ${child_total[$epic]:-0} + 1 ))
+    [[ "$state_value" == CLOSED ]] || child_open[$epic]=1
+  done <<<"$sweep_lines"
 
   local td; td=$(mktemp -d)
   local findings="$td/findings"; : >"$findings"
-  local seen=" " number role action reason updated tags blocked
-  while IFS='|' read -r number updated blocked tags; do
-    state=state:triage
-    local candidate
-    for candidate in "${STATE_PRIORITY[@]}"; do
-      if [[ ",$tags," == *",$candidate,"* ]]; then state=$candidate; break; fi
-    done
+  local seen=" " role action reason
+  while IFS='|' read -r number state_value state claim is_epic needs_human updated_epoch epic open_blockers; do
+    [[ -z "$number" ]] && continue
+    [[ "$state_value" == OPEN ]] || continue
     role=$(role_for_state "$state")
     action="relabel"; reason=""
-    if [[ ",$tags," != *,kind:epic,* && "$SWEEP_STATES" != *" $state "* ]]; then
+    if [[ "$is_epic" != 1 && "$SWEEP_STATES" != *" $state "* ]]; then
       continue
     fi
-    if [[ ",$tags," == *,kind:epic,* ]]; then
-      if [[ ",$tags," == *,needs-human,* ]]; then
+    if [[ "$is_epic" == 1 ]]; then
+      if [[ "$needs_human" == 1 ]]; then
         reason="needs-human"
-      elif [[ ",$tags," == *,claim:* ]]; then
+      elif [[ -n "$claim" ]]; then
         reason="claimed"
       elif [[ -n "${waiting[$number]:-}" && "$state" != state:rework ]]; then
         reason="final-pr"
@@ -534,36 +583,44 @@ cmd_sweep() {
         reason="epic"
       fi
     else
-      if [[ ",$tags," == *,needs-human,* ]]; then
+      if [[ "$needs_human" == 1 ]]; then
         reason="needs-human"
-      elif [[ ",$tags," == *,claim:* ]]; then
+      elif [[ -n "$claim" ]]; then
         reason="claimed"
       elif [[ -n "${waiting[$number]:-}" ]]; then
         reason="human-pr"
-      elif [[ "$state" == state:ready && -n "$blocked" ]]; then
+      elif [[ "$state" == state:ready && -n "$open_blockers" ]]; then
         reason="blocked"
       fi
     fi
     if [[ -z "$reason" && "$min_age" -gt 0 ]]; then
-      updated=$(epoch_of "$updated")
-      if [[ -n "$updated" && $(( (now - updated) / 60 )) -lt "$min_age" ]]; then
+      if [[ -n "$updated_epoch" && "$updated_epoch" -gt 0 ]] \
+        && (( (now - updated_epoch) / 60 < min_age )); then
         reason="recent"
       fi
     fi
     [[ "$seen" == *" $number "* ]] && continue
     seen+="$number "
-    if [[ "$check" == 1 && -z "$reason" ]]; then
-      rm -rf "$td"; return 0
-    fi
     printf '%s|%s|%s|%s|%s\n' "$number" "$state" "$role" "$action" "$reason" >>"$findings"
-  done < <(jq -r '.[] | select(.state == "OPEN") |
-    [.number, (.updatedAt // ""), (if any(.blockedBy.nodes[]?; .state == "OPEN") then "yes" else "" end),
-     ([.labels[]?.name | select(test("^(state:|claim:|kind:epic$|needs-human$)"))] | join(","))] | join("|")' <<<"$issues")
+  done <<<"$sweep_lines"
 
-  local launch=0
+  local capped="$td/capped"; : >"$capped"
+  local launch=0 writers=$active_writers
   while IFS='|' read -r number state role action reason; do
-    [[ -n "$number" && -z "$reason" ]] && launch=$((launch + 1))
+    [[ -z "$number" ]] && continue
+    if [[ -z "$reason" ]]; then
+      if [[ "$max_launch" != 0 && "$launch" -ge "$max_launch" ]]; then
+        reason="max-launch"
+      elif [[ "$role" == author && "$max_writers" != 0 && "$writers" -ge "$max_writers" ]]; then
+        reason="max-writers"
+      else
+        launch=$((launch + 1))
+        [[ "$role" == author ]] && writers=$((writers + 1))
+      fi
+    fi
+    printf '%s|%s|%s|%s|%s\n' "$number" "$state" "$role" "$action" "$reason" >>"$capped"
   done <"$findings"
+  mv "$capped" "$findings"
 
   if [[ "$check" == 1 ]]; then
     rm -rf "$td"
@@ -1005,7 +1062,7 @@ cmd_stage() {
   case "$stage" in
     ready) from="state:triage"; to="state:ready"; status=Ready ;;
     review) from="state:ready state:fix"; to="state:review"; status=Review ;;
-    fix) from="state:review"; to="state:fix"; status="In Progress" ;;
+    fix) from="state:review state:approved"; to="state:fix"; status="In Progress" ;;
     approved) from="state:review"; to="state:approved"; status=Review ;;
     epic-final) from="*"; to="state:epic-final"; status=Review ;;
     rework) from="*"; to="state:rework"; status="In Progress" ;;
@@ -1335,7 +1392,12 @@ cmd_status() {
   while IFS= read -r obj; do
     [[ -z "$obj" ]] && continue
     if jq -e 'any(.labels[]?; .name | startswith("claim:"))' <<<"$obj" >/dev/null; then
-      obj=$(jq -c --argjson c "$(comments_for_issue "$(jq -r '.number' <<<"$obj")" "$obj" "$prs")" '.comments = $c' <<<"$obj")
+      local activity_n activity_c activity_r
+      activity_n=$(jq -r '.number' <<<"$obj")
+      activity_c=$(comments_for_issue "$activity_n" "$obj" "$prs")
+      activity_r=$(reviews_for_issue "$activity_n" "$obj" "$prs")
+      obj=$(jq -c --argjson c "$activity_c" --argjson r "$activity_r" \
+        '.comments = $c | .reviews = $r' <<<"$obj")
     fi
     load_task "$obj"
     [[ -n "${counts[$T_STATE]+x}" ]] && counts[$T_STATE]=$((counts[$T_STATE] + 1))
@@ -1541,6 +1603,165 @@ epic_children() {
     jq -ce --argjson n "$1" '[.[] | select(.parent.number == $n)] | sort_by(.number)'
 }
 
+# plan-check <эпик> [--json] [--min-tasks N] [--max-chain-ratio PERCENT]
+#
+# Проверяет граф зависимостей открытых детей эпика: длину критического пути,
+# ширину параллелизма и пересечения Scope. При числе задач >= min-tasks
+# линейная цепочка или слишком длинный критический путь — ошибка. Пересечение
+# Scope у несвязанных задач (их можно запустить параллельно) — ошибка;
+# пересечение у последовательных задач — предупреждение.
+cmd_plan_check() {
+  local epic="" json=0 min_tasks=6 max_ratio=80
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --json) json=1; shift ;;
+      --min-tasks) min_tasks="$2"; shift 2 ;;
+      --max-chain-ratio) max_ratio="$2"; shift 2 ;;
+      --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
+      -*) die "plan-check: неизвестный флаг $1" ;;
+      *) epic="$1"; shift ;;
+    esac
+  done
+  [[ "$epic" =~ ^[0-9]+$ ]] || die "plan-check: нужен номер эпика"
+  [[ "$min_tasks" =~ ^[0-9]+$ ]] || die "--min-tasks: нужно целое число."
+  [[ "$max_ratio" =~ ^[0-9]+$ && "$max_ratio" -le 100 ]] \
+    || die "--max-chain-ratio: нужно целое 0..100."
+  local epic_obj; epic_obj=$(gh_issue_view "$epic") || die "issue #$epic не найден"
+  load_task "$epic_obj"
+  [[ "$T_IS_EPIC" == 1 ]] || die "plan-check: #$epic не эпик (нет метки kind:epic)."
+  local issues children report
+  issues=$(gh_issue_list open) || die "plan-check: не удалось прочитать issues"
+  children=$(jq -c --argjson epic "$epic" \
+    '[.[] | select((.parent.number // 0) == $epic)]' <<<"$issues")
+  report=$(jq -n --argjson epic "$epic" --argjson min_tasks "$min_tasks" \
+    --argjson max_ratio "$max_ratio" --argjson nodes "$children" '
+    def scope_paths:
+      ((.body // "") | split("\n")) as $lines
+      | reduce $lines[] as $raw (
+          {in_scope:false, paths:[]};
+          ($raw | gsub("\r"; "")) as $line
+          | if ($line | test("^[[:space:]]*###[[:space:]]+Scope[[:space:]]*$"; "i")) then .in_scope = true
+            elif ($line | test("^[[:space:]]*###[[:space:]]+")) then .in_scope = false
+            elif .in_scope then
+              ($line
+                | sub("^[[:space:]]+"; "")
+                | sub("[[:space:]]+$"; "")
+                | sub("^[-*+][[:space:]]+"; "")
+                | gsub("`"; "")
+                | sub("/+$"; "")) as $p
+              | if ($p != "") and ($p | test("[[:space:]]") | not) then .paths += [$p] else . end
+            else . end
+        ) | .paths;
+    ($nodes | map(. + {scope: scope_paths})) as $ns
+    | ($ns | map({key:(.number|tostring), value:.}) | from_entries) as $by
+    | ($ns | map({
+        number,
+        title,
+        blocked_by: [((.blockedBy.nodes // [])[]
+          | select(.state == "OPEN") | .number) as $b
+          | select($by[($b|tostring)] != null) | $b] | unique,
+        external_blockers: [((.blockedBy.nodes // [])[]
+          | select(.state == "OPEN") | .number) as $b
+          | select($by[($b|tostring)] == null) | $b] | unique,
+        scope
+      })) as $g
+    | ([ $g[] | .blocked_by[] ] | length) as $edges
+    | (reduce range(0; ($g | length) + 1) as $_ (
+        {levels: ($g | map(
+          {key:(.number|tostring),
+           value:(if (.blocked_by|length) == 0 then 0 else null end)}) | from_entries)};
+        . as $st
+        | .levels = ($g | map(
+            . as $node
+            | ($st.levels[($node.number|tostring)]) as $cur
+            | {key:($node.number|tostring),
+               value:(if $cur != null then $cur
+                      else ([$node.blocked_by[] | $st.levels[(.|tostring)]]) as $ls
+                        | if ($ls | any(. == null)) then null else 1 + ($ls | max) end
+                      end)}
+          ) | from_entries)
+      ) | .levels) as $levels
+    | ([$levels | to_entries[] | select(.value == null) | .key | tonumber]) as $cycle_nodes
+    | (if ($g | length) == 0 or ($cycle_nodes | length) > 0 then 0
+       else (($levels | [.[]] | max) + 1) end) as $critical_path
+    | (if ($g | length) == 0 or ($cycle_nodes | length) > 0 then 0
+       else ($levels | to_entries | map(.value) | group_by(.) | map(length) | max) end) as $width
+    | ([$g[] | select((.blocked_by|length) == 0 and (.external_blockers|length) == 0)] | length) as $startable
+    | ([$g[] | select((.external_blockers|length) > 0)
+        | {number, blockers:.external_blockers}]) as $external
+    | (reduce range(0; ($g | length) + 1) as $_ (
+        ($g | map({key:(.number|tostring), value:(.blocked_by | map(tostring))}) | from_entries);
+        . as $cur
+        | ($g | map(
+            . as $node
+            | ($node.number|tostring) as $k
+            | {key:$k,
+               value:((($cur[$k] // [])
+                       + [($cur[$k] // [])[] | . as $d | ($cur[$d] // [])[]]) | unique)}
+          ) | from_entries)
+      )) as $reach
+    | ([ $g as $nodes2
+         | range(0; ($nodes2 | length)) as $i
+         | range($i + 1; ($nodes2 | length)) as $j
+         | select([$nodes2[$i].scope[] as $a | $nodes2[$j].scope[] as $b
+                   | select($a == $b or ($a|startswith($b + "/")) or ($b|startswith($a + "/")))] | length > 0)
+         | ($nodes2[$i].number|tostring) as $ka
+         | ($nodes2[$j].number|tostring) as $kb
+         | {a:$nodes2[$i].number, b:$nodes2[$j].number,
+            parallel:((((($reach[$ka] // []) | index($kb)) == null)
+                       and ((($reach[$kb] // []) | index($ka)) == null)))} ]) as $overlaps
+    | ([$overlaps[] | select(.parallel)]) as $parallel_overlaps
+    | ([$overlaps[] | select(.parallel | not)]) as $serial_overlaps
+    | ([ if ($cycle_nodes | length) > 0 then
+           "цикл зависимостей: #" + ($cycle_nodes | map(tostring) | join(", #"))
+         elif ($g | length) == 0 then
+           "нет открытых подзадач (native parent)"
+         elif ($g | length) >= $min_tasks and $width < 2 then
+           "линейная цепочка: \($g|length) задач, критический путь \($critical_path), ширина \($width); разведи работу на параллельные ветки foundation → leaves → join"
+         elif ($g | length) >= $min_tasks and ($critical_path * 100) > ($g | length) * $max_ratio then
+           "критический путь \($critical_path) из \($g|length) задач (\(($critical_path * 100 / ($g|length)) | floor)% > \($max_ratio)%)"
+         else empty end,
+         if ($parallel_overlaps | length) > 0 then
+           "пересечение Scope у параллельных задач: " + ($parallel_overlaps | map("#\(.a)↔#\(.b)") | join(", "))
+         else empty end ]) as $problems
+    | ([ if ($external | length) > 0 then
+           "внешние открытые блокеры: " + ($external | map("#\(.number)→" + (.blockers | map("#\(.)") | join(","))) | join(", "))
+         else empty end,
+         if ($serial_overlaps | length) > 0 then
+           "последовательные задачи делят Scope: " + ($serial_overlaps | map("#\(.a)↔#\(.b)") | join(", "))
+         else empty end ]) as $warnings
+    | {epic:$epic, ok:(($problems | length) == 0), tasks:($g | length),
+       edges:$edges, startable:$startable, critical_path:$critical_path,
+       width:$width,
+       chain_ratio_percent:(if ($g | length) == 0 then 0 else ($critical_path * 100 / ($g | length) | floor) end),
+       min_tasks:$min_tasks, max_chain_ratio:$max_ratio,
+       problems:$problems, warnings:$warnings,
+       scope_overlaps:$overlaps, parallel_scope_conflicts:$parallel_overlaps,
+       serial_scope_overlaps:$serial_overlaps, external_blockers:$external}
+  ')
+  if [[ "$json" == 1 ]]; then
+    printf '%s\n' "$report"
+  else
+    local ok tasks edges startable critical width line
+    ok=$(jq -r '.ok' <<<"$report")
+    tasks=$(jq -r '.tasks' <<<"$report")
+    edges=$(jq -r '.edges' <<<"$report")
+    startable=$(jq -r '.startable' <<<"$report")
+    critical=$(jq -r '.critical_path' <<<"$report")
+    width=$(jq -r '.width' <<<"$report")
+    printf 'plan-check #%s: %s\n' "$epic" "$( [[ "$ok" == true ]] && echo ok || echo FAIL )"
+    printf '  задач: %s, связей: %s, стартовых: %s, критический путь: %s, ширина: %s\n' \
+      "$tasks" "$edges" "$startable" "$critical" "$width"
+    while IFS= read -r line; do
+      [[ -n "$line" ]] && printf '  ошибка: %s\n' "$line"
+    done < <(jq -r '.problems[]' <<<"$report")
+    while IFS= read -r line; do
+      [[ -n "$line" ]] && printf '  предупреждение: %s\n' "$line"
+    done < <(jq -r '.warnings[]' <<<"$report")
+  fi
+  jq -e '.ok' <<<"$report" >/dev/null
+}
+
 epic_children_numbers() {
   epic_children "$1" | jq -r '.[].number'
 }
@@ -1618,9 +1839,12 @@ render_table() {
   local number
   while IFS= read -r number; do
     [[ -z "$number" ]] && continue
-    local child_obj
+    local child_obj child_c child_r
     child_obj=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE")
-    load_task "$(jq -c --argjson c "$(comments_for_issue "$number" "$child_obj" "$prs")" '.comments = $c' <<<"$child_obj")"
+    child_c=$(comments_for_issue "$number" "$child_obj" "$prs")
+    child_r=$(reviews_for_issue "$number" "$child_obj" "$prs")
+    load_task "$(jq -c --argjson c "$child_c" --argjson r "$child_r" \
+      '.comments = $c | .reviews = $r' <<<"$child_obj")"
     local stage; stage=$(derive_stage)
     local pr=""
     while IFS=$'\t' read -r pn body head; do
@@ -1793,6 +2017,13 @@ cmd_merge() {
   printf 'merge: PR #%s #%s: %s — %s\n' "$pr" "$number" "$action" "$reason"
   case "$action" in
     skip) return 0 ;;
+    fix)
+      local base_ref head_ref note
+      base_ref=$(jq -r '.baseRefName // "base"' <<<"$pr_json")
+      head_ref=$(jq -r '.headRefName // "PR"' <<<"$pr_json")
+      note="PR #$pr: конфликт с $base_ref. Перебазируй ветку $head_ref на origin/$base_ref, разреши конфликт в Scope, прогони Verify и верни state:review. Конфликт вне Scope — pr-human."
+      cmd_stage "$number" fix --note "$note"
+      return 0 ;;
     human) cmd_pr_human "$pr" --note "$reason"; return 0 ;;
   esac
   gh pr merge "$pr" --squash --delete-branch "${REPO_ARGS[@]}" || die "merge: не удалось смержить PR #$pr"
@@ -2944,22 +3175,72 @@ automation_id() {
   jq -r --arg n "$name" '(.result.automations // [])[] | select(.name == $n) | .id' <<<"$list" | head -n1
 }
 
+role_model_spec() {
+  local role="$1"
+  jq -r --arg role "$role" '
+    def spec:
+      if type == "string" then { harness: "opencode", model: . }
+      elif type == "object" then { harness: (.harness // "opencode"), model: (.model // "") }
+      else { harness: "opencode", model: "" } end;
+    (.models // {}) as $m
+    | (if $role == "author-visual" then ($m.visual // $m.author // $m.default)
+       elif $role == "author-docs" then ($m.docs // $m.author // $m.default)
+       else ($m[$role] // $m.default) end) as $e
+    | if $e == null then "opencode/" else ($e | spec | "\(.harness)/\(.model)") end
+  ' <<<"$CONFIG_JSON"
+}
+
+sweep_cli_args() {
+  local writers
+  writers=$(cfg max_writers)
+  writers="${writers:-0}"
+  [[ "$writers" =~ ^[0-9]+$ ]] || writers=0
+  if [[ "$writers" -gt 0 ]]; then printf ' --max-writers %s' "$writers"; fi
+}
+
+role_route_instruction() {
+  local agent="$1" spec harness model prompt_role
+  spec=$(role_model_spec "$agent")
+  harness="${spec%%/*}"
+  model="${spec#*/}"
+  prompt_role="$agent"
+  [[ "$agent" == author-visual || "$agent" == author-docs ]] && prompt_role="author"
+  if [[ "$harness" == codex ]]; then
+    printf 'Codex CLI: выполни bash-командой: codex exec --model %s --sandbox workspace-write -c approval_policy=never -c sandbox_workspace_write.network_access=true --color never "issue: #<N>. Прочитай OpenPipeline/%s/role.md, OpenPipeline/rules/agent-pipeline.md и OpenPipeline/rules/events.md, загрузи skill, который назовёт role.md, и выполни один переход OpenPipeline." (модель %s)' "$model" "$prompt_role" "$model"
+  else
+    printf 'субагент OpenCode: вызови инструмент subagent с agent ID %s и промптом "issue: #<N>. Загрузи skill, который назовёт OpenPipeline/%s/role.md, и выполни один переход OpenPipeline." (модель %s из opencode.jsonc)' "$agent" "$prompt_role" "${model:-по умолчанию}"
+  fi
+}
+
 router_prompt() {
-  local slug="$1" root="$2"
+  local slug="$1" root="$2" sweep_args
+  local p_author p_docs p_visual p_reviewer p_fixer p_finalizer p_planner p_escalator
+  sweep_args=$(sweep_cli_args)
+  p_author=$(role_route_instruction author)
+  p_docs=$(role_route_instruction author-docs)
+  p_visual=$(role_route_instruction author-visual)
+  p_reviewer=$(role_route_instruction reviewer)
+  p_fixer=$(role_route_instruction fixer)
+  p_finalizer=$(role_route_instruction finalizer)
+  p_planner=$(role_route_instruction planner)
+  p_escalator=$(role_route_instruction escalator)
   printf '%s\n' \
     "Ты pipeline router OpenPipeline. Событие GitHub issues: action, label и номер issue возьми из события (body.action, body.label.name, body.issue.number). Репозиторий: $slug, рабочая папка $root." \
     "Проверь репозиторий до любых действий. Если он не $slug или событие не closed и не labeled со state:*, сразу выйди." \
-    "Для следующих событий выполни только одну команду и заверши сессию:" \
+    "Для следующих событий выполни указанные команды и заверши сессию:" \
     "- label=state:approved -> bash OpenPipeline/pipeline merge --issue <N>" \
-    "- action=closed -> bash OpenPipeline/pipeline epic-watch --issue <N>" \
-    "Только для остальных событий выбери ровно одну LLM-роль:" \
-    "- action=labeled, label=state:ready -> author" \
-    "- label=state:review -> reviewer" \
-    "- label=state:fix -> fixer" \
-    "- label=state:epic-final -> finalizer" \
-    "- label=state:rework -> planner" \
-    "- label=state:escalated -> escalator" \
-    "Выполни bash OpenPipeline/pipeline brief <N> --role <role> и читай только указанные файлы. Сделай один переход этой роли. Не запускай другие роли." \
+    "- action=closed -> bash OpenPipeline/pipeline epic-watch --issue <N>; bash OpenPipeline/pipeline sweep --apply$sweep_args" \
+    "Только для остальных событий выбери ровно одну роль и выполни её указанным способом:" \
+    "- action=labeled, label=state:ready: проверь тип issue командой gh api repos/$slug/issues/<N> --jq '.type.name // empty'" \
+    "- state:ready, тип Docs -> author-docs: $p_docs" \
+    "- state:ready, тип Visual -> author-visual: $p_visual" \
+    "- state:ready, остальные типы -> author: $p_author" \
+    "- label=state:review -> reviewer: $p_reviewer" \
+    "- label=state:fix -> fixer: $p_fixer" \
+    "- label=state:epic-final -> finalizer: $p_finalizer" \
+    "- label=state:rework -> planner: $p_planner" \
+    "- label=state:escalated -> escalator: $p_escalator" \
+    "Сам не выполняй роль, не читай OpenPipeline/<role>/role.md и не запускай другие роли. Если роль запускается субагентом OpenCode, дождись его отчёта; если командой Codex CLI, дождись её завершения. Если событие не про state:* или это не $slug — выйди без изменений." \
     "Если роль не может завершить переход (ошибка, нет данных, тупик), выполни OpenPipeline/pipeline fail <N> --note \"<причина>\" и заверши сессию. Не оставляй claim."
 }
 
@@ -3213,8 +3494,9 @@ cmd_orca_setup() {
   fi
   orca_sync_hook "$webhook_url" "$webhook_secret" || return 1
 
-  if ! orca_upsert_automation "$ORCA_SWEEP" "bash OpenPipeline/pipeline sweep --apply" "" \
-      "*/5 * * * *" "bash OpenPipeline/pipeline sweep --check"; then
+  local sweep_args; sweep_args=$(sweep_cli_args)
+  if ! orca_upsert_automation "$ORCA_SWEEP" "bash OpenPipeline/pipeline sweep --apply$sweep_args" "" \
+      "*/5 * * * *" "bash OpenPipeline/pipeline sweep --check$sweep_args"; then
     return 1
   fi
 
@@ -3245,6 +3527,7 @@ main() {
     update) exec bash "$SCRIPT_DIR/update.sh" "$@" ;;
     ready) cmd_ready "$@" ;;
     sweep) cmd_sweep "$@" ;;
+    plan-check) cmd_plan_check "$@" ;;
     show) cmd_show "$@" ;;
     contract) cmd_contract "$@" ;;
     brief) cmd_brief "$@" ;;

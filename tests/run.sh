@@ -199,6 +199,8 @@ assert_contains "$(role_lint "$LINT_TMP/ROLE-BAD.md")" "Данные и инст
 rm -rf "$LINT_TMP"
 
 assert_eq $'merge\tapproved, mergeable and green' "$(merge_decision state:approved 0 none 0 MERGEABLE ok 0)" "merge ok"
+assert_eq $'fix\tmerge conflict: rebase on base branch' "$(merge_decision state:approved 0 none 0 CONFLICTING ok 0)" "merge conflict"
+assert_eq $'skip\tnot mergeable: UNKNOWN' "$(merge_decision state:approved 0 none 0 UNKNOWN ok 0)" "merge unknown"
 assert_eq $'human\tvisual proof is reviewed by a human' "$(merge_decision state:approved 0 visual 0 MERGEABLE ok 0)" "merge visual"
 assert_eq $'skip\tPR is a draft' "$(merge_decision state:approved 0 none 0 MERGEABLE ok 1)" "merge draft"
 assert_eq $'skip\tchecks are pending' "$(merge_decision state:approved 0 none 0 MERGEABLE pending 0)" "merge pending"
@@ -256,6 +258,20 @@ assert_eq "1" "$T_DIRECTION_ROUNDS" "direction rounds"
 assert_eq "ok" "$(task_json | jq -r '.direction')" "task direction json"
 assert_eq "Проверь легенду." "$T_NOTES" "task notes"
 
+REVIEW_TASK_JSON=$(jq -n --arg body "$BODY" '{
+  number: 18, title: "verdict from review", body: $body, url: "https://example/18",
+  state: "OPEN", updatedAt: "2026-01-01T00:00:00Z",
+  labels: [{name:"state:review"}], assignees: [], blockedBy: {nodes:[]}, parent: null,
+  comments: [{body:"review: changes — old comment"},{body:"review: approve — old comment"}],
+  reviews: [
+    {body:"# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью 1", submittedAt:"2026-01-01T00:00:00Z"},
+    {body:"# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью 2", submittedAt:"2026-01-02T00:00:00Z"}
+  ]
+}')
+load_task "$REVIEW_TASK_JSON"
+assert_eq "changes" "$T_VERDICT_REVIEW" "review verdict from GitHub review"
+assert_eq "2" "$T_VERDICT_ROUNDS" "review rounds not doubled with legacy comments"
+
 EPIC_JSON=$(jq -n --arg body "$BODY" '{
   number: 20, title: "[EPIC] Карта", body: $body, url: "", state: "OPEN",
   labels: [{name:"kind:epic"}], assignees: [], blockedBy: {nodes:[]}, parent: null, comments: []
@@ -269,6 +285,10 @@ assert_eq "1" "$T_IS_EPIC" "epic flag"
 assert_eq "your-github-login" "$(OpenPipeline/pipeline config human)" "config human"
 assert_eq "main" "$(OpenPipeline/pipeline config default_branch)" "config branch"
 assert_true "config json" jq -e '.protected_paths | index("OpenPipeline/pipeline")' <<<"$(OpenPipeline/pipeline config json)" >/dev/null
+CFG_FALSE=$(mktemp)
+printf '{"require_checks": false}\n' >"$CFG_FALSE"
+assert_eq "false" "$(PIPELINE_CONFIG="$CFG_FALSE" OpenPipeline/pipeline config require_checks)" "config keeps false"
+rm -f "$CFG_FALSE"
 
 for f in tests/update.sh OpenPipeline/update.sh OpenPipeline/lib.sh OpenPipeline/pipeline install.sh tests/run.sh tests/fake-gh OpenPipeline/sandbox/run.sh OpenPipeline/shared/scripts/capture.sh; do
   if bash -n "$f"; then ok; else bad "syntax: $f"; fi
@@ -387,7 +407,12 @@ jq -n '{
   number: 35, body: "Closes #54", headRefName: "54/verdict", baseRefName: "main",
   mergeable: "MERGEABLE", isDraft: false, labels: [],
   statusCheckRollup: [{status:"COMPLETED", conclusion:"SUCCESS"}],
-  comments: [{body:"review: changes — one"}], reviews: [{body:"review: changes — two"},{body:"review: changes — three"}]
+  comments: [],
+  reviews: [
+    {body:"# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью 1", submittedAt:"2026-01-01T00:00:00Z"},
+    {body:"# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью 2", submittedAt:"2026-01-02T00:00:00Z"},
+    {body:"# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью 3", submittedAt:"2026-01-03T00:00:00Z"}
+  ]
 }' >"$FIX/pr-35.json"
 jq -s '.' "$FIX/issue-12.json" "$FIX/issue-13.json" "$FIX/issue-20.json" >"$FIX/issues-open.json"
 cp "$FIX/issues-open.json" "$FIX/issues-all.json"
@@ -397,7 +422,7 @@ jq -n '{
   mergeable: "MERGEABLE", isDraft: false, labels: [],
   statusCheckRollup: [{status:"COMPLETED", conclusion:"SUCCESS"}]
 }' >"$FIX/pr-34.json"
-printf '[{"number":34,"body":"Closes #12","headRefName":"12/ui"},{"number":35,"body":"Closes #54","headRefName":"54/verdict","comments":[{"body":"review: changes — one"},{"body":"review: changes — two"},{"body":"review: changes — three"}]}]\n' >"$FIX/prs.json"
+printf '[{"number":34,"body":"Closes #12","headRefName":"12/ui"},{"number":35,"body":"Closes #54","headRefName":"54/verdict","reviews":[{"body":"# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью 1","submittedAt":"2026-01-01T00:00:00Z"},{"body":"# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью 2","submittedAt":"2026-01-02T00:00:00Z"},{"body":"# ❌ НУЖНЫ ИЗМЕНЕНИЯ — ревью 3","submittedAt":"2026-01-03T00:00:00Z"}]}]\n' >"$FIX/prs.json"
 printf '[]\n' >"$FIX/labels-remote.json"
 printf '{"nameWithOwner":"o/r"}\n' >"$FIX/repo.json"
 printf '{"html_url":"https://x/comment"}\n' >"$FIX/api.json"
@@ -472,7 +497,7 @@ if [[ "$ACTIONS" == *"issue edit 53"*"needs-human"* ]]; then
 else ok; fi
 
 out=$(run_pipeline show 54 --json)
-assert_eq "3" "$(jq -r '.verdict.rounds' <<<"$out")" "show reads verdict from PR comments"
+assert_eq "3" "$(jq -r '.verdict.rounds' <<<"$out")" "show reads verdict from PR reviews"
 out=$(run_pipeline stage 54 escalated --note "три раунда из PR")
 assert_contains "$out" "state:escalated" "stage escalated reads PR verdict"
 
@@ -518,12 +543,26 @@ assert_contains "$PROOF_PAIR" "| after | " "smoke proof after label"
 assert_contains "$PROOF_PAIR" "## Trace" "smoke proof trace"
 assert_contains "$PROOF_PAIR" "[GIF](demo.gif)" "smoke proof gif"
 
-assert_eq "human" "$(merge_decision state:approved 0 none 0 CONFLICTING ok 0 | cut -f1)" "merge conflict needs a decision"
 out=$(run_pipeline merge --pr 34)
 assert_contains "$out" "merge — approved" "smoke merge decision"
 assert_contains "$(cat "$FIX/actions")" "pr merge 34" "smoke merge action"
 assert_contains "$out" "Project=Done" "smoke merge done"
 if grep -Eq "comment .*--body (release|done):" "$FIX/actions"; then bad "no service comments"; else ok; fi
+
+jq -n '{number:56, title:"conflicting", body:"### Goal\n\nx", url:"https://x/56",
+  state:"OPEN", updatedAt:"2026-01-01T00:00:00Z",
+  labels:[{name:"state:approved"}], assignees:[], blockedBy:{nodes:[]},
+  parent:null, comments:[]}' >"$FIX/issue-56.json"
+jq -n '{number:37, body:"Closes #56", headRefName:"56/conflict",
+  baseRefName:"epic/50-test", mergeable:"CONFLICTING", isDraft:false,
+  labels:[], statusCheckRollup:[{status:"COMPLETED", conclusion:"SUCCESS"}]}' \
+  >"$FIX/pr-37.json"
+out=$(run_pipeline merge --pr 37)
+assert_contains "$out" "merge: PR #37 #56: fix — merge conflict" "smoke merge conflict decision"
+ACTIONS=$(cat "$FIX/actions")
+assert_contains "$ACTIONS" "issue edit 56 --add-label state:fix --remove-label state:approved" "smoke merge conflict transitions to fix"
+assert_contains "$ACTIONS" "issue comment 56 --body stage: fix — PR #37: конфликт с epic/50-test" "smoke merge conflict comment"
+if grep -q 'pr merge 37' "$FIX/actions"; then bad "merge conflict should not merge"; else ok; fi
 
 if run_pipeline stage 14 review >"$SMOKE/stage14.out" 2>&1; then
   bad "visual gate should fail without direction"
@@ -709,6 +748,23 @@ out=$(run_sweep sweep --min-age 0)
 assert_contains "$out" "#35 state:ready author" "sweep min age zero"
 
 if run_sweep sweep --check; then ok; else bad "sweep check should find work"; fi
+
+# Больше 50 issues: метаданные второго chunk не должны затирать первый.
+MFIX="$SMOKE/sweep-chunks"; mkdir -p "$MFIX"
+printf '{"nameWithOwner":"o/r"}\n' >"$MFIX/repo.json"
+printf '[]\n' >"$MFIX/prs.json"
+jq -n '[{number:1, title:"blocked", body:"", url:"https://x/1", state:"OPEN",
+    updatedAt:"2026-01-01T00:00:00Z", labels:[{name:"state:ready"}], assignees:[],
+    blockedBy:{nodes:[{number:99,state:"OPEN"}]}, parent:null, comments:[]},
+  {number:99, title:"blocker", body:"", url:"https://x/99", state:"OPEN",
+    updatedAt:"2026-01-01T00:00:00Z", labels:[{name:"state:triage"}], assignees:[],
+    blockedBy:{nodes:[]}, parent:null, comments:[]}] +
+  [range(1000; 1050) | {number:., title:"closed", body:"", url:("https://x/" + tostring),
+    state:"CLOSED", updatedAt:"2026-01-01T00:00:00Z", labels:[], assignees:[],
+    blockedBy:{nodes:[]}, parent:null, comments:[]}]' >"$MFIX/issues-all.json"
+out=$(FAKE_GH_DIR="$MFIX" PATH="$SMOKE/bin:$PATH" OpenPipeline/pipeline sweep --json)
+assert_eq "blocked" "$(jq -r '.[] | select(.number==1) | .reason' <<<"$out")" "sweep metadata across chunks"
+
 EMPTY="$SMOKE/empty"; mkdir -p "$EMPTY"
 printf '[]\n' >"$EMPTY/issues-all.json"; printf '[]\n' >"$EMPTY/prs.json"
 printf '{"nameWithOwner":"o/r"}\n' >"$EMPTY/repo.json"
@@ -731,6 +787,133 @@ if [[ "$ACTIONS" == *"issue edit 32"* || "$ACTIONS" == *"issue edit 33"* \
   bad "sweep apply touched skipped task"
 else ok; fi
 assert_eq "2" "$(grep -c 'issue edit 31 ' "$SFIX/actions")" "sweep apply one pass per task"
+
+# sweep WIP limits: max_writers (option and config) and max_launch.
+WFIX="$SMOKE/sweep-wip"; mkdir -p "$WFIX"
+printf '{"nameWithOwner":"o/r"}\n' >"$WFIX/repo.json"
+printf '[]\n' >"$WFIX/prs.json"
+wip_issue() {
+  local number="$1" labels="$2"
+  jq -n --argjson number "$number" --argjson labels "$labels" --arg body "$BODY" \
+    '{number:$number, title:("wip " + ($number|tostring)), body:$body,
+      url:("https://x/" + ($number|tostring)), state:"OPEN",
+      updatedAt:"2026-01-01T00:00:00Z", labels:($labels | map({name:.})),
+      assignees:[], blockedBy:{nodes:[]}, parent:null, comments:[]}' \
+    >"$WFIX/issue-$number.json"
+}
+wip_issue 1 '["state:ready","claim:author"]'
+wip_issue 2 '["state:ready"]'
+wip_issue 3 '["state:ready"]'
+wip_issue 4 '["state:ready"]'
+jq -s '.' "$WFIX"/issue-1.json "$WFIX"/issue-2.json "$WFIX"/issue-3.json "$WFIX"/issue-4.json \
+  >"$WFIX/issues-open.json"
+cp "$WFIX/issues-open.json" "$WFIX/issues-all.json"
+run_wip() { FAKE_GH_DIR="$WFIX" PATH="$SMOKE/bin:$PATH" OpenPipeline/pipeline "$@"; }
+out=$(run_wip sweep --max-writers 2 --json)
+assert_eq "1" "$(jq '[.[] | select(.launch)] | length' <<<"$out")" "sweep max writers launches up to limit"
+assert_eq "author" "$(jq -r '.[] | select(.number==2) | .role' <<<"$out")" "sweep max writers launches ready task"
+assert_eq "max-writers" "$(jq -r '.[] | select(.number==3) | .reason' <<<"$out")" "sweep max writers skips over limit"
+out=$(run_wip sweep --max-launch 2 --json)
+assert_eq "2" "$(jq '[.[] | select(.launch)] | length' <<<"$out")" "sweep max launch caps batch"
+assert_eq "max-launch" "$(jq -r '.[] | select(.number==4) | .reason' <<<"$out")" "sweep max launch marks skipped"
+WIP_CONFIG=$(mktemp)
+printf '{"max_writers":1}\n' >"$WIP_CONFIG"
+out=$(PIPELINE_CONFIG="$WIP_CONFIG" FAKE_GH_DIR="$WFIX" PATH="$SMOKE/bin:$PATH" OpenPipeline/pipeline sweep --json)
+assert_eq "0" "$(jq '[.[] | select(.launch)] | length' <<<"$out")" "sweep reads max writers config"
+assert_eq "max-writers" "$(jq -r '.[] | select(.number==2) | .reason' <<<"$out")" "sweep config max writers reason"
+rm -f "$WIP_CONFIG"
+
+# ---------------------------------------------------------------------------
+# plan-check: dependency graph and parallelism
+# ---------------------------------------------------------------------------
+
+PC="$SMOKE/plan-check"; mkdir -p "$PC"
+printf '{"nameWithOwner":"o/r"}\n' >"$PC/repo.json"
+printf '[]\n' >"$PC/prs.json"
+plan_issue() {
+  local number="$1" title="$2" parent="$3" blocked="$4" scope="$5"
+  jq -n --argjson number "$number" --arg title "$title" --arg parent "$parent" \
+    --argjson blocked "$blocked" --arg scope "$scope" '
+    def body($s): "### Goal\n\nx\n\n### Context\n\nx\n\n### Scope\n\n- `" + $s + "`\n\n### Acceptance criteria\n\n- [ ] x\n\n### Visual proof\n\nnone — test\n\n### Verify\n\nbash tests/run.sh";
+    {number:$number, title:$title, body:body($scope),
+     url:("https://x/" + ($number|tostring)), state:"OPEN",
+     updatedAt:"2026-01-01T00:00:00Z",
+     labels:[{name:(if $parent == "" then "kind:epic" else "state:triage" end)}],
+     assignees:[], blockedBy:{nodes:($blocked | map({number:., state:"OPEN"}))},
+     parent:(if $parent == "" then null else {number:($parent|tonumber)} end),
+     comments:[]}' >"$PC/issue-$number.json"
+}
+# Epic 82: six tasks in one chain — must fail.
+plan_issue 82 "epic chain" "" '[]' 'src/epic'
+for i in 0 1 2 3 4 5; do
+  n=$((201 + i))
+  if (( i == 0 )); then blocked='[]'; else blocked="[$((n - 1))]"; fi
+  plan_issue "$n" "chain $i" 82 "$blocked" "src/chain-$i"
+done
+# Epic 83: foundation -> five parallel leaves with disjoint Scope -> join.
+plan_issue 83 "epic fanout" "" '[]' 'src/epic'
+plan_issue 301 "foundation" 83 '[]' 'src/foundation'
+for i in 1 2 3 4 5; do
+  n=$((301 + i))
+  plan_issue "$n" "leaf $i" 83 '[301]' "src/leaf-$i"
+done
+plan_issue 307 "join" 83 '[302,303,304,305,306]' 'src/join'
+# Epic 84: two independent parallel tasks share Scope — must fail.
+plan_issue 84 "epic parallel overlap" "" '[]' 'src/epic'
+plan_issue 401 "parallel a" 84 '[]' 'src/shared'
+plan_issue 402 "parallel b" 84 '[]' 'src/shared'
+# Epic 85: sequential tasks share Scope — warning only, plan passes.
+plan_issue 85 "epic serial overlap" "" '[]' 'src/epic'
+plan_issue 501 "serial a" 85 '[]' 'src/serial'
+plan_issue 502 "serial b" 85 '[501]' 'src/serial'
+plan_issue 503 "serial c" 85 '[502]' 'src/other'
+jq -s '.' "$PC"/issue-82.json "$PC"/issue-201.json "$PC"/issue-202.json \
+  "$PC"/issue-203.json "$PC"/issue-204.json "$PC"/issue-205.json "$PC"/issue-206.json \
+  "$PC"/issue-83.json "$PC"/issue-301.json "$PC"/issue-302.json "$PC"/issue-303.json \
+  "$PC"/issue-304.json "$PC"/issue-305.json "$PC"/issue-306.json "$PC"/issue-307.json \
+  "$PC"/issue-84.json "$PC"/issue-401.json "$PC"/issue-402.json \
+  "$PC"/issue-85.json "$PC"/issue-501.json "$PC"/issue-502.json "$PC"/issue-503.json \
+  >"$PC/issues-open.json"
+cp "$PC/issues-open.json" "$PC/issues-all.json"
+run_plan_check() { FAKE_GH_DIR="$PC" PATH="$SMOKE/bin:$PATH" OpenPipeline/pipeline plan-check "$@"; }
+
+out=$(run_plan_check 82 --json)
+assert_eq "false" "$(jq -r '.ok' <<<"$out")" "plan-check chain fails"
+assert_eq "6" "$(jq -r '.tasks' <<<"$out")" "plan-check chain tasks"
+assert_eq "6" "$(jq -r '.critical_path' <<<"$out")" "plan-check chain critical path"
+assert_eq "1" "$(jq -r '.width' <<<"$out")" "plan-check chain width"
+assert_contains "$(jq -r '.problems | join("; ")' <<<"$out")" "линейная цепочка" "plan-check chain problem"
+if run_plan_check 82 >/dev/null 2>&1; then bad "plan-check chain should exit non-zero"; else ok; fi
+out=$(run_plan_check 82 2>&1 || true)
+assert_contains "$out" "plan-check #82: FAIL" "plan-check chain text fail"
+assert_contains "$out" "линейная цепочка" "plan-check chain text problem"
+out=$(run_plan_check 82 --json --min-tasks 10)
+assert_eq "true" "$(jq -r '.ok' <<<"$out")" "plan-check min tasks threshold"
+
+out=$(run_plan_check 83 --json)
+assert_eq "true" "$(jq -r '.ok' <<<"$out")" "plan-check fanout passes"
+assert_eq "7" "$(jq -r '.tasks' <<<"$out")" "plan-check fanout tasks"
+assert_eq "3" "$(jq -r '.critical_path' <<<"$out")" "plan-check fanout critical path"
+assert_eq "5" "$(jq -r '.width' <<<"$out")" "plan-check fanout width"
+assert_eq "0" "$(jq -r '.scope_overlaps | length' <<<"$out")" "plan-check fanout no scope overlap"
+out=$(run_plan_check 83)
+assert_contains "$out" "plan-check #83: ok" "plan-check fanout text ok"
+
+out=$(run_plan_check 84 --json)
+assert_eq "false" "$(jq -r '.ok' <<<"$out")" "plan-check parallel scope overlap fails"
+assert_eq "1" "$(jq -r '.scope_overlaps | length' <<<"$out")" "plan-check parallel scope overlap count"
+assert_eq "true" "$(jq -r '.parallel_scope_conflicts[0].parallel' <<<"$out")" "plan-check parallel scope flags pair"
+assert_contains "$(jq -r '.problems | join("; ")' <<<"$out")" "пересечение Scope у параллельных задач" "plan-check parallel scope problem"
+if run_plan_check 84 >/dev/null 2>&1; then bad "plan-check parallel scope overlap should exit non-zero"; else ok; fi
+out=$(run_plan_check 84 2>&1 || true)
+assert_contains "$out" "пересечение Scope у параллельных задач: #401↔#402" "plan-check parallel scope text"
+
+out=$(run_plan_check 85 --json)
+assert_eq "true" "$(jq -r '.ok' <<<"$out")" "plan-check serial scope overlap passes"
+assert_eq "0" "$(jq -r '.problems | length' <<<"$out")" "plan-check serial scope no problems"
+assert_eq "false" "$(jq -r '.scope_overlaps[0].parallel' <<<"$out")" "plan-check serial scope flags pair"
+assert_contains "$(jq -r '.warnings | join("; ")' <<<"$out")" "последовательные задачи делят Scope" "plan-check serial scope warning"
+if run_plan_check 201 >/dev/null 2>&1; then bad "plan-check should require epic"; else ok; fi
 
 # ---------------------------------------------------------------------------
 # orca setup (issue #4)
@@ -762,10 +945,22 @@ ROUTER=$(jq -r '.[] | select(.name=="pipeline: router") | .on' "$ODIR/automation
 assert_contains "$ROUTER" "headers.x-github-event = issues" "orca router filter event"
 assert_contains "$ROUTER" "body.action in labeled,closed" "orca router filter action"
 assert_contains "$ROUTER" "pick=body.action,body.label.name" "orca router pick"
+ROUTER_PROMPT=$(jq -r '.[] | select(.name=="pipeline: router") | .prompt' "$ODIR/automations.json")
+assert_contains "$ROUTER_PROMPT" "инструмент subagent" "orca router delegates to opencode subagent"
+assert_contains "$ROUTER_PROMPT" "codex exec --model gpt-6.3-astra" "orca router runs codex roles with Astra"
+assert_contains "$ROUTER_PROMPT" "agent ID reviewer" "orca router runs reviewer in opencode"
+assert_contains "$ROUTER_PROMPT" "opencode-go/deepseek-v4.1-flash" "orca router uses DeepSeek for review/fix"
+assert_contains "$ROUTER_PROMPT" "author-visual" "orca router visual agent"
+assert_contains "$ROUTER_PROMPT" "author-docs" "orca router docs agent"
+assert_contains "$ROUTER_PROMPT" "OpenPipeline/author/role.md" "orca router visual maps to author role"
+assert_contains "$ROUTER_PROMPT" "gh api repos/o/r/issues/<N> --jq '.type.name // empty'" "orca router issue type check"
+assert_contains "$ROUTER_PROMPT" "тип Docs -> author-docs" "orca router docs route"
+assert_contains "$ROUTER_PROMPT" "тип Visual -> author-visual" "orca router visual route"
+assert_contains "$ROUTER_PROMPT" "epic-watch --issue <N>; bash OpenPipeline/pipeline sweep --apply --max-writers 4" "orca router close starts next task"
 SWEEP=$(jq -c '.[] | select(.name=="pipeline: sweep")' "$ODIR/automations.json")
 assert_eq "*/5 * * * *" "$(jq -r '.trigger' <<<"$SWEEP")" "orca sweep schedule"
-assert_eq "bash OpenPipeline/pipeline sweep --check" "$(jq -r '.precheck' <<<"$SWEEP")" "orca sweep precheck"
-assert_eq "bash OpenPipeline/pipeline sweep --apply" "$(jq -r '.prompt' <<<"$SWEEP")" "orca sweep prompt"
+assert_eq "bash OpenPipeline/pipeline sweep --check --max-writers 4" "$(jq -r '.precheck' <<<"$SWEEP")" "orca sweep precheck"
+assert_eq "bash OpenPipeline/pipeline sweep --apply --max-writers 4" "$(jq -r '.prompt' <<<"$SWEEP")" "orca sweep prompt"
 assert_eq "2" "$(jq 'length' "$ODIR/automations.json")" "orca automations count"
 assert_eq "1" "$(grep -c 'automation create pipeline: router' "$ODIR/actions")" "orca router created once"
 assert_eq "1" "$(grep -c 'hook create' "$SFIX/actions")" "orca hook created once"
@@ -810,6 +1005,20 @@ assert_contains "$(cat "$SMOKE/orca-old.out")" "старше" "orca old version"
 INST="$SMOKE/install"
 bash install.sh --target "$INST" --non-interactive --force >"$SMOKE/install.out" 2>&1
 assert_contains "$(cat "$SMOKE/install.out")" "Orca: пропущено" "install skips orca without --orca"
+assert_eq "opencode-go/deepseek-v4.1-flash" "$(jq -r '.model' "$INST/opencode.jsonc")" "install opencode default model"
+assert_eq "null" "$(jq -r '.agents.planner.model' "$INST/opencode.jsonc")" "install leaves codex planner model unset in opencode"
+assert_eq "null" "$(jq -r '.agents["author-docs"].model' "$INST/opencode.jsonc")" "install leaves codex docs model unset in opencode"
+assert_eq "null" "$(jq -r '.agents["author-visual"].model' "$INST/opencode.jsonc")" "install leaves codex visual model unset in opencode"
+assert_eq "opencode-go/deepseek-v4.1-flash" "$(jq -r '.agents.reviewer.model' "$INST/opencode.jsonc")" "install opencode reviewer model"
+assert_eq "opencode-go/deepseek-v4.1-flash" "$(jq -r '.agents.fixer.model' "$INST/opencode.jsonc")" "install opencode fixer model"
+assert_true "install opencode author-visual uses author role" \
+  test "$(jq -r '.agents["author-visual"].system' "$INST/opencode.jsonc")" = "{file:OpenPipeline/author/role.md}"
+assert_true "install opencode keeps read-only roles" \
+  test "$(jq -r '.agents.reviewer.permissions[0].effect' "$INST/opencode.jsonc")" = "deny"
+assert_contains "$(cat "$INST/.codex/planner.config.toml")" 'model = "gpt-6.3-astra"' "install codex planner model"
+assert_contains "$(cat "$INST/.codex/author-docs.config.toml")" 'model = "gpt-6.3-astra"' "install codex docs model"
+assert_contains "$(cat "$INST/.codex/author-visual.config.toml")" 'model = "gpt-6.3-astra"' "install codex visual model"
+assert_contains "$(cat "$INST/.codex/author-visual.config.toml")" 'sandbox_mode = "workspace-write"' "install codex visual sandbox"
 
 rm -rf "$SMOKE"
 rm -rf "$PG"

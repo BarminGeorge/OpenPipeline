@@ -100,11 +100,13 @@ OpenPipeline/pipeline stage 12 escalated
 
 Ядро не зависит от harness: `OpenPipeline/<role>/role.md`, `OpenPipeline/rules/`, `OpenPipeline/<role>/skills/` и `OpenPipeline/shared/skills/` — обычный Markdown. Установщик дополнительно создаёт `.agents/skills/`, тонкий `AGENTS.md` и адаптеры под выбранные harness. Бот запускается по метке и получает issue/PR из события.
 
-Примеры привязки триггеров к Orca Bots, Claude Code, Codex и OpenCode — [OpenPipeline/harness/](OpenPipeline/harness/README.md). Запуск без домашней папки и секретов — [OpenPipeline/harness/sandbox.md](OpenPipeline/harness/sandbox.md). Глобальные лимиты (`max_writers`, `max_reviewers`, `max_epics`) задаются в настройках триггеров.
+Примеры привязки триггеров к Orca Bots, Claude Code, Codex и OpenCode — [OpenPipeline/harness/](OpenPipeline/harness/README.md). Запуск без домашней папки и секретов — [OpenPipeline/harness/sandbox.md](OpenPipeline/harness/sandbox.md). Глобальные лимиты (`max_writers`, `max_reviewers`, `max_epics`) задаются в настройках триггеров; в Orca `max_writers` из `pipeline.config.json` ограничивает `sweep`.
 
 ## Команды
 
 - `OpenPipeline/pipeline stage <N> <stage>` — сменить состояние.
+- `OpenPipeline/pipeline plan-check <эпик>` — проверить граф зависимостей детей эпика: линейная цепочка, слишком длинный критический путь и пересечение `Scope` у параллельных (несвязанных `blocked-by`) задач не проходят; пересечение у последовательных задач — предупреждение.
+- `OpenPipeline/pipeline sweep [--max-launch N] [--max-writers N]` — переиграть текущие `state:*` без claim с ограничением пачки запусков и числа одновременных авторов.
 - `OpenPipeline/pipeline contract <N>` — проверить обязательные поля контракта до claim/promote.
 - `OpenPipeline/pipeline brief <N> [--role R]` — компактный старт сессии: контракт, следующий шаг и файлы для чтения.
 - `OpenPipeline/pipeline verify --issue <N>` — прогнать `Verify`, записать лог с sha и кодом выхода.
@@ -132,6 +134,8 @@ OpenPipeline/pipeline stage 12 escalated
 - `claim_ttl_hours` — сколько часов без активности ждать перед освобождением задачи. По умолчанию 2. Проверка запускается каждые 15 минут.
 - `required_checks` — job'ы, которые `OpenPipeline/pipeline protect --apply` делает обязательными на основной ветке.
 - `overlap_policy` — `block` (по умолчанию) запрещает claim при пересечении `Scope`, `warn` только предупреждает.
+- `max_writers` — сколько авторов может работать одновременно; `sweep` не запускает новых `author` сверх лимита, `0` — без лимита.
+- `models` — harness и модель по ролям: `default`, роль, `docs` для `author-docs` (issue type `Docs`) или `visual` для `author-visual` (issue type `Visual`); `{ "harness": "opencode", "model": "…" }` или `{ "harness": "codex", "model": "…" }`. OpenCode-модели установщик переносит в `opencode.jsonc`, Codex-роли запускает Orca router через `codex exec`. Пример — [OpenPipeline/harness/opencode.md](OpenPipeline/harness/opencode.md#модели-по-ролям).
 
 Git-конвенции: `OpenPipeline/rules/git.md` — единственная точка входа. Установщик ставит ссылку на `git.default.md` (правила шаблона) или на `git.project.md` (свои правила).
 

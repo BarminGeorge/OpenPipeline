@@ -14,6 +14,7 @@ DEFAULT_CONFIG='{
   "temp_slug": "agent-pipeline",
   "require_checks": true,
   "overlap_policy": "block",
+  "max_writers": 0,
   "areas": ["docs", "infra", "ui", "api", "data"],
   "protected_paths": [
     "OpenPipeline/lib.sh",
@@ -52,7 +53,8 @@ config_json() {
   command -v jq >/dev/null 2>&1 \
     || die "нужен jq (https://jqlang.github.io/jq/): без него пайплайн не читает конфиг."
   if [[ -f "$CONFIG_FILE" ]]; then
-    jq -s '.[0] * .[1]' <(printf '%s' "$DEFAULT_CONFIG") "$CONFIG_FILE" 2>/dev/null \
+    { printf '%s\n' "$DEFAULT_CONFIG"; cat "$CONFIG_FILE"; } \
+      | jq -s '.[0] * .[1]' 2>/dev/null \
       || die "pipeline.config.json: невалидный JSON"
   else
     printf '%s' "$DEFAULT_CONFIG"
@@ -66,7 +68,7 @@ CONTRACT_JSON="{}"
 [[ -f "$CONTRACT_FILE" ]] && CONTRACT_JSON=$(cat "$CONTRACT_FILE")
 
 cfg() {
-  jq -r --arg k "$1" '.[$k] // empty | if type == "array" then join("\n") else tostring end' <<<"$CONFIG_JSON"
+  jq -r --arg k "$1" 'if has($k) then .[$k] | if type == "array" then join("\n") else tostring end else empty end' <<<"$CONFIG_JSON"
 }
 
 cfg_list() {
@@ -604,7 +606,9 @@ merge_decision() {
   if [[ "$state" != "state:approved" ]]; then printf 'skip\tnot approved: %s\n' "$state"; return; fi
   if [[ "$draft" == 1 ]]; then printf 'skip\tPR is a draft\n'; return; fi
   if [[ "$final_pr" == 1 ]]; then printf 'human\tfinal epic PR is merged by a human\n'; return; fi
-  if [[ "$mergeable" == "CONFLICTING" ]]; then printf 'human\tmerge conflict\n'; return; fi
+  if [[ "${mergeable^^}" == CONFLICTING ]]; then
+    printf 'fix\tmerge conflict: rebase on base branch\n'; return
+  fi
   if [[ "$mergeable" != "MERGEABLE" ]]; then printf 'skip\tnot mergeable: %s\n' "$mergeable"; return; fi
   if [[ "$checks" == failed ]]; then printf 'human\tchecks are red\n'; return; fi
   if [[ "$checks" == pending ]]; then printf 'skip\tchecks are pending\n'; return; fi
@@ -738,6 +742,7 @@ load_task() {
   T_ALL_BLOCKERS=$(jq -r '[.blockedBy.nodes[]? | .number] | sort | .[]' <<<"$obj")
   T_EPIC=$(jq -r '.parent.number // empty' <<<"$obj")
   T_COMMENTS_JSON=$(jq -c '.comments // []' <<<"$obj")
+  T_REVIEWS_JSON=$(jq -c '.reviews // []' <<<"$obj")
   T_BODY=$(jq -r '.body // ""' <<<"$obj")
   T_ISSUE_TYPE=$(jq -r '.issueType.name // ""' <<<"$obj")
 
@@ -777,7 +782,7 @@ load_task() {
   [[ -z "$T_AREA" ]] && T_AREA=$(choice_from_sections "$T_BODY" "$AREAS" "?" "Area" "Область")
   T_BRANCH=$(suggest_branch "$T_NUMBER" "$T_TITLE")
 
-  load_verdict "$T_COMMENTS_JSON"
+  load_verdict "$T_COMMENTS_JSON" "$T_REVIEWS_JSON"
 }
 
 # Lines that can carry a role verdict: no fences, no blockquotes, trimmed.
@@ -795,12 +800,14 @@ verdict_lines() {
 }
 
 load_verdict() {
-  local obj="$1" body lowered first line
+  local obj="$1" reviews="${2:-[]}" body first line
   T_VERDICT_REVIEW=""
   T_VERDICT_FIXES=0
   T_VERDICT_ROUNDS=0
   T_DIRECTION=""
   T_DIRECTION_ROUNDS=0
+  # Старые вердикты-комментарии читаем как fallback. Если на PR есть
+  # GitHub-review с заголовком вердикта, он главнее и не задваивает раунды.
   while IFS= read -r body_json; do
     body=$(jq -r '.' <<<"$body_json")
     local -a lines=()
@@ -828,6 +835,34 @@ load_verdict() {
       esac
     done
   done < <(jq -r 'sort_by(.createdAt // "")[] | (.body // "") | @json' <<<"$obj")
+
+  local review="" rounds=0 seen=0
+  while IFS= read -r body_json; do
+    body=$(jq -r '.' <<<"$body_json")
+    local -a review_lines=()
+    mapfile -t review_lines < <(verdict_lines <<<"$body")
+    first="${review_lines[0]:-}"
+    case "$first" in
+      \#*)
+        if [[ "$first" == *approve* || "$first" == *одобр* ]]; then
+          seen=1; review=approve
+        elif [[ "$first" == *change* || "$first" == *"нужны изменения"* || "$first" == *"НУЖНЫ ИЗМЕНЕНИЯ"* ]]; then
+          seen=1; review=changes; rounds=$((rounds + 1))
+        fi
+        ;;
+      review:*)
+        if [[ "$first" == *approve* ]]; then
+          seen=1; review=approve
+        elif [[ "$first" == *change* ]]; then
+          seen=1; review=changes; rounds=$((rounds + 1))
+        fi
+        ;;
+    esac
+  done < <(jq -r 'sort_by(.submittedAt // .createdAt // "")[] | (.body // "") | @json' <<<"$reviews")
+  if [[ "$seen" == 1 ]]; then
+    T_VERDICT_REVIEW="$review"
+    T_VERDICT_ROUNDS="$rounds"
+  fi
 }
 
 render_task() {

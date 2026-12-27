@@ -40,20 +40,30 @@ body.action in labeled,closed
 
 ```text
 state:approved -> bash OpenPipeline/pipeline merge --issue <N>
-closed         -> bash OpenPipeline/pipeline epic-watch --issue <N>
+closed         -> bash OpenPipeline/pipeline epic-watch --issue <N>; bash OpenPipeline/pipeline sweep --apply
 ```
+
+Если в `pipeline.config.json` задан `max_writers`, `orca setup` добавляет к `sweep --apply` и `sweep --check` флаг `--max-writers N`: после закрытия блокера следующий ребёнок стартует сразу, но число одновременных авторов не превышает лимит.
 
 LLM-роль выбирается только для остальных меток (файлы `OpenPipeline/merge/role.md` и
 `OpenPipeline/epic-watch/role.md` не существуют и не нужны):
 
 ```text
-state:ready -> author
+state:ready -> author; issue type Docs -> author-docs; issue type Visual -> author-visual
 state:review -> reviewer
 state:fix -> fixer
 state:epic-final -> finalizer
 state:rework -> planner
 state:escalated -> escalator
 ```
+
+Роутер не выполняет роль сам. Для роли с `"harness": "opencode"` в `models`
+он запускает субагента OpenCode через инструмент `subagent` и ждёт отчёта;
+модель берётся из `opencode.jsonc` (`agents.<role>.model`). Для роли с
+`"harness": "codex"` он выполняет `codex exec --model <model> …` и ждёт
+завершения команды — так можно использовать модель, доступную в Codex, а не в
+OpenCode. В обоих случаях модели и harness задаются в `pipeline.config.json` →
+`models`; подробности и пример — [opencode.md](opencode.md#модели-по-ролям).
 
 Бот работает под аккаунтом человека. GitHub webhook добавляется через `gh api` на `issues`; повторный setup обновляет тот же hook, а не создаёт второй.
 
@@ -73,7 +83,7 @@ orca automations create \
   --results-to none
 ```
 
-`--check` возвращает 0 только когда есть задачи без claim. `--apply` переставляет `state:*` и запускает нужную роль через webhook. `--min-age` (5 минут) не даёт расписанию зациклиться на одной задаче.
+`--check` возвращает 0 только когда есть задачи без claim. `--apply` переставляет `state:*` и запускает нужную роль через webhook. `--min-age` (5 минут) не даёт расписанию зациклиться на одной задаче. `--max-launch N` ограничивает пачку новых запусков за проход, `--max-writers N` (по умолчанию из `pipeline.config.json` → `max_writers`) не даёт превысить число одновременных `claim:author`.
 
 Это schedule-автоматизация, а не webhook: она работает, даже если приложение было закрыто. Пропущенные запуски Orca выполняет по `missedRunPolicy`.
 

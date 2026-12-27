@@ -1,6 +1,6 @@
 ---
 name: author
-description: Выполняет задачу из GitHub Issue до PR: читает контракт, задаёт блокирующие вопросы, пишет тесты и код в `Scope`, прогоняет `Verify` и собирает `Visual proof`. Используй, когда задача в `state:ready` и нужен PR; роль author ведёт переход `ready → review`. Не используй, когда нужен ревью, правка после review или планирование: это `review`, `fix`, `plan-epic`.
+description: "Выполняет задачу из GitHub Issue до PR: читает контракт, задаёт блокирующие вопросы, пишет тесты и код в `Scope`, прогоняет `Verify` и собирает `Visual proof`. Используй, когда задача в `state:ready` и нужен PR; роль author ведёт переход `ready → review`. Не используй, когда нужен ревью, правка после review или планирование: это `review`, `fix`, `plan-epic`."
 ---
 
 # Автор
@@ -58,7 +58,7 @@ gh api "repos/{owner}/{repo}/issues/<N>" --jq '.type.name // "Task"'
 
 ## PR
 
-В PR: `Closes #N`, что сделано, как проверить, секция `Verify` с командами, результатом, логом и sha, ссылка на пруф и команда сборки (или `none`/`covered by epic`). Затем `OpenPipeline/pipeline stage <N> review`.
+Прогони проверки проекта. Перед PR сверь базу: `git fetch origin` и при необходимости перебазируй ветку на актуальную `origin/main` или ветку эпика, чтобы не создавать конфликт с уже смерженными задачами. В PR: `Closes #N`, что сделано, как проверить, секция `Verify` с командами, результатом, логом и sha, ссылка на пруф и команда сборки (или `none`/`covered by epic`). Затем `OpenPipeline/pipeline stage <N> review`.
 
 ## Когда не использовать
 
