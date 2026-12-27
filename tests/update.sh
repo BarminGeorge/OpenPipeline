@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 bash tests/setup.sh
+launcher="$PWD/bin/openpipeline"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export OPENPIPELINE_SOURCE="$work/template"
@@ -13,6 +14,23 @@ publish() {
   git -C "$OPENPIPELINE_SOURCE" -c user.name=test -c user.email=test@example.org commit -qm template
 }
 publish
+fresh="$work/new repo"
+git init -q -b main "$fresh"
+mkdir "$fresh/nested" "$work/stubs"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$work/stubs/gh"
+chmod +x "$work/stubs/gh"
+launch() (
+  cd "$fresh/nested"
+  PATH="$work/stubs:$PATH" ORCA_CLI=/bin/false bash "$launcher" "$@"
+)
+launch init --no-install --non-interactive --human tester
+test "$(cat "$fresh/OpenPipeline/.version")" = "$(git -C "$OPENPIPELINE_SOURCE" rev-parse HEAD)"
+test -s "$fresh/OpenPipeline/initializer/role.md"
+launch status >"$work/current"
+grep -q 'Актуальная версия' "$work/current"
+grep -q 'openpipeline update' "$fresh/OpenPipeline/setup.html"
+grep -q 'color-scheme:dark' "$fresh/OpenPipeline/setup.html"
+if grep -q 'Как запускать проверки' "$fresh/OpenPipeline/setup.html"; then exit 1; fi
 git init -q -b main "$dest"
 mkdir -p "$dest/src" "$dest/.github/workflows"
 echo custom > "$dest/.github/workflows/ci.yml"
@@ -45,6 +63,12 @@ echo '<!-- new template -->' >> "$OPENPIPELINE_SOURCE/OpenPipeline/setup.templat
 echo upstream >> "$OPENPIPELINE_SOURCE/OpenPipeline/rules/lessons.md"
 echo '# new' >> "$OPENPIPELINE_SOURCE/.github/workflows/claims.yml"
 publish
+launch status >"$work/available"
+grep -q 'Доступно обновление' "$work/available"
+launch update
+launch status >"$work/current"
+grep -q 'Актуальная версия' "$work/current"
+grep -qx new "$fresh/OpenPipeline/README.md"
 OpenPipeline/pipeline update 2>"$work/notice"
 grep -q 'setup --html --force' "$work/notice"
 cmp OpenPipeline/setup.html "$work/edited"

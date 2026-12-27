@@ -1,6 +1,8 @@
 # Настройка OpenPipeline
 
-Из локальной копии шаблона запусти `bash install.sh --target ../my-project`. Мастер спросит название, логин для приёмки, ветку, папку логов, адаптер и режим проверок. Для установки без вопросов используй `--non-interactive`.
+Начни с `openpipeline init` в Git-проекте. [Инициализатор](initializer/role.md) проверит зависимости до запуска мастера. Для обновления состояния и сравнения с main выполни `openpipeline status`, для установки новой версии — `openpipeline update`.
+
+Из локальной копии шаблона запусти `bash install.sh --target ../my-project`. Мастер спросит название, логин для приёмки, ветку, папку логов, адаптер и подключение Orca. Для установки без вопросов используй `--non-interactive`.
 
 ```bash
 bash install.sh --target ../my-project --non-interactive --human octocat --harness codex --checks local
@@ -18,9 +20,9 @@ bash install.sh --target ../my-project --non-interactive --human octocat --harne
 | `setup --html` | Обновляет офлайн-панель `OpenPipeline/setup.html` |
 | `update` | Обновляет файлы шаблона с учётом `OpenPipeline/.managed` |
 
-Открой панель в браузере без сервера. Заметки и отметки хранятся в этом браузере. В Git добавь HTML и `.managed`. Изменённую вручную страницу сохранят при обновлении. Команда `setup --html --force` заменяет её, а `setup --html --out preview.html` создаёт отдельную копию.
+Открой панель в браузере без сервера. Заметки хранятся в этом браузере. В Git добавь HTML и `.managed`. Изменённую вручную страницу сохранят при обновлении. Команда `setup --html --force` заменяет её, а `setup --html --out preview.html` создаёт отдельную копию.
 
-Режимы `github`, `self-hosted` и `local` определяют подсказки панели. Выбор режима сам по себе не меняет workflows и не публикует результаты. Для диагностики недоступные проверки отмечены отдельно. Ошибки обязательных инструментов и обнаруженные проблемы дают ненулевой код выхода. Для GitHub Project заполни `.github/project.json` по примеру `.github/project.json.example`.
+Режимы `github`, `self-hosted` и `local` сохраняются в `checks.mode`. Выбор режима сам по себе не меняет workflows и не публикует результаты. Для диагностики недоступные проверки отмечены отдельно. Ошибки обязательных инструментов и обнаруженные проблемы дают ненулевой код выхода. Для GitHub Project заполни `.github/project.json` по примеру `.github/project.json.example`.
 
 ## Роли и папки
 
@@ -28,6 +30,7 @@ bash install.sh --target ../my-project --non-interactive --human octocat --harne
 
 ```text
 OpenPipeline/
+  initializer/ role.md, первый запуск, зависимости и обновления
   planner/    role.md + skills/ roadmap, plan-epic, rework-epic, grilling, task-authoring
   author/     role.md + skills/ author
   reviewer/   role.md + skills/ review

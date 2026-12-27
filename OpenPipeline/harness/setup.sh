@@ -36,6 +36,20 @@ setup_config() {
 
 setup_report() (
   cd "$PIPELINE_ROOT" || exit 1
+  local installed="" latest="" version_status=unknown
+  if [[ -f "$SCRIPT_DIR/.version" ]]; then
+    read -r installed <"$SCRIPT_DIR/.version" || true
+    [[ "$installed" =~ ^[0-9a-f]{40,64}$ ]] || installed=""
+  fi
+  if [[ "${refresh:-0}" == 1 ]]; then
+    latest=$(GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code "${OPENPIPELINE_SOURCE:-https://github.com/BarminGeorge/OpenPipeline.git}" refs/heads/main 2>/dev/null | cut -f1) || latest=""
+    [[ "$latest" =~ ^[0-9a-f]{40,64}$ ]] || latest=""
+    if [[ -n "$installed" && -n "$latest" ]]; then
+      if [[ "$latest" == "$installed" ]]; then version_status=current; else version_status=available; fi
+    fi
+  elif [[ "${SETUP_INSTALLED:-0}" == 1 && -n "$installed" ]]; then
+    version_status=installed
+  fi
   local git_state=missing gh_state=missing labels=unknown protection=unknown project=optional orca=optional lean=optional
   local config=ok adapters=() slug names branch info
   [[ -f "$CONFIG_FILE" ]] && setup_valid <<<"$CONFIG_JSON" && jq -e 'type=="object"' "$CONFIG_FILE" >/dev/null 2>&1 || config=missing
@@ -88,9 +102,10 @@ setup_report() (
     elif [[ "$project" == ok ]]; then project=unknown; fi
   elif [[ "$project" == ok ]]; then project=unknown
   fi
-  jq -n --arg git "$git_state" --arg gh "$gh_state" --arg config "$config" --arg labels "$labels" \
+  jq -n --arg version "${installed:0:8}" --arg latest "${latest:0:8}" --arg update "$version_status" \
+    --arg git "$git_state" --arg gh "$gh_state" --arg config "$config" --arg labels "$labels" \
     --arg protection "$protection" --arg project "$project" --arg orca "$orca" --arg lean "$lean" --arg adapters "${adapters[*]}" '
-    {adapters:$adapters,status:{git:$git,jq:"ok",gh:$gh,config:$config,
+    {version:$version,latest:$latest,update:$update,adapters:$adapters,status:{git:$git,jq:"ok",gh:$gh,config:$config,
       harness:(if $adapters=="" then "attention" else "ok" end),
       labels:$labels,protection:$protection,project:$project,orca:$orca,lean:$lean}}
     | .ok=([.status[]]|all(.!="missing" and .!="attention"))'
@@ -111,7 +126,9 @@ setup_render() {
   data=$(jq -cr --argjson report "$report" '
     def public: if type!="string" or test("://|github_pat_|gh[pousr]_|bearer |token[=:]|secret[=:]|(^| )sk-";"i")
       then "скрыто" else . end;
-    {project,human,default_branch,temp_slug,mode:.checks.mode}|map_values(public)|
+    . as $cfg | {project,human,default_branch,temp_slug}|map_values(public)|
+    .monitoring={trace:($cfg.monitoring.trace==true),publish:($cfg.monitoring.publish==true),optimizer:($cfg.monitoring.optimizer==true)} |
+    .writers=($cfg.max_writers|numbers) |
     .+$report|tojson|@html' <<<"$CONFIG_JSON") || return 1
   tmp=$(mktemp "$out.XXXXXX") || return 1
   jq -Rrs --arg data "$data" 'split("@@SETUP@@")|if length==2 then join($data) else error("setup template") end' \
@@ -127,11 +144,12 @@ setup_render() {
 
 cmd_setup() {
   local action=wizard json=0 force=0 out="$SCRIPT_DIR/setup.html" checks="" harness="" orca="" interactive=1 report
-  local SETUP_BOT=pipeline
+  local SETUP_BOT=pipeline refresh=0
   [[ $# == 0 ]] || interactive=0
   while (($#)); do
     case "$1" in
       --check) action=check ;;
+      --refresh) refresh=1; action=html ;;
       --html) action=html ;;
       --json) json=1 ;;
       --force) force=1 ;;
@@ -149,7 +167,6 @@ cmd_setup() {
     shift
   done
   if [[ "$interactive" == 1 ]]; then
-    read -rp "Где проверять PR? github / self-hosted / local [оставить текущий]: " checks || return 1
     read -rp "Добавить адаптер? opencode / codex / claude / antigravity / all [без изменений]: " harness || return 1
     read -rp "Настроить бота Orca и webhook на GitHub? [y/N]: " orca || return 1
   fi
@@ -181,6 +198,12 @@ cmd_setup() {
     if [[ "$orca" =~ ^(y|Y|yes|да)$ ]]; then cmd_orca_setup --bot "$SETUP_BOT" || return 1; fi
   fi
   report=$(setup_report) || return 1
+  if [[ "$refresh" == 1 ]]; then
+    jq -r '"OpenPipeline "+(if .version=="" then "—" else .version end)+" · "+
+      (if .update=="available" then "Доступно обновление "+.latest+". Запусти openpipeline update"
+       elif .update=="current" then "Актуальная версия"
+       else "Не удалось сравнить версии. Проверь доступ к main и файл .version." end)' <<<"$report"
+  fi
   if [[ "$action" == check ]]; then
     if [[ "$json" == 1 ]]; then printf '%s\n' "$report"
     else

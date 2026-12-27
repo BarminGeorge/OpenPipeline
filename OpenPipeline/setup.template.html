@@ -7,17 +7,17 @@
 <title>Настройка · OpenPipeline</title>
 <style>
 *{box-sizing:border-box}
-:root{--ink:#17263d;--muted:#586780;--line:#dce2ed;--blue:#354cbb;--soft:#edf1ff}
-body{margin:0;color:var(--ink);background:#f4f6fa;font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+:root{color-scheme:dark;--ink:#f1f5fa;--muted:#a2afc1;--line:#2b3848;--blue:#79e3c2;--soft:#183a36;--surface:#15202e}
+body{margin:0;color:var(--ink);background:radial-gradient(ellipse at 70% 0%,#152e36,transparent 52%),#0c131d;font:15px/1.5 "Segoe UI",system-ui,sans-serif}
 main,nav{width:min(1120px,93%);margin:auto}
-header{background:#15243e;color:white}
-nav,nav strong,.row,.command,.item,.tabs{display:flex;align-items:center;gap:12px}
+header{background:#0d1622;border-bottom:1px solid var(--line);color:white}
+nav,nav strong,.row,.command,.item{display:flex;align-items:center;gap:12px}
 nav{height:68px;justify-content:space-between}
 nav strong{font-size:20px;letter-spacing:-.6px}
-nav small{color:#d6def3;font-size:13px}
+nav small{color:#a7bacb;font-size:13px}
 main{padding:30px 0}
 .grid{display:grid;grid-template-columns:1.04fr 1fr;gap:20px}
-section{background:white;border:1px solid var(--line);border-radius:18px;padding:24px;margin-bottom:20px;min-width:0;box-shadow:0 3px 6px #243a5a04}
+section{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:24px;margin-bottom:20px;min-width:0;box-shadow:0 3px 6px #243a5a04}
 h1,h2,p{margin:0}
 h1{font-size:clamp(28px,4vw,40px);line-height:1.2;letter-spacing:-1.4px;overflow-wrap:anywhere}
 h2{font-size:21px;letter-spacing:-.5px}
@@ -34,57 +34,69 @@ progress::-webkit-progress-bar{background:var(--soft)}
 progress::-webkit-progress-value{background:var(--blue)}
 label{display:flex;gap:10px;align-items:center;padding:6px 0;cursor:pointer}
 input{width:17px;height:17px;accent-color:var(--blue);margin:0;flex-shrink:0}
-textarea{display:block;width:100%;min-height:72px;margin-top:8px;resize:vertical;font:inherit;color:inherit;padding:10px;border:1px solid var(--line);border-radius:9px}
-.item{border-top:1px solid #e8ecf3;padding:8px 0}
+textarea{display:block;width:100%;min-height:72px;margin-top:8px;background:#0c1621;resize:vertical;font:inherit;color:inherit;padding:10px;border:1px solid var(--line);border-radius:9px}
+.item{border-top:1px solid var(--line);padding:8px 0}
 .item span:last-child,#count{border-radius:6px;padding:2px 8px;font-size:13px;font-weight:600}
-.ok{background:#e2f6ed;color:#14664e}
-.attention,.missing{background:#fff1d9;color:#89500a}
-.optional,.unknown{background:#eef1f6;color:#535f74}
-#count,.tabs{background:var(--soft);color:var(--blue)}
-.tabs{gap:4px;padding:4px;border-radius:10px;flex-wrap:wrap}
+.ok{background:#143c36;color:#84e7be}
+.attention,.missing{background:#46341d;color:#ffcd83}
+.optional,.unknown{background:#263445;color:#c0ccdc}
+#count{background:var(--soft);color:var(--blue)}
 button{color:var(--blue);background:transparent;border:0;border-radius:7px;font:600 14px "Segoe UI",system-ui;cursor:pointer;padding:9px 13px}
-button:hover{background:#dde4ff}
-button[aria-pressed=true]{color:white;background:var(--blue)}
-.command{padding:9px 10px 9px 16px;border:1px solid var(--line);background:#f7f9fc;border-radius:10px;margin:8px 0}
+button:hover{background:#25453f}
+.command{padding:9px 10px 9px 16px;border:1px solid var(--line);background:#0c1621;border-radius:10px;margin:8px 0}
 code{font:14px/1.55 Consolas,monospace;overflow-wrap:anywhere}
 .command button{flex-shrink:0}
-#commands{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+.pill{border:1px solid #33594e;background:#173631;color:var(--blue);padding:4px 10px;border-radius:20px;font-size:13px;font-weight:600}
+h3{font-size:15px;margin:17px 0 6px}
+#step{margin:16px 0;border-left:3px solid var(--blue);padding:4px 14px;line-height:1.55}
+#step strong{display:block;color:var(--blue);font-size:13px;margin-bottom:4px}
+#settings .item span:last-child{padding-right:0}
+#version{font:600 16px Consolas,monospace}
+#progressBox{margin:20px 0 4px}
+#progressBox progress{margin:10px 0}
+#notes{margin-top:22px}
+header small{display:flex;align-items:center;gap:8px}
+header small:before{content:"";width:7px;height:7px;border-radius:100%;background:var(--blue)}
 footer{display:flex;flex-wrap:wrap;gap:8px 24px;padding-bottom:24px}
 a{color:var(--blue);text-underline-offset:4px}
-@media(max-width:850px){.grid,#commands{display:block}section{padding:18px}nav small{display:none}.tabs button{padding:8px}.command{flex-wrap:wrap}.item{font-size:14px}}
+@media(max-width:850px){.grid{display:block}section{padding:18px}nav small{display:none}.command{flex-wrap:wrap}.item{font-size:14px}}
 </style>
 </head>
 <body data-setup="@@SETUP@@">
-<header><nav><strong><svg width="33" height="32" viewBox="0 0 34 32" aria-hidden="true"><path d="M5 8h9q4 0 4 5v6q0 5 5 5h6M5 24h3q4 0 4-5v-6q0-5 5-5h12" stroke="#90a5ff" fill="none" stroke-width="3"/><g fill="#73e8ce"><circle cx="5" cy="8" r="4"/><circle cx="5" cy="24" r="4"/><circle cx="29" cy="8" r="4"/><circle cx="29" cy="24" r="4"/></g></svg>OpenPipeline</strong><small>Настройка проекта &nbsp; / &nbsp; Офлайн</small></nav></header>
+<header><nav><strong><svg width="33" height="32" viewBox="0 0 34 32" aria-hidden="true"><path d="M5 8h9q4 0 4 5v6q0 5 5 5h6M5 24h3q4 0 4-5v-6q0-5 5-5h12" stroke="#90a5ff" fill="none" stroke-width="3"/><g fill="#73e8ce"><circle cx="5" cy="8" r="4"/><circle cx="5" cy="24" r="4"/><circle cx="29" cy="8" r="4"/><circle cx="29" cy="24" r="4"/></g></svg>OpenPipeline</strong><small>Локальная панель</small></nav></header>
 <main>
 <div class="grid">
-<section><div class="tag">ПРОЕКТ</div><h1 id="project"></h1><dl id="details"></dl></section>
 <section>
-<div class="row"><h2>Первые шаги</h2><span id="count"></span></div>
-<progress max="5" value="0" aria-label="Готовность"></progress>
-<div id="tasks">
-<label><input type="checkbox">Проверить логин, ветку и модели в конфиге</label>
-<label><input type="checkbox">Подключить агента и настроить триггеры</label>
-<label><input type="checkbox">Создать метки задач на GitHub</label>
-<label><input type="checkbox">Проверить CI и защиту основной ветки</label>
-<label><input type="checkbox">Пройти путь от тестового issue до PR</label>
-</div>
-<small id="storage">Отметки и заметки сохраняются в этом браузере.</small>
+<div class="tag">ПРОЕКТ</div><h1 id="project"></h1><dl id="details"></dl>
+<div id="progressBox"><div class="row"><strong>Инициализация</strong><span id="count"></span></div>
+<progress max="5" value="0" aria-label="Готовность"></progress></div>
+<div id="step"><strong>Дальше</strong><span id="next"></span></div>
+</section>
+<section>
+<div class="row"><h2>Версия OpenPipeline</h2><span class="pill" id="version"></span></div>
+<p id="update"></p>
+<div id="updates"></div>
+<small>Скопируй команду в терминал проекта и обнови вкладку после выполнения. Страница работает без доступа к сети.</small>
 </section>
 </div>
-<section>
-<div class="row"><h2>Как запускать проверки</h2><div class="tabs" id="modes" aria-label="Режимы проверок"></div></div>
-<p id="info"></p><div id="examples"></div>
-<small>Выбор вкладки меняет пример. Команда setup записывает режим в конфиг. Исполнитель и workflows настраиваются отдельно.</small>
-</section>
 <div class="grid">
-<section><h2>Результаты диагностики</h2><p>Состояние при сборке этой страницы.</p><div id="status"></div></section>
-<section><h2>Заметки</h2><p>Запиши, что осталось сделать. Не вставляй ключи и токены.</p>
-<textarea rows="5" aria-label="Заметки" placeholder="Например, проверить права бота…"></textarea>
-<h2 style="margin-top:24px">Обновить панель</h2><p>Настройки хранятся в pipeline.config.json. После изменения пересобери страницу и обнови вкладку.</p><div id="refresh"></div></section>
+<section>
+<h2>Инициализатор</h2>
+<p>Состояние при последнем запуске. Для установки недостающих инструментов повтори <code>openpipeline init</code>.</p>
+<div id="status"></div>
+</section>
+<section>
+<h2>Настройки</h2>
+<p>Параметры из <a href="../pipeline.config.json">pipeline.config.json</a>.</p>
+<div id="settings"></div>
+<div id="configure"></div>
+<small>Мастер добавляет адаптеры и подключает Orca. Необходимые права GitHub выдаёт владелец проекта.</small>
+<h2 id="notes">Заметки</h2>
+<textarea rows="3" aria-label="Заметки" placeholder="Например, подключить бота для проекта…"></textarea>
+<small id="storage">Сохраняются в этом браузере. Не вставляй ключи и токены.</small>
+</section>
 </div>
-<section><h2>Команды</h2><p>Запускай из корня проекта в Bash. Замени 42 на номер задачи. Команды с --apply и stage меняют состояние на GitHub.</p><div id="commands"></div></section>
-<footer><a href="README.md">Роли</a><a href="harness/README.md">Адаптеры</a><a href="harness/orca.md">Orca</a><a href="monitoring.md">Мониторинг</a><a href="../.github/ISSUE_TEMPLATE/agent-task.yml">Форма задачи</a><a href="../.github/ISSUE_TEMPLATE/epic.yml">Форма эпика</a><a href="../.github/ISSUE_TEMPLATE/bug.yml">Форма ошибки</a></footer>
+<footer><a href="initializer/role.md">Инициализатор</a><a href="README.md">Роли</a><a href="harness/README.md">Адаптеры</a><a href="harness/orca.md">Orca</a><a href="monitoring.md">Мониторинг</a><a href="../.github/ISSUE_TEMPLATE/agent-task.yml">Форма задачи</a><a href="../.github/ISSUE_TEMPLATE/epic.yml">Форма эпика</a><a href="../.github/ISSUE_TEMPLATE/bug.yml">Форма ошибки</a></footer>
 </main>
 <script>
 const data=JSON.parse(document.body.dataset.setup);
@@ -98,19 +110,39 @@ function add(parent,tag,text,cls){
 }
 const states={ok:'Готово',unknown:'Не проверено',optional:'Не подключено',attention:'Нужна настройка',missing:'Отсутствует'};
 const names={git:'Git-репозиторий',jq:'jq',gh:'GitHub CLI',config:'Конфигурация',harness:'Адаптеры',labels:'Метки',protection:'Защита ветки',project:'GitHub Project',orca:'Orca',lean:'Lean'};
-const modes={
-  github:['GitHub','Открой PR и проверь результаты GitHub Actions. Для запуска нужны включённые Actions и файлы workflows.','gh run list --limit 5'],
-  'self-hosted':['Self-hosted','Подключи изолированный runner в настройках доверенного репозитория и укажи его метки в runs-on. Проверь доступность runner.','gh api "repos/{owner}/{repo}/actions/runners" --jq ".runners[].status"'],
-  local:['Локально','Проверь документацию и команды Verify из доверенной задачи на этом компьютере. Результат не публикуется в GitHub автоматически.','bash OpenPipeline/pipeline check-docs','bash OpenPipeline/pipeline verify --issue 42']
-};
 el('project').textContent=data.project;
-for(const [name,value] of Object.entries({'Ручная приёмка':data.human,'Основная ветка':data.default_branch,'Папка логов · temp_slug':data.temp_slug,'Адаптеры':data.adapters||'Не выбраны','Проверки':modes[data.mode][0],'Orca':states[data.status.orca],'Lean':states[data.status.lean]})){
+el('version').textContent=data.version||'Без версии';
+el('update').textContent=({
+  installed:'Установлено из шаблона. Команда status сверит версию с main и обновит состояние проекта.',
+  current:'На момент последней синхронизации установлена актуальная версия из main.',
+  available:'Новая версия '+data.latest+' доступна в main. При обновлении локальные правки сохранятся.',
+  unknown:'Для сравнения с main и обновления панели запусти openpipeline status.'
+})[data.update];
+for(const [name,value] of Object.entries({'Ручная приёмка':data.human,'Основная ветка':data.default_branch,'Папка логов':data.temp_slug,'Адаптеры':data.adapters||'Не выбраны'})){
   const cell=add(el('details'),'div','');
   add(cell,'dt',name);add(cell,'dd',value);
 }
+const tasks={
+  git:'Открой терминал в Git-репозитории проекта.',
+  jq:'Повтори openpipeline init для установки jq.',
+  config:'Укажи название проекта и GitHub-логин в pipeline.config.json.',
+  harness:'Запусти openpipeline setup и выбери адаптер.',
+  gh:data.status.gh==='missing'?'Повтори openpipeline init для установки GitHub CLI.':'Выполни gh auth login и укажи удалённый репозиторий origin.',
+  labels:'Создай метки командой openpipeline labels --apply.',
+  protection:'Настрой защиту основной ветки. Посмотреть план можно командой openpipeline protect.'
+};
+const keys=Object.keys(tasks),done=keys.filter(k=>data.status[k]==='ok').length;
+el('count').textContent=done+' из '+keys.length;
+const bar=document.querySelector('progress');bar.max=keys.length;bar.value=done;
+el('next').textContent=tasks[keys.find(k=>data.status[k]!=='ok')]||'Базовая настройка завершена. Можно создать первую задачу.';
 for(const [name,state] of Object.entries(data.status)){
   const row=add(el('status'),'div','','item');
   add(row,'span',names[name]);add(row,'span',states[state],state);
+}
+const enabled=on=>on?'Включено':'Выключено';
+for(const [name,value] of Object.entries({'Одновременных авторов':data.writers||'Без лимита','Запись действий':enabled(data.monitoring.trace),'Сводки в GitHub':enabled(data.monitoring.trace&&data.monitoring.publish),'Самоанализ':enabled(data.monitoring.trace&&data.monitoring.optimizer)})){
+  const row=add(el('settings'),'div','','item');
+  add(row,'span',name);add(row,'span',value);
 }
 function command(parent,text){
   const row=add(parent,'div','','command'), code=add(row,'code',text);
@@ -127,38 +159,17 @@ function command(parent,text){
     setTimeout(()=>button.textContent='Скопировать',1800);
   };
 }
-const cli='bash OpenPipeline/pipeline ';
-for(const [key,[name,info,...lines]] of Object.entries(modes)){
-  const tab=add(el('modes'),'button',name);
-  tab.dataset.mode=key;
-  tab.onclick=()=>{
-    for(const t of el('modes').children)t.setAttribute('aria-pressed',String(t===tab));
-    el('info').textContent=info;
-    el('examples').replaceChildren();
-    for(const line of lines)command(el('examples'),line);
-    command(el('examples'),cli+'setup --checks '+key);
-  };
-}
-el('modes').querySelector('[data-mode="'+data.mode+'"]').click();
-for(const cmd of ['setup --check','labels --apply','protect --apply','check-docs','brief 42','verify --issue 42','stage 42 review','sweep --check','orca setup','update'])command(el('commands'),cli+cmd);
-command(el('refresh'),cli+'setup --html');
+add(el('updates'),'h3','Узнать, что изменилось');
+command(el('updates'),'openpipeline status');
+add(el('updates'),'h3','Обновить из main');
+command(el('updates'),'openpipeline update');
+command(el('configure'),'openpipeline setup');
 const key='openpipeline:v1:'+location.pathname;
-const boxes=[...document.querySelectorAll('input')], notes=document.querySelector('textarea');
-function unavailable(){el('storage').textContent='Хранилище браузера недоступно. Изменения действуют до перезагрузки.'}
-function progress(){
-  const done=boxes.filter(b=>b.checked).length;
-  el('count').textContent=done+' из '+boxes.length;
-  document.querySelector('progress').value=done;
-}
-try{
-  const saved=JSON.parse(localStorage.getItem(key)||'{}');
-  boxes.forEach((b,i)=>b.checked=Boolean(saved.tasks?.[i]));
-  notes.value=saved.notes||'';
-}catch{unavailable()}
-progress();
-document.addEventListener('input',()=>{
-  progress();
-  try{localStorage.setItem(key,JSON.stringify({tasks:boxes.map(b=>b.checked),notes:notes.value}))}
+const notes=document.querySelector('textarea');
+function unavailable(){el('storage').textContent='Хранилище недоступно. Запись сохранится только до перезагрузки.'}
+try{notes.value=JSON.parse(localStorage.getItem(key)||'{}').notes||''}catch{unavailable()}
+notes.addEventListener('input',()=>{
+  try{localStorage.setItem(key,JSON.stringify({notes:notes.value}))}
   catch{unavailable()}
 });
 </script>

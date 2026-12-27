@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# OpenPipeline launcher. Only init may install missing dependencies.
+set -eo pipefail
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+action=${1:-help}
+case "$action" in
+  help|-h|--help)
+    echo 'openpipeline init | status | update | setup | config | <команда CLI>'
+    echo 'init установит недостающие Git, jq и gh. Для запуска без установки пакетов: init --no-install'
+    exit 0 ;;
+esac
+shift
+install=0
+if [[ "$action" == init ]]; then
+  install=1
+  if [[ "${1:-}" == --no-install ]]; then install=0; shift; fi
+fi
+require_tool() {
+  local name=$1 package=$2
+  command -v "$name" >/dev/null 2>&1 && return 0
+  [[ "$install" == 1 ]] || fail "Не найден $name. Установи его или запусти openpipeline init."
+  printf 'Устанавливаю %s…\n' "$name"
+  if command -v winget.exe >/dev/null && [[ -n "${MSYSTEM:-}" ]]; then
+    winget.exe install --id "$package" --exact --source winget --accept-package-agreements --accept-source-agreements
+    PATH="$PATH:/c/Program Files/Git/cmd:/c/Program Files/GitHub CLI:$(cygpath -u "$LOCALAPPDATA")/Microsoft/WinGet/Links"
+  elif command -v brew >/dev/null; then
+    brew install "$name"
+  elif command -v apt-get >/dev/null; then
+    if [[ "$EUID" == 0 ]]; then apt-get install -y "$name"; else sudo apt-get install -y "$name"; fi
+  else
+    fail "Нужен $name. Доступны автоматические установки через winget, brew и apt-get."
+  fi
+  command -v "$name" >/dev/null || fail "Проверь $name в PATH и перезапусти терминал."
+}
+((BASH_VERSINFO[0]>=4)) || fail "Нужен Bash 4+."
+require_tool git Git.Git
+root=$(git rev-parse --show-toplevel 2>/dev/null) || fail "Открой папку Git-проекта. Для нового проекта выполни git init."
+cd "$root"
+if [[ "$action" == init || "$action" == update ]]; then
+  [[ ! -f .github/workflows/template-ci.yml || ! -f install.sh ]] || fail "Запусти команду в целевом проекте."
+  require_tool jq jqlang.jq
+  if [[ "$action" == init ]]; then
+    require_tool gh GitHub.cli
+    if [[ -f OpenPipeline/pipeline ]]; then
+      echo "OpenPipeline уже установлен. Для обновления: openpipeline update"
+      exec bash OpenPipeline/pipeline setup --html
+    fi
+  fi
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  source_url=${OPENPIPELINE_SOURCE:-https://github.com/BarminGeorge/OpenPipeline.git}
+  git -c core.autocrlf=false clone --quiet --depth 1 --branch main -- "$source_url" "$work/template"
+  if [[ "$action" == update ]]; then
+    bash "$work/template/install.sh" --target "$root" --update "$@"
+  else
+    human=$(gh api user --jq .login 2>/dev/null || true)
+    branch=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || git symbolic-ref --short HEAD 2>/dev/null || echo main)
+    bash "$work/template/install.sh" --target "$root" --project "$(basename "$root")" \
+      --human "${human:-your-github-login}" --branch "${branch#origin/}" "$@"
+  fi
+  exit 0
+fi
+[[ -f OpenPipeline/pipeline ]] || fail "Сначала запусти openpipeline init."
+if [[ "$action" == status ]]; then
+  exec bash OpenPipeline/pipeline setup --refresh "$@"
+fi
+exec bash OpenPipeline/pipeline "$action" "$@"

@@ -18,8 +18,8 @@ esac
 STUB
 chmod +x "$work/bin/gh"
 git init -q -b main "$work/demo"
-printf 'Test & demo\noctocat\nmain\nlogs\nclaude\nlocal\n' |
-  bash install.sh --target "$work/demo" --no-orca >"$work/log"
+printf 'Test & demo\noctocat\nmain\nlogs\nclaude\n' |
+  bash install.sh --target "$work/demo" --no-orca --checks local >"$work/log"
 grep -q 'OpenPipeline/setup.html' "$work/log"
 cd "$work/demo"
 p() { bash OpenPipeline/pipeline "$@"; }

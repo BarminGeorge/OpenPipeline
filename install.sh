@@ -41,17 +41,17 @@ copy_file() {
   if [[ -e "$dst" && "$force" != 1 ]]; then
     printf 'skip  %s\n' "$dst"; return 0
   fi
-  mkdir -p "$(dirname "$dst")"
+  [[ -d "${dst%/*}" ]] || mkdir -p "${dst%/*}"
   local suffix="${src##*.}"
   [[ "$src" == *.* ]] || suffix=""
   if is_text "$suffix"; then
     sed \
-      -e "s|{{PROJECT_NAME}}|$(escape_sed "$PROJECT")|g" \
-      -e "s|{{PROJECT}}|$(escape_sed "$PROJECT")|g" \
-      -e "s|{{HUMAN}}|$(escape_sed "$HUMAN")|g" \
-      -e "s|{{DEFAULT_BRANCH}}|$(escape_sed "$BRANCH")|g" \
-      -e "s|{{TEMP_SLUG}}|$(escape_sed "$TEMP_SLUG")|g" \
-      -e "s|<temp_slug>|$(escape_sed "$TEMP_SLUG")|g" \
+      -e "s|{{PROJECT_NAME}}|$project_text|g" \
+      -e "s|{{PROJECT}}|$project_text|g" \
+      -e "s|{{HUMAN}}|$human_text|g" \
+      -e "s|{{DEFAULT_BRANCH}}|$branch_text|g" \
+      -e "s|{{TEMP_SLUG}}|$slug_text|g" \
+      -e "s|<temp_slug>|$slug_text|g" \
       "$src" >"$dst"
     [[ -x "$src" ]] && chmod +x "$dst"
   else
@@ -649,7 +649,11 @@ main() {
     BRANCH=$(ask "Основная ветка, в которую сливать PR" "$BRANCH")
     TEMP_SLUG=$(ask "Подкаталог временных логов и проверок" "$TEMP_SLUG")
     [[ -n "$harness" ]] || harness=$(ask "Адаптер для запуска агентов (opencode, codex, claude, antigravity, all)" "opencode")
-    [[ -n "$checks" ]] || checks=$(ask "Где проверять PR (github, self-hosted на своём сервере, local на этом ПК)" "github")
+    if [[ -z "$orca_mode" ]]; then
+      case "$(ask "Подключить Orca и webhook GitHub? (y/n)" n)" in
+        y|Y|да) orca_mode=on ;; *) orca_mode=off ;;
+      esac
+    fi
   fi
   case "$checks" in ""|github|self-hosted|local) ;; *) die "неверный режим проверок" ;; esac
   case "$harness" in
@@ -658,6 +662,13 @@ main() {
     *) die "неверный адаптер" ;;
   esac
 
+  # Avoid spawning six sed processes per file under Git Bash.
+  local project_text human_text branch_text slug_text
+  project_text=$(escape_sed "$PROJECT")
+  human_text=$(escape_sed "$HUMAN")
+  branch_text=$(escape_sed "$BRANCH")
+  slug_text=$(escape_sed "$TEMP_SLUG")
+  printf 'Подготовка OpenPipeline для %s…\n' "$PROJECT"
   WORK=$(mktemp -d)
   trap 'rm -rf "$WORK"' EXIT
   TARGET="$WORK/render"
@@ -666,6 +677,9 @@ main() {
   local entry
   {
     for entry in "${PAYLOAD[@]}"; do copy_entry "$entry" "$force"; done
+    if [[ -e "$ROOT/.git" ]] && git -C "$ROOT" rev-parse --verify HEAD >/dev/null 2>&1; then
+      git -C "$ROOT" rev-parse --verify HEAD >"$TARGET/OpenPipeline/.version"
+    fi
     write_git_rules "$git_rules" "$force"
     if [[ "$update" == 1 && -f "$destination/agents/rules/git.project.md" && ! -f "$destination/OpenPipeline/rules/git.project.md" ]]; then
       cp "$destination/agents/rules/git.project.md" "$TARGET/OpenPipeline/rules/git.project.md"
@@ -707,7 +721,7 @@ main() {
     fi
   fi
 
-  SETUP_ORCA_STATUS="$SETUP_ORCA_STATUS" SETUP_SKIP_ORCA=1 bash "$TARGET/OpenPipeline/pipeline" setup --html --bot "$bot"
+  SETUP_ORCA_STATUS="$SETUP_ORCA_STATUS" SETUP_SKIP_ORCA=1 SETUP_INSTALLED=1 bash "$TARGET/OpenPipeline/pipeline" setup --html --bot "$bot"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; fi
