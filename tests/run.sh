@@ -2,6 +2,7 @@
 # OpenPipeline test suite.  No bats, no Python: plain bash assertions.
 
 set -o pipefail
+export OPENPIPELINE_TRACE=false OPENPIPELINE_PUBLISH=false
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 # shellcheck source=../OpenPipeline/lib.sh
 source OpenPipeline/lib.sh
@@ -944,7 +945,7 @@ chmod +x "$SMOKE/bin/orca"
 WEBHOOK="https://orca.example/hooks/test-secret"
 
 run_orca() {
-  FAKE_GH_DIR="$SFIX" FAKE_ORCA_DIR="$ODIR" PATH="$SMOKE/bin:$PATH" OpenPipeline/pipeline "$@"
+  OPENPIPELINE_TRACE=true FAKE_GH_DIR="$SFIX" FAKE_ORCA_DIR="$ODIR" PATH="$SMOKE/bin:$PATH" OpenPipeline/pipeline "$@"
 }
 
 out=$(run_orca orca check)
@@ -977,13 +978,17 @@ SWEEP=$(jq -c '.[] | select(.name=="pipeline: sweep")' "$ODIR/automations.json")
 assert_eq "*/5 * * * *" "$(jq -r '.trigger' <<<"$SWEEP")" "orca sweep schedule"
 assert_eq "bash OpenPipeline/pipeline sweep --check --max-writers 4" "$(jq -r '.precheck' <<<"$SWEEP")" "orca sweep precheck"
 assert_eq "bash OpenPipeline/pipeline sweep --apply --max-writers 4" "$(jq -r '.prompt' <<<"$SWEEP")" "orca sweep prompt"
-assert_eq "2" "$(jq 'length' "$ODIR/automations.json")" "orca automations count"
+OPT=$(jq -c '.[] | select(.name=="pipeline: optimizer")' "$ODIR/automations.json")
+assert_eq "15 3 * * *" "$(jq -r '.trigger' <<<"$OPT")" "optimizer schedule"
+assert_eq "bash OpenPipeline/pipeline optimize --check" "$(jq -r '.precheck' <<<"$OPT")" "optimizer gate"
+assert_contains "$(jq -r '.prompt' <<<"$OPT")" "agent ID optimizer" "optimizer route"
+assert_eq "3" "$(jq 'length' "$ODIR/automations.json")" "orca automations count"
 assert_eq "1" "$(grep -c 'automation create pipeline: router' "$ODIR/actions")" "orca router created once"
 assert_eq "1" "$(grep -c 'hook create' "$SFIX/actions")" "orca hook created once"
 
 out=$(run_orca orca setup --bot pipeline --webhook-url "$WEBHOOK" --skip-test)
 if [[ "$out" == *"test-secret"* ]]; then bad "orca setup leaks webhook url on update"; else ok; fi
-assert_eq "2" "$(jq 'length' "$ODIR/automations.json")" "orca setup idempotent"
+assert_eq "3" "$(jq 'length' "$ODIR/automations.json")" "orca setup idempotent"
 assert_eq "1" "$(grep -c 'automation create pipeline: router' "$ODIR/actions")" "orca router no duplicate"
 assert_contains "$(cat "$SFIX/actions")" "hook patch 501" "orca hook updated"
 assert_eq "1" "$(grep -c 'hook create' "$SFIX/actions")" "orca hook no duplicate"

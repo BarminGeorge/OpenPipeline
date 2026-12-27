@@ -67,6 +67,10 @@ OpenCode. В обоих случаях модели и harness задаются 
 
 Бот работает под аккаунтом человека. GitHub webhook добавляется через `gh api` на `issues`; повторный setup обновляет тот же hook, а не создаёт второй.
 
+### `pipeline: optimizer`
+
+При включённых `monitoring.trace` и `monitoring.optimizer` setup добавляет ежедневную проверку в 03:15 по часам планировщика. `OpenPipeline/pipeline optimize --check` разрешает запуск после накопления пакета. Для выбора модели используй `models.optimizer` или `models.default`. [Результат и управление мониторингом](../monitoring.md).
+
 ### `pipeline: sweep`
 
 Webhook не переигрывает старые события. Пока Orca выключена, задачи в `state:*` ждут без запуска. Расписание догоняет текущее состояние:

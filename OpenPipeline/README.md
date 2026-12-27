@@ -10,6 +10,7 @@ OpenPipeline/
   fixer/      role.md + skills/ fix
   finalizer/  role.md + skills/ finalize-epic
   escalator/  role.md + skills/ escalate
+  optimizer/  role.md, анализ локальных событий CLI
   shared/     skills/ visual-proof, pr-review, pr-fix
   rules/      пайплайн, события, git, GitHub и стиль
   harness/    примеры запуска: Orca, Claude Code, Codex, OpenCode, Actions
@@ -19,7 +20,9 @@ OpenPipeline/
 
 Переходы между ролями делают метки и события GitHub. Роль ставит следующий `state:*`, следующий бот запускается по этой метке. Детали — `OpenPipeline/rules/events.md`.
 
-## Вход в роль
+[Optimizer](optimizer/role.md) работает отдельно от очереди задач. Его вход — [локальные метрики](monitoring.md).
+
+## Вход в роль задачи
 
 Запусти `OpenPipeline/pipeline brief <N> --role <role>` и следуй [правилам запуска](rules/agent-pipeline.md#роль).
 

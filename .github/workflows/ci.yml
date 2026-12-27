@@ -30,7 +30,7 @@ jobs:
 
       - name: pipeline syntax
         run: |
-          files=(OpenPipeline/lib.sh OpenPipeline/pipeline OpenPipeline/update.sh)
+          files=(OpenPipeline/trace.sh OpenPipeline/lib.sh OpenPipeline/pipeline OpenPipeline/update.sh)
           for f in OpenPipeline/sandbox/run.sh OpenPipeline/shared/scripts/capture.sh; do
             [[ -f "$f" ]] && files+=("$f")
           done

@@ -8,6 +8,7 @@ set -o pipefail
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib.sh
 source "$SCRIPT_DIR/lib.sh"
+source "$SCRIPT_DIR/trace.sh"
 
 ISSUE_FIELDS_BASE="number,title,labels,body,assignees,url,updatedAt"
 ISSUE_FIELDS_STATE="number,title,body,labels,assignees,url,state,updatedAt"
@@ -46,7 +47,7 @@ OpenPipeline
   release <N> [--note TEXT]       отпустить задачу
   block <N> --by 7,8              заблокировать
   human <N> [--note TEXT | --note-file FILE]  позвать человека
-  pr-human <PR> [--note TEXT]     позвать человека в PR
+  pr-human <PR> [--issue N] [--note TEXT]     позвать человека в PR
   resume <N> [--note TEXT]        вернуть после ответа человека
   fail <N> --note TEXT            свернуть роль: release + human
   done <N>                        закрыть в Project
@@ -87,7 +88,11 @@ Orca:
   check-docs                      проверить относительные ссылки
   config [key|json]               настройки проекта
 
-Глобально: --repo OWNER/REPO
+Мониторинг:
+  trace N [--json|--markdown|--publish]
+  optimize [--json|--check|--last|--ack COUNT --finding CODE]
+
+Глобально: --repo OWNER/REPO [--trace|--no-trace] [--publish|--no-publish] [--optimizer|--no-optimizer]
 EOF
 }
 
@@ -699,6 +704,7 @@ cmd_show() {
     esac
   done
   [[ -n "$number" ]] || die "show: нужен номер issue"
+  trace_begin "$number"
   local obj
   obj=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE") || die "не удалось прочитать issue #$number"
   load_task_with_prs "$obj"
@@ -757,11 +763,13 @@ cmd_brief() {
     esac
   done
   [[ -n "$number" ]] || die "brief: нужен номер issue"
+  trace_begin "$number"
   local obj; obj=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE") \
     || die "brief: не удалось прочитать issue #$number"
   load_task_with_prs "$obj"
   [[ -n "$role" ]] || role="${T_CLAIM:-$(role_for_state "$T_STATE")}"
   [[ -n "$role" ]] || role="author"
+  TRACE_ROLE=$role
 
   local pr="${T_RELATED_PRS%%$'\n'*}"
   local skill; skill=$(role_skill_path "$role")
@@ -868,6 +876,7 @@ cmd_contract() {
     esac
   done
   [[ -n "$number" ]] || die "contract: нужен номер issue"
+  trace_begin "$number"
   local obj; obj=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE") \
     || die "contract: не удалось прочитать issue #$number"
   load_task "$obj"
@@ -897,6 +906,7 @@ cmd_promote() {
     esac
   done
   [[ -n "$number" ]] || die "promote: нужен номер issue"
+  trace_begin "$number"
   local obj; obj=$(gh_issue_view "$number") || die "issue #$number не найден"
   load_task "$obj"
   require_contract "$number"
@@ -989,6 +999,8 @@ cmd_claim() {
     esac
   done
   [[ -n "$number" ]] || die "claim: нужен номер issue"
+  trace_begin "$number"
+  TRACE_ROLE=$role
   case "$role" in author|fixer|reviewer) ;; *) die "--role: author, fixer или reviewer." ;; esac
   local obj; obj=$(gh_issue_view "$number") || die "issue #$number не найден"
   load_task "$obj"
@@ -1066,6 +1078,8 @@ cmd_stage() {
     esac
   done
   [[ -n "$number" && -n "$stage" ]] || die "stage: нужен номер и stage"
+  trace_begin "$number"
+  TRACE_STAGE=$stage
   local to from status
   case "$stage" in
     ready) from="state:triage"; to="state:ready"; status=Ready ;;
@@ -1131,6 +1145,7 @@ cmd_release() {
     esac
   done
   [[ -n "$number" ]] || die "release: нужен номер issue"
+  trace_begin "$number"
   local obj; obj=$(gh_issue_view "$number") || die "issue #$number не найден"
   load_task "$obj"
   local args=(issue edit "$number") changed=0 l
@@ -1174,6 +1189,7 @@ cmd_block() {
     esac
   done
   [[ -n "$number" ]] || die "block: нужен номер issue"
+  trace_begin "$number"
   local -a numbers=()
   mapfile -t numbers < <(parse_depends "$by")
   ((${#numbers[@]})) || die "BY пустой: перечисли номера блокеров через запятую."
@@ -1217,6 +1233,7 @@ cmd_human() {
     esac
   done
   [[ -n "$number" ]] || die "human: нужен номер issue"
+  trace_begin "$number"
   local obj; obj=$(gh_issue_view "$number") || die "issue #$number не найден"
   load_task "$obj"
   local message="${note:-посмотри задачу — нужно твоё решение.}"
@@ -1247,15 +1264,17 @@ cmd_human() {
 }
 
 cmd_pr_human() {
-  local number="" note=""
+  local number="" note="" trace_issue=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --issue) trace_issue="$2"; shift 2 ;;
       --note) note="$2"; shift 2 ;;
       --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
       *) number="$1"; shift ;;
     esac
   done
   [[ -n "$number" ]] || die "pr-human: нужен номер PR"
+  trace_begin "${trace_issue:-$number}"
   local message="${note:-посмотри PR — нужно твоё решение.}"
   local labels
   labels=$(gh pr view "$number" --json labels --jq '.labels[].name' "${REPO_ARGS[@]}") || die "PR #$number не найден"
@@ -1291,6 +1310,7 @@ cmd_resume() {
     esac
   done
   [[ -n "$number" ]] || die "resume: нужен номер issue"
+  trace_begin "$number"
   local obj; obj=$(gh_issue_view "$number") || die "issue #$number не найден"
   load_task "$obj"
   local args=(issue edit "$number") status="" l login changed=0
@@ -1348,6 +1368,7 @@ cmd_fail() {
     esac
   done
   [[ -n "$number" ]] || die "fail: нужен номер issue"
+  trace_begin "$number"
   [[ -n "$note" ]] || die "fail: нужен --note с причиной."
   cmd_human "$number" --note "сбой: $note"
 }
@@ -1361,6 +1382,7 @@ cmd_done() {
     esac
   done
   [[ -n "$number" ]] || die "done: нужен номер issue"
+  trace_begin "$number"
   local obj; obj=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE") || die "issue #$number не найден"
   load_task "$obj"
   local args=(issue edit "$number") l login
@@ -1633,6 +1655,7 @@ cmd_plan_check() {
     esac
   done
   [[ "$epic" =~ ^[0-9]+$ ]] || die "plan-check: нужен номер эпика"
+  trace_begin "$epic"
   [[ "$min_tasks" =~ ^[0-9]+$ ]] || die "--min-tasks: нужно целое число."
   [[ "$max_ratio" =~ ^[0-9]+$ && "$max_ratio" -le 100 ]] \
     || die "--max-chain-ratio: нужно целое 0..100."
@@ -2012,6 +2035,8 @@ cmd_merge() {
   local number
   number=$(grep -oiE 'Closes[[:space:]]+#[0-9]+' <<<"$(jq -r '.body // ""' <<<"$pr_json")" | head -1 | grep -oE '[0-9]+')
   [[ -n "$number" ]] || die "merge: PR #$pr не содержит Closes #N"
+  trace_begin "$number"
+  TRACE_ROLE=merge
   local issue_json
   issue_json=$(gh_issue_view "$number" "$ISSUE_FIELDS_STATE") \
     || die "merge: issue #$number не найден"
@@ -2358,6 +2383,7 @@ cmd_verify() {
     esac
   done
   [[ -n "$issue" ]] || die "verify: нужен --issue"
+  [[ "$dry" == 1 ]] || trace_begin "$issue"
   local obj; obj=$(gh_issue_view "$issue" "$ISSUE_FIELDS_STATE") \
     || die "verify: не удалось прочитать issue #$issue"
   load_task "$obj"
@@ -2427,6 +2453,7 @@ cmd_proof() {
     esac
   done
   [[ -n "$issue" ]] || die "proof: нужен --issue"
+  trace_begin "$issue"
   [[ -n "$root" ]] || root="$PIPELINE_ROOT"
   local issue_json
   issue_json=$( (cd "$root" && gh issue view "$issue" --json title,body,labels,url,state "${REPO_ARGS[@]}") ) \
@@ -3219,6 +3246,14 @@ role_route_instruction() {
   spec=$(role_model_spec "$agent")
   harness="${spec%%/*}"
   model="${spec#*/}"
+  if [[ "$agent" == optimizer ]]; then
+    if [[ "$harness" == codex ]]; then
+      printf 'codex exec --model %q --sandbox read-only --color never "Прочитай OpenPipeline/optimizer/role.md и верни анализ, COUNT и CODE. Отчёт сохранит вызывающая роль."' "$model"
+    else
+      printf 'Вызови субагента OpenCode с agent ID optimizer. Попроси вернуть анализ, COUNT и CODE по OpenPipeline/optimizer/role.md. Отчёт сохранит вызывающая роль.'
+    fi
+    return
+  fi
   prompt_role="$agent"
   [[ "$agent" == author-visual || "$agent" == author-docs ]] && prompt_role="author"
   if [[ "$harness" == codex ]]; then
@@ -3516,6 +3551,13 @@ cmd_orca_setup() {
     return 1
   fi
 
+  trace_settings || return 1
+  if [[ "$OPT_ENABLED" == true && "$TRACE_ON" == true ]]; then
+    orca_upsert_automation "pipeline: optimizer" \
+      "В проекте $root проверь bash OpenPipeline/pipeline optimize --check. При ненулевом коде выйди. $(role_route_instruction optimizer) Только после успешного анализа сохрани отчёт через stdin в bash OpenPipeline/pipeline optimize --ack COUNT --finding CODE согласно OpenPipeline/optimizer/role.md. Не меняй задачи и код." "" \
+      "15 3 * * *" "bash OpenPipeline/pipeline optimize --check" || return 1
+  fi
+
   if [[ "$skip_test" == 1 ]]; then
     say "Цепочка: проверка пропущена (--skip-test)."
     return 0
@@ -3530,6 +3572,12 @@ cmd_orca_setup() {
 main() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --trace) TRACE_ON=true; shift ;;
+      --no-trace) TRACE_ON=false; shift ;;
+      --publish) TRACE_PUBLISH=true; shift ;;
+      --no-publish) TRACE_PUBLISH=false; shift ;;
+      --optimizer) OPT_OVERRIDE=true; shift ;;
+      --no-optimizer) OPT_OVERRIDE=false; shift ;;
       --repo) REPO="$2"; REPO_ARGS=(--repo "$REPO"); shift 2 ;;
       --repo=*) REPO="${1#*=}"; REPO_ARGS=(--repo "$REPO"); shift ;;
       --help|-h) usage; return 0 ;;
@@ -3540,6 +3588,8 @@ main() {
   [[ -n "$command_name" ]] || { usage; return 0; }
   shift
   case "$command_name" in
+    trace) cmd_trace "$@" ;;
+    optimize) cmd_optimize "$@" ;;
     update) exec bash "$SCRIPT_DIR/update.sh" "$@" ;;
     ready) cmd_ready "$@" ;;
     sweep) cmd_sweep "$@" ;;

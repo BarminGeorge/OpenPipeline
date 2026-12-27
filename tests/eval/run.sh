@@ -3,6 +3,7 @@
 # No network, no model: the role steps are shell commands.  It checks that the
 # contract, skills and guard still lead to an accepted PR.
 set -o pipefail
+export OPENPIPELINE_PUBLISH=false
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 PASS=0

@@ -48,6 +48,18 @@ bash OpenPipeline/pipeline update
 - При переходе с `agents/` установщик сверяет общие файлы с последним шаблоном до переименования и переносит `git.project.md`. Старую папку оставляет для сравнения. Проверь свои ссылки и внешние триггеры. Для существующей Orca повтори `bash OpenPipeline/pipeline orca setup`, чтобы заменить пути в автоматизациях.
 - Команда не делает commit, push или настройку удалённого репозитория. Для своего форка задай `OPENPIPELINE_SOURCE` с адресом Git-репозитория и веткой `main`.
 
+## Мониторинг и самоанализ
+
+После установки включены локальная запись событий CLI, публикация сводки в GitHub и анализ через [optimizer](OpenPipeline/optimizer/role.md). Настройки применяются и к проектам со старым конфигом. Чтобы отключить публикацию до первого перехода, добавь в `pipeline.config.json` поле `"monitoring": {"publish": false}`.
+
+```bash
+OpenPipeline/pipeline trace 42 --markdown
+OpenPipeline/pipeline optimize --json
+OpenPipeline/pipeline optimize --last
+```
+
+[Что записывается, когда отправляется комментарий и как отключить мониторинг](OpenPipeline/monitoring.md). Для подключения расписания к существующей Orca после обновления выполни `bash OpenPipeline/pipeline orca setup`.
+
 ## Установка из локальной копии
 
 ```bash

@@ -37,5 +37,8 @@ jobs:
       - name: install and update
         run: bash tests/update.sh
 
+      - name: monitoring
+        run: bash tests/trace.sh
+
       - name: eval
         run: bash tests/eval/run.sh

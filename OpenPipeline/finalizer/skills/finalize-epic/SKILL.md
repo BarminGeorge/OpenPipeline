@@ -47,7 +47,7 @@ gh pr create --base main --head epic/<N>-<slug> --title "..." --body-file <body.
 ## Передача
 
 ```bash
-OpenPipeline/pipeline pr-human <PR>
+OpenPipeline/pipeline pr-human <PR> --issue <эпик>
 gh issue edit <эпик> --remove-label state:epic-final
 ```
 

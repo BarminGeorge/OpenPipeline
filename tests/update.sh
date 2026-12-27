@@ -20,6 +20,12 @@ cd "$dest/src"
 bash "$OPENPIPELINE_SOURCE/OpenPipeline/update.sh" --human tester --all-harnesses --git-rules project
 cd "$dest"
 test -x OpenPipeline/pipeline
+test -e OpenPipeline/trace.jq
+test -e OpenPipeline/optimizer/role.md
+test -e .codex/optimizer.config.toml
+grep -q 'optimizer/role.md' .claude/agents/optimizer.md
+grep -q 'optimizer/role.md' .agents/agents/optimizer.md
+jq -e '.agents.optimizer.system | contains("optimizer/role.md")' opencode.jsonc >/dev/null
 test ! -e agents
 test ! -e OpenPipeline/.git
 test ! -e .github/workflows/template-ci.yml

@@ -12,12 +12,15 @@ DEFAULT_CONFIG='{
   "default_branch": "main",
   "human": "owner",
   "temp_slug": "agent-pipeline",
+  "monitoring": { "trace": true, "publish": true, "optimizer": true, "batch": 50 },
   "require_checks": true,
   "overlap_policy": "block",
   "max_writers": 0,
   "areas": ["docs", "infra", "ui", "api", "data"],
   "protected_paths": [
     "OpenPipeline/lib.sh",
+    "OpenPipeline/trace.sh",
+    "OpenPipeline/trace.jq",
     "OpenPipeline/pipeline",
     "OpenPipeline/update.sh",
     "install.sh",
@@ -85,6 +88,7 @@ HUMAN="${PIPELINE_HUMAN:-${HUMAN:-$(cfg human)}}"
 REQUIRE_CHECKS=$(jq -r '.require_checks' <<<"$CONFIG_JSON")
 [[ -n "$REQUIRE_CHECKS" ]] || REQUIRE_CHECKS=true
 mapfile -t PROTECTED_PATHS < <(cfg_list protected_paths)
+PROTECTED_PATHS+=(OpenPipeline/trace.sh OpenPipeline/trace.jq)
 PROTECTED_PATHS+=(OpenPipeline/pipeline OpenPipeline/lib.sh OpenPipeline/update.sh)
 mapfile -t PROTECTED_PREFIXES < <(cfg_list protected_prefixes)
 mapfile -t BUILD_ARTIFACTS < <(cfg_list build_artifacts)

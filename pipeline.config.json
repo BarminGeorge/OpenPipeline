@@ -6,6 +6,8 @@
   "areas": ["docs", "infra", "ui", "api", "data"],
   "protected_paths": [
     "OpenPipeline/lib.sh",
+    "OpenPipeline/trace.sh",
+    "OpenPipeline/trace.jq",
     "OpenPipeline/pipeline",
     "OpenPipeline/update.sh",
     "install.sh",
@@ -16,6 +18,7 @@
   "visual_proof_required_for": ["src/", "app/", "lib/", "assets/", "public/"],
   "reviewed_assets": [],
   "claim_ttl_hours": 2,
+  "monitoring": { "trace": true, "publish": true, "optimizer": true, "batch": 50 },
   "require_checks": true,
   "overlap_policy": "block",
   "max_writers": 4,
