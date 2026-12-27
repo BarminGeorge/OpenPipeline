@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
 # Sourced by the CLI. Keep the report independent of the editable HTML.
+# Keep jq.exe off the Windows console: Git Bash can print its UTF-8 output
+# correctly even when the console uses a legacy code page.
+setup_print() {
+  local text
+  text=$(jq -r "$@") || return 1
+  printf '%s\n' "${text//$'\r'/}"
+}
+
 setup_valid() {
   jq -e 'type=="object" and
     ([.project,.human,.default_branch,.temp_slug] | all(type=="string" and length>0)) and
@@ -16,7 +24,7 @@ setup_config() {
   old=$(jq -r --arg k "$key" 'getpath($k|split("."))|type' <<<"$CONFIG_JSON") || return 1
   if [[ "$1" == get ]]; then
     [[ "$old" != null ]] || die "config: неизвестный ключ"
-    jq -r --arg k "$key" 'getpath($k|split("."))' <<<"$CONFIG_JSON"
+    setup_print --arg k "$key" 'getpath($k|split("."))' <<<"$CONFIG_JSON"
     return
   fi
   [[ $# == 3 && -f "$CONFIG_FILE" && ! -L "$CONFIG_FILE" ]] || die "config set KEY VALUE: нужен файл проекта и значение"
@@ -51,12 +59,13 @@ setup_report() (
     version_status=installed
   fi
   local git_state=missing gh_state=missing labels=unknown protection=unknown project=optional orca=optional lean=optional
-  local config=ok adapters=() slug names branch info
+  local config=ok adapters=() slug names branch info remote=optional
   [[ -f "$CONFIG_FILE" ]] && setup_valid <<<"$CONFIG_JSON" && jq -e 'type=="object"' "$CONFIG_FILE" >/dev/null 2>&1 || config=missing
   if [[ "$config" == ok ]] && jq -e '.human=="your-github-login" or .project=="Your project"' <<<"$CONFIG_JSON" >/dev/null; then config=attention; fi
   if command -v git >/dev/null; then
     git_state=attention
     [[ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" == true ]] && git_state=ok
+    if [[ -n "$REPO" || -n "${GH_REPO:-}" ]] || git remote get-url origin >/dev/null 2>&1; then remote=unknown; fi
   fi
   [[ -f opencode.jsonc ]] && adapters+=(OpenCode)
   [[ -f .codex/author.config.toml ]] && adapters+=(Codex)
@@ -80,8 +89,9 @@ setup_report() (
   fi
   if command -v gh >/dev/null; then
     gh_state=unknown
-    if gh auth status >/dev/null 2>&1 && slug=$(api_repo) && [[ "$slug" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]; then
-      gh_state=ok
+    if gh auth status >/dev/null 2>&1; then gh_state=ok; fi
+    if [[ "$gh_state" == ok && "$remote" != optional ]] && slug=$(api_repo) && [[ "$slug" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]; then
+      remote=ok
       if [[ "$project" == ok ]]; then
         local owner number
         owner=$(jq -r '.owner' .github/project.json)
@@ -103,9 +113,9 @@ setup_report() (
   elif [[ "$project" == ok ]]; then project=unknown
   fi
   jq -n --arg version "${installed:0:8}" --arg latest "${latest:0:8}" --arg update "$version_status" \
-    --arg git "$git_state" --arg gh "$gh_state" --arg config "$config" --arg labels "$labels" \
+    --arg git "$git_state" --arg gh "$gh_state" --arg remote "$remote" --arg config "$config" --arg labels "$labels" \
     --arg protection "$protection" --arg project "$project" --arg orca "$orca" --arg lean "$lean" --arg adapters "${adapters[*]}" '
-    {version:$version,latest:$latest,update:$update,adapters:$adapters,status:{git:$git,jq:"ok",gh:$gh,config:$config,
+    {version:$version,latest:$latest,update:$update,adapters:$adapters,status:{git:$git,jq:"ok",gh:$gh,remote:$remote,config:$config,
       harness:(if $adapters=="" then "attention" else "ok" end),
       labels:$labels,protection:$protection,project:$project,orca:$orca,lean:$lean}}
     | .ok=([.status[]]|all(.!="missing" and .!="attention"))'
@@ -144,12 +154,13 @@ setup_render() {
 
 cmd_setup() {
   local action=wizard json=0 force=0 out="$SCRIPT_DIR/setup.html" checks="" harness="" orca="" interactive=1 report
-  local SETUP_BOT=pipeline refresh=0
+  local SETUP_BOT=pipeline refresh=0 detect=0
   [[ $# == 0 ]] || interactive=0
   while (($#)); do
     case "$1" in
       --check) action=check ;;
       --refresh) refresh=1; action=html ;;
+      --detect) detect=1 ;;
       --html) action=html ;;
       --json) json=1 ;;
       --force) force=1 ;;
@@ -167,12 +178,22 @@ cmd_setup() {
     shift
   done
   if [[ "$interactive" == 1 ]]; then
+    detect=1
     read -rp "Добавить адаптер? opencode / codex / claude / antigravity / all [без изменений]: " harness || return 1
     read -rp "Настроить бота Orca и webhook на GitHub? [y/N]: " orca || return 1
   fi
   if [[ "$orca" == no ]]; then local SETUP_SKIP_ORCA=1; fi
   if [[ "$action" != check ]]; then
     case "$harness" in ""|codex|claude|opencode|antigravity|all) ;; *) die "setup: неверный адаптер" ;; esac
+    if [[ "$detect" == 1 || "$action" == wizard ]]; then
+      source "$SCRIPT_DIR/harness/defaults.sh" || return 1
+      local PROJECT="" HUMAN="" BRANCH="" TEMP_SLUG=""
+      project_defaults "$PIPELINE_ROOT" "$CONFIG_FILE" || return 1
+      fill_project_defaults "$CONFIG_FILE" || return 1
+      CONFIG_JSON=$(config_json) || return 1
+      DEFAULT_BRANCH=$BRANCH
+      printf 'Проект: %s · Ветка: %s · GitHub: %s · Папка логов: %s\n' "$PROJECT" "$BRANCH" "$HUMAN" "$TEMP_SLUG"
+    fi
     if [[ -n "$checks" ]]; then setup_config set checks.mode "$checks" || return 1; fi
     if [[ -n "$harness" ]]; then
       (
@@ -199,7 +220,7 @@ cmd_setup() {
   fi
   report=$(setup_report) || return 1
   if [[ "$refresh" == 1 ]]; then
-    jq -r '"OpenPipeline "+(if .version=="" then "—" else .version end)+" · "+
+    setup_print '"OpenPipeline "+(if .version=="" then "—" else .version end)+" · "+
       (if .update=="available" then "Доступно обновление "+.latest+". Запусти openpipeline update"
        elif .update=="current" then "Актуальная версия"
        else "Не удалось сравнить версии. Проверь доступ к main и файл .version." end)' <<<"$report"
@@ -207,12 +228,12 @@ cmd_setup() {
   if [[ "$action" == check ]]; then
     if [[ "$json" == 1 ]]; then printf '%s\n' "$report"
     else
-      jq -r '.status|to_entries[]|.key+"  "+({ok:"готово",missing:"отсутствует",attention:"нужна настройка",unknown:"не проверено",optional:"не подключено"}[.value])' <<<"$report"
+      setup_print '.status|to_entries[]|.key+"  "+({ok:"готово",missing:"отсутствует",attention:"нужна настройка",unknown:"не проверено",optional:"не подключено"}[.value])' <<<"$report"
     fi
     jq -e .ok >/dev/null <<<"$report"
     return
   fi
   setup_valid <<<"$CONFIG_JSON" || die "setup: проверь pipeline.config.json"
-  jq -r '"Адаптеры: "+.adapters+" · Готово: "+([.status[]|select(.=="ok")]|length|tostring)+" · Требуют настройки: "+([.status[]|select(.=="missing" or .=="attention")]|length|tostring)' <<<"$report"
+  setup_print '"Адаптеры: "+.adapters+" · Готово: "+([.status[]|select(.=="ok")]|length|tostring)+" · Требуют настройки: "+([.status[]|select(.=="missing" or .=="attention")]|length|tostring)' <<<"$report"
   setup_render "$out" "$force" "$report"
 }

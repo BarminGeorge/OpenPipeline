@@ -616,44 +616,38 @@ main() {
   destination=$(cd "$target" && pwd -P)
   [[ "$destination" != / && "$destination" != "$(cd "$ROOT" && pwd -P)" ]] || die "цель совпадает с шаблоном"
   config="$destination/pipeline.config.json"
-  local defaults
-  defaults=$(cat "$ROOT/pipeline.config.json")
-  if [[ "$update" == 1 ]]; then
-    [[ "$force" == 0 ]] || die "--force несовместим с --update"
-    if [[ -f "$config" ]]; then
-      existing=1
-      defaults=$(jq -e 'select(type == "object")' "$config") || die "неверный pipeline.config.json"
-      [[ -f "$destination/opencode.jsonc" ]] || opencode=0
-      [[ ! -f "$destination/.claude/agents/author.md" ]] || claude=1
-      [[ ! -f "$destination/.codex/author.config.toml" ]] || codex=1
-      [[ ! -f "$destination/.agents/agents/author.md" ]] || antigravity=1
-      if [[ -f "$destination/OpenPipeline/rules/git.project.md" || -f "$destination/agents/rules/git.project.md" ]]; then
-        git_rules=project
-      fi
-    else
-      PROJECT=${PROJECT:-$(basename "$destination")}
-      BRANCH=${BRANCH:-$(git -C "$destination" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || echo main)}
-      BRANCH=${BRANCH#origin/}
-      HUMAN=${HUMAN:-$(gh api user --jq .login 2>/dev/null || true)}
+  [[ "$update" != 1 || "$force" == 0 ]] || die "--force несовместим с --update"
+  if [[ -f "$config" && "$force" == 0 ]]; then
+    existing=1
+    jq -e 'type=="object"' "$config" >/dev/null || die "неверный pipeline.config.json"
+    [[ -f "$destination/opencode.jsonc" ]] || opencode=0
+    if [[ -f "$destination/OpenPipeline/rules/git.project.md" || -f "$destination/agents/rules/git.project.md" ]]; then
+      git_rules=project
     fi
   fi
-  [[ -n "$PROJECT" ]] || PROJECT=$(jq -r '.project // "My project"' <<<"$defaults")
-  [[ -n "$HUMAN" ]] || HUMAN=$(jq -r '.human // "your-github-login"' <<<"$defaults")
-  [[ -n "$BRANCH" ]] || BRANCH=$(jq -r '.default_branch // "main"' <<<"$defaults")
-  [[ -n "$TEMP_SLUG" ]] || TEMP_SLUG=$(jq -r '.temp_slug // "agent-pipeline"' <<<"$defaults")
+  source "$ROOT/OpenPipeline/harness/defaults.sh"
+  project_defaults "$destination" "$config"
+  [[ ! -f "$destination/.claude/agents/author.md" ]] || claude=1
+  [[ ! -f "$destination/.codex/author.config.toml" ]] || codex=1
+  [[ ! -f "$destination/.agents/agents/author.md" ]] || antigravity=1
 
   if [[ "$non_interactive" != 1 ]]; then
-    [[ "$PROJECT" != "Your project" ]] || PROJECT=$(basename "$destination")
-    PROJECT=$(ask "Название проекта на панели" "$PROJECT")
-    HUMAN=$(ask "GitHub-логин для ручной приёмки PR" "$HUMAN")
-    BRANCH=$(ask "Основная ветка, в которую сливать PR" "$BRANCH")
-    TEMP_SLUG=$(ask "Подкаталог временных логов и проверок" "$TEMP_SLUG")
-    [[ -n "$harness" ]] || harness=$(ask "Адаптер для запуска агентов (opencode, codex, claude, antigravity, all)" "opencode")
-    if [[ -z "$orca_mode" ]]; then
+    if [[ "$HUMAN" == your-github-login ]]; then
+      HUMAN=$(ask "GitHub-логин для ручной приёмки PR" "$HUMAN")
+    fi
+    if [[ -z "$harness" && "$claude$codex$antigravity" == 000 && ! -f "$destination/opencode.jsonc" ]]; then
+      if command -v opencode >/dev/null; then harness=opencode
+      elif command -v codex >/dev/null; then harness=codex
+      elif command -v claude >/dev/null; then harness=claude
+      elif command -v agy >/dev/null; then harness=antigravity
+      else harness=$(ask "Адаптер для запуска агентов (opencode, codex, claude, antigravity, all)" "opencode"); fi
+    fi
+    if [[ -z "$orca_mode" && -e "$destination/.git" ]] && git -C "$destination" remote get-url origin >/dev/null 2>&1; then
       case "$(ask "Подключить Orca и webhook GitHub? (y/n)" n)" in
         y|Y|да) orca_mode=on ;; *) orca_mode=off ;;
       esac
     fi
+    orca_mode=${orca_mode:-off}
   fi
   case "$checks" in ""|github|self-hosted|local) ;; *) die "неверный режим проверок" ;; esac
   case "$harness" in
@@ -668,7 +662,7 @@ main() {
   human_text=$(escape_sed "$HUMAN")
   branch_text=$(escape_sed "$BRANCH")
   slug_text=$(escape_sed "$TEMP_SLUG")
-  printf 'Подготовка OpenPipeline для %s…\n' "$PROJECT"
+  printf 'Проект: %s · Ветка: %s · GitHub: %s · Папка логов: %s\n' "$PROJECT" "$BRANCH" "$HUMAN" "$TEMP_SLUG"
   WORK=$(mktemp -d)
   trap 'rm -rf "$WORK"' EXIT
   TARGET="$WORK/render"
@@ -705,6 +699,7 @@ main() {
   } >"$WORK/render.log"
   deploy "$destination" "$update" "$force"
   TARGET="$destination"
+  if [[ "$existing" == 1 ]]; then fill_project_defaults "$config"; fi
   printf 'OpenPipeline установлен в %s/OpenPipeline\n' "$TARGET"
   if [[ -n "$checks" && "$existing" == 1 ]]; then
     bash "$TARGET/OpenPipeline/pipeline" config set checks.mode "$checks"

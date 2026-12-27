@@ -4,12 +4,15 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin"
-unset PIPELINE_ROOT PIPELINE_CONFIG
+unset PIPELINE_ROOT PIPELINE_CONFIG PIPELINE_HUMAN GH_REPO
 export PATH="$work/bin:$PATH" ORCA_CLI="$work/bin/orca"
 cat >"$work/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
   'auth status') [[ -z "$OFFLINE" ]] ;;
+  'auth status --hostname '*) echo cached-user ;;
+  'api user --jq .login') [[ -z "$OFFLINE" ]] || exit 1; printf 'demo-user\r\n' ;;
+  'repo view --json defaultBranchRef'*) echo upstream-default ;;
   'repo view'*) echo example/project ;;
   'label list'*) cat .github/labels.json ;;
   'api repos/example/project/branches/main') echo '{"protected":true}' ;;
@@ -18,13 +21,31 @@ esac
 STUB
 chmod +x "$work/bin/gh"
 git init -q -b main "$work/demo"
-printf 'Test & demo\noctocat\nmain\nlogs\nclaude\n' |
-  bash install.sh --target "$work/demo" --no-orca --checks local >"$work/log"
+git -C "$work/demo" remote add origin https://github.com/example/project.git
+git -C "$work/demo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+bash install.sh --target "$work/demo" --no-orca --checks local --project 'Test & demo' --human octocat --temp-slug logs --claude </dev/null >"$work/log"
 grep -q 'OpenPipeline/setup.html' "$work/log"
+grep -q 'Адаптеры: .* · Готово: .* · Требуют настройки:' "$work/log"
+git init -q -b trunk "$work/Local Project"
+bash install.sh --target "$work/Local Project" --no-orca --harness codex </dev/null >"$work/local.log"
+jq -e '.human=="demo-user" and .project=="Local Project" and .default_branch=="trunk"' "$work/Local Project/pipeline.config.json" >/dev/null
+(
+  cd "$work/Local Project"
+  bash OpenPipeline/pipeline setup --check --json >"$work/local.json" || true
+  jq -e '.status.gh=="ok" and .status.remote=="optional" and .status.labels=="unknown"' "$work/local.json" >/dev/null
+  git remote add origin https://github.com/example/project.git
+  echo '{"human":"your-github-login","temp_slug":"my-logs","custom":123}' >pipeline.config.json
+  OFFLINE=1 bash OpenPipeline/pipeline setup --html --detect
+  jq -e '.human=="cached-user" and .temp_slug=="my-logs" and .custom==123' pipeline.config.json >/dev/null
+  cp pipeline.config.json "$work/preserved"
+  bash OpenPipeline/pipeline setup --html --detect
+  cmp "$work/preserved" pipeline.config.json
+)
 cd "$work/demo"
 p() { bash OpenPipeline/pipeline "$@"; }
 file=OpenPipeline/setup.html
 test -s .claude/agents/author.md
+jq -e '.human=="octocat" and .temp_slug=="logs" and .default_branch=="main"' pipeline.config.json >/dev/null
 grep -q 'Test &amp; demo' "$file"
 [[ $(p config get checks.mode) == local ]]
 p config set checks.runner_labels '["self-hosted","linux"]'

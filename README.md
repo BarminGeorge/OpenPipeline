@@ -14,6 +14,8 @@ openpipeline init
 
 [Инициализатор](OpenPipeline/initializer/role.md) установит недостающие Git, jq и GitHub CLI через winget, brew или apt-get и загрузит шаблон из main. Для запуска без установки пакетов используй `openpipeline init --no-install`.
 
+Название проекта, ветка, логин GitHub и доступные адаптеры определяются автоматически. Чтобы дополнить настройки после входа в GitHub, запусти `openpipeline setup --html --detect`.
+
 Открой **OpenPipeline/setup.html** в браузере. На панели видны готовность проекта, настройки и следующий шаг. Добавь в Git каталог OpenPipeline вместе с файлами `.managed` и `.version`.
 
 | Команда | Действие |

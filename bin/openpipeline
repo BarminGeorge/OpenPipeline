@@ -43,7 +43,7 @@ if [[ "$action" == init || "$action" == update ]]; then
     require_tool gh GitHub.cli
     if [[ -f OpenPipeline/pipeline ]]; then
       echo "OpenPipeline уже установлен. Для обновления: openpipeline update"
-      exec bash OpenPipeline/pipeline setup --html
+      exec bash OpenPipeline/pipeline setup --html --detect
     fi
   fi
   work=$(mktemp -d)
@@ -53,10 +53,7 @@ if [[ "$action" == init || "$action" == update ]]; then
   if [[ "$action" == update ]]; then
     bash "$work/template/install.sh" --target "$root" --update "$@"
   else
-    human=$(gh api user --jq .login 2>/dev/null || true)
-    branch=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || git symbolic-ref --short HEAD 2>/dev/null || echo main)
-    bash "$work/template/install.sh" --target "$root" --project "$(basename "$root")" \
-      --human "${human:-your-github-login}" --branch "${branch#origin/}" "$@"
+    bash "$work/template/install.sh" --target "$root" "$@"
   fi
   exit 0
 fi

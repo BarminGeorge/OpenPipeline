@@ -2,7 +2,7 @@
 
 Начни с `openpipeline init` в Git-проекте. [Инициализатор](initializer/role.md) проверит зависимости до запуска мастера. Для обновления состояния и сравнения с main выполни `openpipeline status`, для установки новой версии — `openpipeline update`.
 
-Из локальной копии шаблона запусти `bash install.sh --target ../my-project`. Мастер спросит название, логин для приёмки, ветку, папку логов, адаптер и подключение Orca. Для установки без вопросов используй `--non-interactive`.
+Из локальной копии шаблона запусти `bash install.sh --target ../my-project`. Мастер берёт имя из папки, логин из GitHub CLI, ветку из `origin/HEAD`, GitHub или текущего Git-репозитория. Существующие настройки проекта сохраняются. Для установки без вопросов используй `--non-interactive`.
 
 ```bash
 bash install.sh --target ../my-project --non-interactive --human octocat --harness codex --checks local
@@ -15,6 +15,7 @@ bash install.sh --target ../my-project --non-interactive --human octocat --harne
 | `setup` | Открывает мастер. Подключение [Orca](harness/orca.md) можно пропустить |
 | `setup --harness claude --checks self-hosted` | Добавляет адаптер и сохраняет выбранный режим |
 | `setup --check --json` | Диагностика проекта без изменения настроек |
+| `setup --html --detect` | Заполняет недостающие настройки и обновляет панель без вопросов |
 | `config get checks.mode` | Показывает режим из `pipeline.config.json` |
 | `config set checks.runner_labels '["self-hosted","linux"]'` | Записывает JSON-массив |
 | `setup --html` | Обновляет офлайн-панель `OpenPipeline/setup.html` |

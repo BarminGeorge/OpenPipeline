@@ -109,7 +109,7 @@ function add(parent,tag,text,cls){
   return node;
 }
 const states={ok:'Готово',unknown:'Не проверено',optional:'Не подключено',attention:'Нужна настройка',missing:'Отсутствует'};
-const names={git:'Git-репозиторий',jq:'jq',gh:'GitHub CLI',config:'Конфигурация',harness:'Адаптеры',labels:'Метки',protection:'Защита ветки',project:'GitHub Project',orca:'Orca',lean:'Lean'};
+const names={git:'Git-репозиторий',jq:'jq',gh:'GitHub CLI',remote:'Репозиторий GitHub',config:'Конфигурация',harness:'Адаптеры',labels:'Метки',protection:'Защита ветки',project:'GitHub Project',orca:'Orca',lean:'Lean'};
 el('project').textContent=data.project;
 el('version').textContent=data.version||'Без версии';
 el('update').textContent=({
@@ -127,7 +127,8 @@ const tasks={
   jq:'Повтори openpipeline init для установки jq.',
   config:'Укажи название проекта и GitHub-логин в pipeline.config.json.',
   harness:'Запусти openpipeline setup и выбери адаптер.',
-  gh:data.status.gh==='missing'?'Повтори openpipeline init для установки GitHub CLI.':'Выполни gh auth login и укажи удалённый репозиторий origin.',
+  gh:data.status.gh==='missing'?'Повтори openpipeline init для установки GitHub CLI.':'Проверь gh auth status. При необходимости выполни gh auth login.',
+  remote:data.status.remote==='optional'?'Для работы с GitHub подключи удалённый репозиторий origin.':'Проверь адрес origin и доступ к репозиторию через gh repo view.',
   labels:'Создай метки командой openpipeline labels --apply.',
   protection:'Настрой защиту основной ветки. Посмотреть план можно командой openpipeline protect.'
 };

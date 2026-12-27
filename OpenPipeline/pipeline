@@ -93,7 +93,7 @@ Orca:
   check-docs                      проверить относительные ссылки
   setup [--checks github|self-hosted|local] [--harness NAME] [--orca|--no-orca]
   setup --check [--json]          проверить готовность проекта
-  setup --html [--out FILE] [--force]  собрать офлайн-панель
+  setup --html [--detect] [--out FILE] [--force]  собрать офлайн-панель
   setup --refresh                 сверить с main и обновить состояние панели
   config [get KEY|set KEY VALUE|json]  настройки проекта
 
