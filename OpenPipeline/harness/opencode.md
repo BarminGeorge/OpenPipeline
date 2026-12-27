@@ -5,9 +5,12 @@
 per-agent запрет записи:
 
 ```bash
-opencode run --agent author "issue: #12. Загрузи skill author и выполни переход."
-opencode run --agent reviewer "OpenPipeline/pipeline brief 12 --role reviewer; сделай ревью."
+opencode run --standalone --agent author "issue: #12. Загрузи skill author и выполни переход."
+opencode run --standalone --agent reviewer "OpenPipeline/pipeline brief 12 --role reviewer; сделай ревью."
 ```
+
+В OpenCode 2 флаг `--standalone` завершает временный сервер вместе с командой.
+Панель использует этот режим для списка моделей и запуска инициализатора.
 
 `reviewer`, `planner` и `escalator` объявлены с `permissions: edit=deny`, поэтому
 физически не могут править файлы. `author`, `fixer` и `finalizer` пишут код.

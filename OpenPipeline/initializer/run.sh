@@ -1,4 +1,17 @@
 #!/usr/bin/env bash
+# Short-lived CLI calls must not start a persistent OpenCode service.
+initializer_opencode() {
+  local limit=$1 action=$2 help
+  shift 2
+  help=$(timeout 5 opencode "$action" --help </dev/null 2>&1) || return 1
+  if [[ "$help" == *--standalone* ]]; then
+    set -- --standalone "$@"
+  elif [[ "$help" == *"background service"* ]]; then
+    return 1
+  fi
+  timeout "$limit" opencode "$action" "$@"
+}
+
 # The offline snapshot uses only the local cache and configured identifiers.
 initializer_models() (
   local h=$1 mode=$2
@@ -6,7 +19,7 @@ initializer_models() (
     cd "$3" || exit 1
     case "$h" in
       codex) timeout 15 codex debug models | jq -r '.models[]|select(.visibility=="list")|.slug' ;;
-      opencode) timeout 15 opencode models ;;
+      opencode) initializer_opencode 15 models ;;
       antigravity) timeout 15 agy models | cut -f1 ;;
       claude) printf '%s\n' sonnet opus haiku ;;
     esac
@@ -48,7 +61,7 @@ initializer_ask() (
       timeout 120 codex exec --model "$model" --sandbox read-only --skip-git-repo-check --ephemeral \
         --ignore-user-config --ignore-rules --output-last-message reply - <prompt >/dev/null ;;
     opencode)
-      OPENCODE_CONFIG_CONTENT='{"permission":{"*":"deny"}}' timeout 120 opencode run --model "$model" --format json <prompt |
+      OPENCODE_CONFIG_CONTENT='{"permission":{"*":"deny"}}' initializer_opencode 120 run --model "$model" --format json <prompt |
         jq -r 'select(.type=="text")|.part.text' >reply ;;
     claude)
       timeout 120 claude --print --model "$model" --tools "" --no-session-persistence --setting-sources user <prompt >reply ;;

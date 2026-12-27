@@ -68,6 +68,26 @@ if grep -Eq 'octocat|Test & demo|demo-user' input; then exit 1; fi
 printf '%s' "$ANSWER" >reply
 STUB
 chmod +x "$work/bin/codex"
+cat >"$work/bin/opencode" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  'models --help'|'run --help') echo '  --standalone   private server' ;;
+  'models --standalone') echo demo/model ;;
+  'run --standalone --model demo/model --format json')
+    grep -q 'status' || exit 1
+    echo '{"type":"text","part":{"text":"confirmed"}}' ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$work/bin/opencode"
+(
+  source OpenPipeline/initializer/run.sh
+  mkdir "$work/isolated"
+  echo status >"$work/isolated/prompt"
+  [[ $(initializer_models opencode live "$work/isolated") == demo/model ]]
+  initializer_ask "$work/isolated" opencode demo/model
+  grep -qx confirmed "$work/isolated/reply"
+)
 if p initialize --harness codex --model hidden; then exit 1; fi
 if ANSWER='{"action":"stop"}' p initialize --harness codex --model test-model; then exit 1; fi
 cmp "$work/original" pipeline.config.json
