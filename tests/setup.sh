@@ -55,6 +55,27 @@ cp pipeline.config.json "$work/original"
 if p config set checks.mode unknown 2>/dev/null || p config set checks.runner_labels '[bad]' 2>/dev/null ||
    p config set max_writers true 2>/dev/null; then exit 1; fi
 cmp "$work/original" pipeline.config.json
+cat >"$work/bin/codex" <<'STUB'
+#!/usr/bin/env bash
+if [[ "$1" == debug ]]; then
+  echo '{"models":[{"visibility":"list","slug":"test-model"},{"visibility":"hide","slug":"hidden"}]}'
+  exit
+fi
+[[ "$1 $2 $3" == "exec --model test-model" ]] || exit 1
+cat >input
+grep -q '"status"' input || exit 1
+if grep -Eq 'octocat|Test & demo|demo-user' input; then exit 1; fi
+printf '%s' "$ANSWER" >reply
+STUB
+chmod +x "$work/bin/codex"
+if p initialize --harness codex --model hidden; then exit 1; fi
+if ANSWER='{"action":"stop"}' p initialize --harness codex --model test-model; then exit 1; fi
+cmp "$work/original" pipeline.config.json
+ANSWER='{"action":"initialize","next":"ready"}' p initialize --harness codex --model test-model
+test -s .codex/author.config.toml
+jq -e '.models.initializer=={harness:"codex",model:"test-model"}' pipeline.config.json >/dev/null
+diff <(jq . "$work/original") <(jq 'del(.models.initializer)' pipeline.config.json)
+grep -q 'id="picker"' "$file"
 p setup --harness antigravity --checks self-hosted
 test -s .agents/agents/author.md
 [[ $(p config get checks.mode) == self-hosted ]]

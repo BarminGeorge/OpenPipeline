@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$SCRIPT_DIR/initializer/run.sh"
 # Sourced by the CLI. Keep the report independent of the editable HTML.
 # Keep jq.exe off the Windows console: Git Bash can print its UTF-8 output
 # correctly even when the console uses a legacy code page.
@@ -133,12 +134,16 @@ setup_render() {
     return 0
   fi
   # Only allow public display fields. Never serialize the whole config or raw probe responses.
-  data=$(jq -cr --argjson report "$report" '
+  local catalog
+  catalog=$(initializer_catalog offline) || return 1
+  data=$(jq -cr --argjson catalog "$catalog" --argjson report "$report" '
     def public: if type!="string" or test("://|github_pat_|gh[pousr]_|bearer |token[=:]|secret[=:]|(^| )sk-";"i")
       then "скрыто" else . end;
     . as $cfg | {project,human,default_branch,temp_slug}|map_values(public)|
     .monitoring={trace:($cfg.monitoring.trace==true),publish:($cfg.monitoring.publish==true),optimizer:($cfg.monitoring.optimizer==true)} |
     .writers=($cfg.max_writers|numbers) |
+    .catalog=$catalog |
+    .initializer=($cfg.models.initializer // {} | {harness,model}|map_values(public)) |
     .+$report|tojson|@html' <<<"$CONFIG_JSON") || return 1
   tmp=$(mktemp "$out.XXXXXX") || return 1
   jq -Rrs --arg data "$data" 'split("@@SETUP@@")|if length==2 then join($data) else error("setup template") end' \
@@ -235,5 +240,6 @@ cmd_setup() {
   fi
   setup_valid <<<"$CONFIG_JSON" || die "setup: проверь pipeline.config.json"
   setup_print '"Адаптеры: "+.adapters+" · Готово: "+([.status[]|select(.=="ok")]|length|tostring)+" · Требуют настройки: "+([.status[]|select(.=="missing" or .=="attention")]|length|tostring)' <<<"$report"
+  if [[ -v initializer_result ]]; then initializer_result=$report; return; fi
   setup_render "$out" "$force" "$report"
 }

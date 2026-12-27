@@ -89,7 +89,7 @@ HUMAN="${PIPELINE_HUMAN:-${HUMAN:-$(cfg human)}}"
 REQUIRE_CHECKS=$(jq -r '.require_checks' <<<"$CONFIG_JSON")
 [[ -n "$REQUIRE_CHECKS" ]] || REQUIRE_CHECKS=true
 mapfile -t PROTECTED_PATHS < <(cfg_list protected_paths)
-PROTECTED_PATHS+=(OpenPipeline/trace.sh OpenPipeline/trace.jq OpenPipeline/harness/setup.sh OpenPipeline/harness/defaults.sh OpenPipeline/harness/adapters.sh OpenPipeline/setup.template.html)
+PROTECTED_PATHS+=(OpenPipeline/trace.sh OpenPipeline/trace.jq OpenPipeline/harness/setup.sh OpenPipeline/harness/defaults.sh OpenPipeline/harness/adapters.sh OpenPipeline/setup.template.html OpenPipeline/initializer/run.sh OpenPipeline/initializer/plan.md OpenPipeline/initializer/panel.mjs)
 PROTECTED_PATHS+=(OpenPipeline/pipeline OpenPipeline/lib.sh OpenPipeline/update.sh)
 mapfile -t PROTECTED_PREFIXES < <(cfg_list protected_prefixes)
 mapfile -t BUILD_ARTIFACTS < <(cfg_list build_artifacts)

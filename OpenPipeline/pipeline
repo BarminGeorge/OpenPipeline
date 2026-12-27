@@ -91,6 +91,9 @@ Orca:
                                   загрузить скриншот/видео/trace и получить URL
   roadmap [--sync|--check]        карта эпиков
   check-docs                      проверить относительные ссылки
+  panel [--no-open]               открыть локальную панель с выбором модели
+  initialize --harness NAME --model ID  завершить настройку с моделью
+  initialize --catalog            доступные среды и модели
   setup [--checks github|self-hosted|local] [--harness NAME] [--orca|--no-orca]
   setup --check [--json]          проверить готовность проекта
   setup --html [--detect] [--out FILE] [--force]  собрать офлайн-панель
@@ -2201,6 +2204,7 @@ cmd_rules() {
   done
   local file="$PIPELINE_ROOT/OpenPipeline/rules/events.md" rendered block
   rendered=$(rules_render) || return 1
+  rendered=${rendered//$'\r'/}
   if [[ "$mode" == "render" ]]; then printf '%s\n' "$rendered"; return 0; fi
   if [[ "$write" == 1 ]]; then
     grep -Fxq "$RULES_START" "$file" || die "rules: в $file нет маркера $RULES_START"
@@ -3678,6 +3682,7 @@ main() {
     roadmap) cmd_roadmap "$@" ;;
     pr-guard|pr_guard) cmd_pr_guard "$@" ;;
     protect) cmd_protect "$@" ;;
+    panel|initialize) source "$SCRIPT_DIR/harness/setup.sh" && "cmd_$command_name" "$@" ;;
     setup) source "$SCRIPT_DIR/harness/setup.sh" && cmd_setup "$@" ;;
     config) cmd_config "$@" ;;
     orca) cmd_orca "$@" ;;
