@@ -1,12 +1,12 @@
 # OpenCode
 
-Установка `bash install.sh --target ../my-project` по умолчанию создаёт
-`opencode.jsonc`, `.agents/skills/` и `AGENTS.md`. Конфиг задаёт роль и
-per-agent запрет записи:
+Конфиг `OpenPipeline/harness/runtime/opencode.jsonc` задаёт модели, роли и
+права записи. Из корня проекта передай путь к нему через `OPENCODE_CONFIG`.
 
 ```bash
-opencode run --standalone --agent author "issue: #12. Загрузи skill author и выполни переход."
-opencode run --standalone --agent reviewer "OpenPipeline/pipeline brief 12 --role reviewer; сделай ревью."
+export OPENCODE_CONFIG=OpenPipeline/harness/runtime/opencode.jsonc
+opencode run --standalone --agent author "issue: #12. Выполни OpenPipeline/pipeline brief 12 --role author и сделай переход."
+opencode run --standalone --agent reviewer "Выполни OpenPipeline/pipeline brief 12 --role reviewer и сделай ревью."
 ```
 
 В OpenCode 2 флаг `--standalone` завершает временный сервер вместе с командой.
@@ -48,9 +48,7 @@ OpenCode через инструмент `subagent`, и модель берёт�
 из модели самого роутера. Если в `models` есть Codex-роли, установщик также
 создаёт `.codex/`.
 
-Скиллы лежат в `.agents/skills/` — это стандартный каталог, который OpenCode
-видит без ручного перечисления. Если нужен только OpenCode, можно оставить
-`skills` в конфиге пустым: `.agents/skills` читается нативно.
+Открой исходный `SKILL.md` по пути из брифа роли.
 
 Для headless-запуска не нужен `.gigatool/gigatool.json` с глобальными
 разрешениями: ограничения живут в `opencode.jsonc` на уровне агента. Токены

@@ -5,12 +5,16 @@
 set -o pipefail
 
 PIPELINE_ROOT="${PIPELINE_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
-CONFIG_FILE="${PIPELINE_CONFIG:-$PIPELINE_ROOT/pipeline.config.json}"
+CONFIG_FILE="${PIPELINE_CONFIG:-$PIPELINE_ROOT/OpenPipeline/pipeline.config.json}"
+if [[ -z "${PIPELINE_CONFIG:-}" && ! -f "$CONFIG_FILE" && -f "$PIPELINE_ROOT/pipeline.config.json" ]]; then
+  CONFIG_FILE="$PIPELINE_ROOT/pipeline.config.json"
+fi
 
 DEFAULT_CONFIG='{
   "project": "Project",
   "default_branch": "main",
   "checks": { "mode": "github", "runner_labels": ["self-hosted", "linux"] },
+  "lint": { "guides": [], "files": [] },
   "human": "owner",
   "temp_slug": "agent-pipeline",
   "monitoring": { "trace": true, "publish": true, "optimizer": true, "batch": 50 },
@@ -25,7 +29,8 @@ DEFAULT_CONFIG='{
     "OpenPipeline/pipeline",
     "OpenPipeline/update.sh",
     "install.sh",
-    "pipeline.config.json"
+    "pipeline.config.json",
+    "OpenPipeline/pipeline.config.json"
   ],
   "protected_prefixes": [".github/workflows/"],
   "build_artifacts": ["target/", "dist/", "build/", "node_modules/", "out/"],
@@ -89,9 +94,12 @@ HUMAN="${PIPELINE_HUMAN:-${HUMAN:-$(cfg human)}}"
 REQUIRE_CHECKS=$(jq -r '.require_checks' <<<"$CONFIG_JSON")
 [[ -n "$REQUIRE_CHECKS" ]] || REQUIRE_CHECKS=true
 mapfile -t PROTECTED_PATHS < <(cfg_list protected_paths)
-PROTECTED_PATHS+=(OpenPipeline/trace.sh OpenPipeline/trace.jq OpenPipeline/harness/setup.sh OpenPipeline/harness/defaults.sh OpenPipeline/harness/adapters.sh OpenPipeline/setup.template.html OpenPipeline/initializer/run.sh OpenPipeline/initializer/plan.md OpenPipeline/initializer/panel.mjs)
-PROTECTED_PATHS+=(OpenPipeline/pipeline OpenPipeline/lib.sh OpenPipeline/update.sh)
+PROTECTED_PATHS+=(OpenPipeline/trace.sh OpenPipeline/trace.jq OpenPipeline/harness/setup.sh OpenPipeline/harness/defaults.sh OpenPipeline/harness/adapters.sh OpenPipeline/setup.template.html OpenPipeline/initializer/run.sh OpenPipeline/initializer/plan.md OpenPipeline/initializer/github.sh)
+PROTECTED_PATHS+=(OpenPipeline/pipeline OpenPipeline/lib.sh OpenPipeline/update.sh OpenPipeline/pipeline.config.json)
+PROTECTED_PATHS+=(OpenPipeline/initializer/session.sh OpenPipeline/initializer/chat.md OpenPipeline/initializer/steps.md OpenPipeline/initializer/wizard.sh OpenPipeline/initializer/desktop.ps1)
+PROTECTED_PATHS+=(OpenPipeline/lint.project.sh OpenPipeline/lint.project.md)
 mapfile -t PROTECTED_PREFIXES < <(cfg_list protected_prefixes)
+PROTECTED_PREFIXES+=(OpenPipeline/lint/)
 mapfile -t BUILD_ARTIFACTS < <(cfg_list build_artifacts)
 mapfile -t VISUAL_PROOF_REQUIRED_FOR < <(cfg_list visual_proof_required_for)
 mapfile -t REVIEWED_ASSETS < <(cfg_list reviewed_assets)
@@ -219,7 +227,7 @@ section_any() {
 }
 
 contract_aliases() {
-  jq -r --arg k "$1" '.sections[$k] // [] | .[]' <<<"$CONTRACT_JSON"
+  jq -r --arg k "$1" '.sections[$k] // [] | .[]' <<<"$CONTRACT_JSON" | sed $'s/\r*$//'
 }
 
 section_key() {
@@ -748,8 +756,9 @@ load_task() {
   T_EPIC=$(jq -r '.parent.number // empty' <<<"$obj")
   T_COMMENTS_JSON=$(jq -c '.comments // []' <<<"$obj")
   T_REVIEWS_JSON=$(jq -c '.reviews // []' <<<"$obj")
-  T_BODY=$(jq -r '.body // ""' <<<"$obj")
+  T_BODY=$(jq -r '.body // ""' <<<"$obj" | sed $'s/\r*$//')
   T_ISSUE_TYPE=$(jq -r '.issueType.name // ""' <<<"$obj")
+  T_ISSUE_TYPE=${T_ISSUE_TYPE%$'\r'}
 
   T_STATES=$(grep '^state:' <<<"$T_LABELS" || true)
   local state_count

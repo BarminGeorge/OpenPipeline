@@ -454,6 +454,22 @@ out=$(run_pipeline brief 14 --role author --json)
 assert_eq "Visual" "$(jq -r '.issue_type' <<<"$out")" "brief returns issue type"
 assert_contains "$out" "playbooks/visual.md" "brief selects visual playbook"
 assert_contains "$(jq -r '.acceptance' <<<"$out")" "- [ ]" "brief contains acceptance text"
+
+jq '.number=604 | .body="### Scope\r\n\r\n- crates/app/src/lib.rs\r\n- guide.mdx"' \
+  "$FIX/issue-13.json" >"$FIX/issue-604.json"
+for role in author fixer reviewer; do
+  out=$(run_pipeline brief 604 --role "$role" --json)
+  assert_true "brief $role includes both skills for mixed changes" jq -e '
+    .read | index("OpenPipeline/shared/skills/rust-style/SKILL.md") != null and
+    index("OpenPipeline/shared/skills/write-docs/SKILL.md") != null' <<<"$out" >/dev/null
+done
+jq '.number=605 | .issueType.name="Docs" | .body="### Scope\n\n- guide"' \
+  "$FIX/issue-13.json" >"$FIX/issue-605.json"
+out=$(run_pipeline brief 605 --role author --json)
+assert_true "brief Docs selects write-docs without a file extension" jq -e '
+  .read | index("OpenPipeline/shared/skills/write-docs/SKILL.md") != null and
+  index("OpenPipeline/shared/skills/rust-style/SKILL.md") == null' <<<"$out" >/dev/null
+
 out=$(run_pipeline contract 13)
 assert_contains "$out" "contract: ok" "smoke contract ok"
 if run_pipeline contract 16 >"$SMOKE/contract16.out" 2>&1; then
@@ -1064,20 +1080,21 @@ else ok; fi
 INST="$SMOKE/install"
 bash install.sh --target "$INST" --non-interactive --force >"$SMOKE/install.out" 2>&1
 assert_contains "$(cat "$SMOKE/install.out")" "Orca: пропущено" "install skips orca without --orca"
-assert_eq "opencode-go/deepseek-v4.1-flash" "$(jq -r '.model' "$INST/opencode.jsonc")" "install opencode default model"
-assert_eq "null" "$(jq -r '.agents.planner.model' "$INST/opencode.jsonc")" "install leaves codex planner model unset in opencode"
-assert_eq "null" "$(jq -r '.agents["author-docs"].model' "$INST/opencode.jsonc")" "install leaves codex docs model unset in opencode"
-assert_eq "null" "$(jq -r '.agents["author-visual"].model' "$INST/opencode.jsonc")" "install leaves codex visual model unset in opencode"
-assert_eq "opencode-go/deepseek-v4.1-flash" "$(jq -r '.agents.reviewer.model' "$INST/opencode.jsonc")" "install opencode reviewer model"
-assert_eq "opencode-go/deepseek-v4.1-flash" "$(jq -r '.agents.fixer.model' "$INST/opencode.jsonc")" "install opencode fixer model"
+assert_eq "opencode-go/deepseek-v4.1-flash" "$(jq -r '.model' "$INST/OpenPipeline/harness/runtime/opencode.jsonc")" "install opencode default model"
+assert_eq "null" "$(jq -r '.skills // "null"' "$INST/OpenPipeline/harness/runtime/opencode.jsonc")" "install opencode leaves skills unset"
+assert_eq "null" "$(jq -r '.agents.planner.model' "$INST/OpenPipeline/harness/runtime/opencode.jsonc")" "install leaves codex planner model unset in opencode"
+assert_eq "null" "$(jq -r '.agents["author-docs"].model' "$INST/OpenPipeline/harness/runtime/opencode.jsonc")" "install leaves codex docs model unset in opencode"
+assert_eq "null" "$(jq -r '.agents["author-visual"].model' "$INST/OpenPipeline/harness/runtime/opencode.jsonc")" "install leaves codex visual model unset in opencode"
+assert_eq "opencode-go/deepseek-v4.1-flash" "$(jq -r '.agents.reviewer.model' "$INST/OpenPipeline/harness/runtime/opencode.jsonc")" "install opencode reviewer model"
+assert_eq "opencode-go/deepseek-v4.1-flash" "$(jq -r '.agents.fixer.model' "$INST/OpenPipeline/harness/runtime/opencode.jsonc")" "install opencode fixer model"
 assert_true "install opencode author-visual uses author role" \
-  test "$(jq -r '.agents["author-visual"].system' "$INST/opencode.jsonc")" = "{file:OpenPipeline/author/role.md}"
+  test "$(jq -r '.agents["author-visual"].system' "$INST/OpenPipeline/harness/runtime/opencode.jsonc")" = "{file:../../author/role.md}"
 assert_true "install opencode keeps read-only roles" \
-  test "$(jq -r '.agents.reviewer.permissions[0].effect' "$INST/opencode.jsonc")" = "deny"
-assert_contains "$(cat "$INST/.codex/planner.config.toml")" 'model = "gpt-6.3-astra"' "install codex planner model"
-assert_contains "$(cat "$INST/.codex/author-docs.config.toml")" 'model = "gpt-6.3-astra"' "install codex docs model"
-assert_contains "$(cat "$INST/.codex/author-visual.config.toml")" 'model = "gpt-6.3-astra"' "install codex visual model"
-assert_contains "$(cat "$INST/.codex/author-visual.config.toml")" 'sandbox_mode = "workspace-write"' "install codex visual sandbox"
+  test "$(jq -r '.agents.reviewer.permissions[0].effect' "$INST/OpenPipeline/harness/runtime/opencode.jsonc")" = "deny"
+assert_contains "$(cat "$INST/OpenPipeline/harness/runtime/codex/planner.config.toml")" 'model = "gpt-6.3-astra"' "install codex planner model"
+assert_contains "$(cat "$INST/OpenPipeline/harness/runtime/codex/author-docs.config.toml")" 'model = "gpt-6.3-astra"' "install codex docs model"
+assert_contains "$(cat "$INST/OpenPipeline/harness/runtime/codex/author-visual.config.toml")" 'model = "gpt-6.3-astra"' "install codex visual model"
+assert_contains "$(cat "$INST/OpenPipeline/harness/runtime/codex/author-visual.config.toml")" 'sandbox_mode = "workspace-write"' "install codex visual sandbox"
 
 rm -rf "$SMOKE"
 rm -rf "$PG"

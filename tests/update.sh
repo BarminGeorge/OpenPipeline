@@ -46,18 +46,19 @@ echo '<!-- my local edit -->' >>OpenPipeline/setup.html
 cp OpenPipeline/setup.html "$work/edited"
 test -e OpenPipeline/trace.jq
 test -e OpenPipeline/optimizer/role.md
-test -e .codex/optimizer.config.toml
-grep -q 'optimizer/role.md' .claude/agents/optimizer.md
-grep -q 'optimizer/role.md' .agents/agents/optimizer.md
-jq -e '.agents.optimizer.system | contains("optimizer/role.md")' opencode.jsonc >/dev/null
+test -e OpenPipeline/harness/runtime/codex/optimizer.config.toml
+jq -e '.optimizer.prompt | contains("optimizer/role.md")' OpenPipeline/harness/runtime/claude/agents.json >/dev/null
+grep -q 'optimizer/role.md' OpenPipeline/harness/runtime/antigravity/agents/optimizer.md
+jq -e '.agents.optimizer.system | contains("optimizer/role.md")' OpenPipeline/harness/runtime/opencode.jsonc >/dev/null
 test ! -e agents
 test ! -e OpenPipeline/.git
 test ! -e .github/workflows/template-ci.yml
-grep -q 'OpenPipeline/author/skills/author/SKILL.md' .claude/skills/author/SKILL.md
+test ! -e .claude
+test -s OpenPipeline/author/skills/author/SKILL.md
 grep -q 'git.project.md' OpenPipeline/rules/git.md
 echo mine > OpenPipeline/rules/git.project.md
 echo mine >> OpenPipeline/rules/lessons.md
-cp pipeline.config.json "$work/config"
+cp OpenPipeline/pipeline.config.json "$work/config"
 echo new >> "$OPENPIPELINE_SOURCE/OpenPipeline/README.md"
 echo '<!-- new template -->' >> "$OPENPIPELINE_SOURCE/OpenPipeline/setup.template.html"
 echo upstream >> "$OPENPIPELINE_SOURCE/OpenPipeline/rules/lessons.md"
@@ -79,7 +80,7 @@ grep -qx mine OpenPipeline/rules/git.project.md
 grep -qx mine OpenPipeline/rules/lessons.md
 grep -qx local AGENTS.md
 grep -qx custom .github/workflows/ci.yml
-cmp pipeline.config.json "$work/config"
+cmp OpenPipeline/pipeline.config.json "$work/config"
 git add .
 OpenPipeline/pipeline update
 git diff --exit-code

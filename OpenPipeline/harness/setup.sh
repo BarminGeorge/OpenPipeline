@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 source "$SCRIPT_DIR/initializer/run.sh"
+source "$SCRIPT_DIR/lint/run.sh"
 # Sourced by the CLI. Keep the report independent of the editable HTML.
 # Keep jq.exe off the Windows console: Git Bash can print its UTF-8 output
 # correctly even when the console uses a legacy code page.
@@ -10,13 +11,17 @@ setup_print() {
 }
 
 setup_valid() {
+  local config
+  config=$(cat) || return 1
   jq -e 'type=="object" and
     ([.project,.human,.default_branch,.temp_slug] | all(type=="string" and length>0)) and
     (.checks.mode|IN("github","self-hosted","local")) and
     (.checks.runner_labels|type=="array" and all(type=="string" and length>0)) and
     (.checks.mode!="self-hosted" or (.checks.runner_labels|length)>0) and
     (.max_writers|type=="number" and .>=0 and .==floor) and
-    (.require_checks|type=="boolean")' >/dev/null 2>&1
+    (.require_checks|type=="boolean")' <<<"$config" >/dev/null 2>&1 &&
+    jq -c '.lint.guides' <<<"$config" | lint_valid_guides &&
+    jq -c '.lint.files' <<<"$config" | lint_valid_files
 }
 
 setup_config() {
@@ -68,10 +73,11 @@ setup_report() (
     [[ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" == true ]] && git_state=ok
     if [[ -n "$REPO" || -n "${GH_REPO:-}" ]] || git remote get-url origin >/dev/null 2>&1; then remote=unknown; fi
   fi
-  [[ -f opencode.jsonc ]] && adapters+=(OpenCode)
-  [[ -f .codex/author.config.toml ]] && adapters+=(Codex)
-  [[ -f .claude/agents/author.md ]] && adapters+=(Claude)
-  [[ -f .agents/agents/author.md ]] && adapters+=(Antigravity)
+  local runtime="$SCRIPT_DIR/harness/runtime"
+  [[ -f "$runtime/opencode.jsonc" || -f opencode.jsonc ]] && adapters+=(OpenCode)
+  [[ -f "$runtime/codex/author.config.toml" || -f .codex/author.config.toml ]] && adapters+=(Codex)
+  [[ -f "$runtime/claude/agents.json" || -f .claude/agents/author.md ]] && adapters+=(Claude)
+  [[ -f "$runtime/antigravity/agents/author.md" || -f .agents/agents/author.md ]] && adapters+=(Antigravity)
   if [[ -f .github/project.json ]]; then
     project=attention
     jq -e '.id and .number and .owner and .fields.Status' .github/project.json >/dev/null 2>&1 && project=ok
@@ -134,16 +140,15 @@ setup_render() {
     return 0
   fi
   # Only allow public display fields. Never serialize the whole config or raw probe responses.
-  local catalog
-  catalog=$(initializer_catalog offline) || return 1
-  data=$(jq -cr --argjson catalog "$catalog" --argjson report "$report" '
+  local config_display=OpenPipeline/pipeline.config.json
+  [[ "$CONFIG_FILE" != "$PIPELINE_ROOT/pipeline.config.json" ]] || config_display=pipeline.config.json
+  data=$(jq -cr --arg configFile "$config_display" --argjson report "$report" '
     def public: if type!="string" or test("://|github_pat_|gh[pousr]_|bearer |token[=:]|secret[=:]|(^| )sk-";"i")
       then "скрыто" else . end;
     . as $cfg | {project,human,default_branch,temp_slug}|map_values(public)|
     .monitoring={trace:($cfg.monitoring.trace==true),publish:($cfg.monitoring.publish==true),optimizer:($cfg.monitoring.optimizer==true)} |
     .writers=($cfg.max_writers|numbers) |
-    .catalog=$catalog |
-    .initializer=($cfg.models.initializer // {} | {harness,model}|map_values(public)) |
+    .configFile=$configFile |
     .+$report|tojson|@html' <<<"$CONFIG_JSON") || return 1
   tmp=$(mktemp "$out.XXXXXX") || return 1
   jq -Rrs --arg data "$data" 'split("@@SETUP@@")|if length==2 then join($data) else error("setup template") end' \
@@ -215,9 +220,16 @@ cmd_setup() {
           [[ -e "$2" ]] && return 0
           mkdir -p "$(dirname "$2")" && cp -p "$1" "$2"
         }
-        write_agents_common 0 || exit 1
+        local adapter
         for adapter in codex claude opencode antigravity; do
-          if [[ "$harness" == "$adapter" || "$harness" == all ]]; then "write_${adapter}_adapter" 0 || exit 1; fi
+          if [[ "$harness" == "$adapter" || "$harness" == all ]] ||
+            { [[ -v initializer_result ]] && jq -e --arg h "$adapter" '
+                any(.models | objects | del(.initializer) | .[];
+                  if type=="object" then (.harness // "opencode")==$h
+                  else type=="string" and $h=="opencode" end)
+              ' <<<"$CONFIG_JSON" >/dev/null; }; then
+            "write_${adapter}_adapter" 0 || exit 1
+          fi
         done
       ) >/dev/null || return 1
     fi

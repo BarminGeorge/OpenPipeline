@@ -4,6 +4,7 @@
 OpenPipeline/pipeline text eol=lf
 bin/openpipeline text eol=lf
 bin/openpipeline.cmd text eol=crlf
+bin/p.cmd text eol=crlf
 OpenPipeline/lib.sh text eol=lf
 install.sh text eol=lf
 tests/*.sh text eol=lf

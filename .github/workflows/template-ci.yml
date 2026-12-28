@@ -36,6 +36,8 @@ jobs:
 
       - name: install and update
         run: bash tests/update.sh
+      - name: initializer
+        run: bash tests/init.sh
 
       - name: monitoring
         run: bash tests/trace.sh

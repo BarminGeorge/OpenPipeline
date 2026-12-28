@@ -64,13 +64,11 @@ state:rework -> planner
 state:escalated -> escalator
 ```
 
-Роутер не выполняет роль сам. Для роли с `"harness": "opencode"` в `models`
-он запускает субагента OpenCode через инструмент `subagent` и ждёт отчёта;
-модель берётся из `opencode.jsonc` (`agents.<role>.model`). Для роли с
-`"harness": "codex"` он выполняет `codex exec --model <model> …` и ждёт
-завершения команды — так можно использовать модель, доступную в Codex, а не в
-OpenCode. В обоих случаях модели и harness задаются в `pipeline.config.json` →
-`models`; подробности и пример — [opencode.md](opencode.md#модели-по-ролям).
+Роутер запускает роль через её CLI и ждёт результата. Для OpenCode он передаёт
+`OpenPipeline/harness/runtime/opencode.jsonc` через `OPENCODE_CONFIG`. Проекты
+со старым расположением адаптера продолжают использовать инструмент `subagent`.
+Для Codex модель передаётся в `codex exec --model <model>`. Маршруты задаёт
+раздел `models` в `OpenPipeline/pipeline.config.json`. [Настройки моделей](opencode.md#модели-по-ролям)
 
 Бот работает под аккаунтом человека. GitHub webhook добавляется через `gh api` на `issues`; повторный setup обновляет тот же hook, а не создаёт второй.
 

@@ -7,6 +7,7 @@
 <title>Настройка · OpenPipeline</title>
 <style>
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 :root{color-scheme:dark;--ink:#f1f5fa;--muted:#a2afc1;--line:#2b3848;--blue:#79e3c2;--soft:#183a36;--surface:#15202e}
 body{margin:0;color:var(--ink);background:radial-gradient(ellipse at 70% 0%,#152e36,transparent 52%),#0c131d;font:15px/1.5 "Segoe UI",system-ui,sans-serif}
 main,nav{width:min(1120px,93%);margin:auto}
@@ -16,7 +17,7 @@ nav{height:68px;justify-content:space-between}
 nav strong{font-size:20px;letter-spacing:-.6px}
 nav small{color:#a7bacb;font-size:13px}
 main{padding:30px 0}
-.grid{display:grid;grid-template-columns:1.04fr 1fr;gap:20px}
+.grid{display:block}
 section{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:24px;margin-bottom:20px;min-width:0;box-shadow:0 3px 6px #243a5a04}
 h1,h2,p{margin:0}
 h1{font-size:clamp(28px,4vw,40px);line-height:1.2;letter-spacing:-1.4px;overflow-wrap:anywhere}
@@ -25,7 +26,7 @@ p,small,dt{color:var(--muted)}
 small,dt{font-size:13px}
 p{margin:7px 0 16px}
 .tag{color:var(--blue);font-size:12px;font-weight:700;letter-spacing:1.7px;margin-bottom:8px}
-dl{display:grid;grid-template-columns:1fr 1fr;gap:15px 20px;margin:21px 0 0}
+dl{display:grid;gap:12px;margin:21px 0 0}
 dd{font-weight:600;margin:2px 0;overflow-wrap:anywhere}
 .row,.item,.command{justify-content:space-between}
 .row{flex-wrap:wrap}
@@ -42,13 +43,6 @@ textarea{display:block;width:100%;min-height:72px;margin-top:8px;background:#0c1
 .optional,.unknown{background:#263445;color:#c0ccdc}
 #count{background:var(--soft);color:var(--blue)}
 button{color:var(--blue);background:transparent;border:0;border-radius:7px;font:600 14px "Segoe UI",system-ui;cursor:pointer;padding:9px 13px}
-#picker{display:grid;grid-template-columns:1fr 2fr auto;align-items:end;gap:14px}
-#picker label{display:grid;gap:6px;padding:0;min-width:0;color:var(--muted)}
-select,#start{width:100%;height:44px;font:inherit;color:var(--ink);background:#0c1621;border:1px solid var(--line);border-radius:9px;padding:0 12px}
-#start{background:var(--blue);color:#08241f;font-weight:650}
-#start:disabled{opacity:.55;cursor:wait}
-#feedback{display:block;color:var(--blue);margin-top:12px}
-@media(max-width:700px){#picker{grid-template-columns:1fr}}
 button:hover{background:#25453f}
 .command{padding:9px 10px 9px 16px;border:1px solid var(--line);background:#0c1621;border-radius:10px;margin:8px 0}
 code{font:14px/1.55 Consolas,monospace;overflow-wrap:anywhere}
@@ -73,23 +67,12 @@ a{color:var(--blue);text-underline-offset:4px}
 <header><nav><strong><svg width="33" height="32" viewBox="0 0 34 32" aria-hidden="true"><path d="M5 8h9q4 0 4 5v6q0 5 5 5h6M5 24h3q4 0 4-5v-6q0-5 5-5h12" stroke="#90a5ff" fill="none" stroke-width="3"/><g fill="#73e8ce"><circle cx="5" cy="8" r="4"/><circle cx="5" cy="24" r="4"/><circle cx="29" cy="8" r="4"/><circle cx="29" cy="24" r="4"/></g></svg>OpenPipeline</strong><small>Локальная панель</small></nav></header>
 <main>
 <section>
-<div class="row"><h2>Настроить проект с агентом</h2><span class="pill" id="mode">Снимок</span></div>
-<p>Модель получит статусы проверок. OpenPipeline заполнит пропуски и добавит адаптер. Модели рабочих ролей и настройки GitHub останутся прежними.</p>
-<div id="picker">
-<label>Среда (harness)<select id="tool"></select></label>
-<label>Модель инициализатора<select id="model"></select></label>
-<button id="start" hidden>Проверить и настроить</button>
-</div>
-<output id="feedback" aria-live="polite"></output>
-<div id="launch"></div>
-</section>
-<div class="grid">
-<section>
-<div class="tag">ПРОЕКТ</div><h1 id="project"></h1><dl id="details"></dl>
+<h1 id="project"></h1><dl id="details"></dl>
 <div id="progressBox"><div class="row"><strong>Инициализация</strong><span id="count"></span></div>
 <progress max="5" value="0" aria-label="Готовность"></progress></div>
 <div id="step"><strong>Дальше</strong><span id="next"></span></div>
 </section>
+<div class="grid diagnostics">
 <section>
 <div class="row"><h2>Версия OpenPipeline</h2><span class="pill" id="version"></span></div>
 <p id="update"></p>
@@ -97,7 +80,7 @@ a{color:var(--blue);text-underline-offset:4px}
 <small>Скопируй команду в терминал проекта и обнови вкладку после выполнения. Страница работает без доступа к сети.</small>
 </section>
 </div>
-<div class="grid">
+<div class="grid diagnostics">
 <section>
 <h2>Состояние компонентов</h2>
 <p>Состояние при последнем запуске. Для установки недостающих инструментов повтори <code>openpipeline init</code>.</p>
@@ -105,7 +88,7 @@ a{color:var(--blue);text-underline-offset:4px}
 </section>
 <section>
 <h2>Настройки</h2>
-<p>Параметры из <a href="../pipeline.config.json">pipeline.config.json</a>.</p>
+<p>Параметры из <code id="config-file"></code>.</p>
 <div id="settings"></div>
 <div id="configure"></div>
 <small>Мастер добавляет адаптеры и подключает Orca. Необходимые права GitHub выдаёт владелец проекта.</small>
@@ -129,6 +112,7 @@ function add(parent,tag,text,cls){
 const states={ok:'Готово',unknown:'Не проверено',optional:'Не подключено',attention:'Нужна настройка',missing:'Отсутствует'};
 const names={git:'Git-репозиторий',jq:'jq',gh:'GitHub CLI',remote:'Репозиторий GitHub',config:'Конфигурация',harness:'Адаптеры',labels:'Метки',protection:'Защита ветки',project:'GitHub Project',orca:'Orca',lean:'Lean'};
 el('project').textContent=data.project;
+el('config-file').textContent=data.configFile;
 el('version').textContent=data.version||'Без версии';
 el('update').textContent=({
   installed:'Установлено из шаблона. Команда status сверит версию с main и обновит состояние проекта.',
@@ -141,10 +125,10 @@ for(const [name,value] of Object.entries({'Ручная приёмка':data.hum
   add(cell,'dt',name);add(cell,'dd',value);
 }
 const tasks={
-  git:'Открой терминал в Git-репозитории проекта.',
+  git:'Запусти инициализатор, чтобы создать Git-репозиторий.',
   jq:'Повтори openpipeline init для установки jq.',
-  config:'Укажи название проекта и GitHub-логин в pipeline.config.json.',
-  harness:'Запусти openpipeline setup и выбери адаптер.',
+  config:'Укажи название проекта и GitHub-логин в '+data.configFile+'.',
+  harness:'Выбери среду и модель в панели инициализации.',
   gh:data.status.gh==='missing'?'Повтори openpipeline init для установки GitHub CLI.':'Проверь gh auth status. При необходимости выполни gh auth login.',
   remote:data.status.remote==='optional'?'Для работы с GitHub подключи удалённый репозиторий origin.':'Проверь адрес origin и доступ к репозиторию через gh repo view.',
   labels:'Создай метки командой openpipeline labels --apply.',
@@ -176,52 +160,6 @@ function command(parent,text){
     }
     button.textContent=copied?'Скопировано':'Нажми Ctrl+C';
     setTimeout(()=>button.textContent='Скопировать',1800);
-  };
-}
-const live=null;
-const catalog=live||data.catalog, tool=el('tool'), model=el('model'), start=el('start'), feedback=el('feedback');
-const titles={codex:'Codex',opencode:'OpenCode',claude:'Claude Code',antigravity:'Antigravity'};
-for(const id of Object.keys(catalog)) tool.add(new Option(titles[id],id));
-if(tool.options.length===0) tool.add(new Option('CLI не найдены',''));
-if(catalog[data.initializer.harness]) tool.value=data.initializer.harness;
-function showCommand(){
-  const target=el('launch');
-  target.replaceChildren();
-  start.disabled=!model.value;
-  feedback.textContent=!tool.value?'Установи CLI агента и повтори запуск.':!model.value?'Список моделей пуст. Проверь вход в CLI.':tool.value==='claude'?'Для Claude используются псевдонимы моделей.':'';
-  if(!live){
-    if(model.value) command(target,'openpipeline initialize --harness '+tool.value+' --model '+model.value);
-    add(target,'small','Список из кэша и настроек. Для актуального списка и запуска кнопкой выполни в проекте');
-    command(target,'openpipeline panel');
-  }
-}
-function selectModels(){
-  model.replaceChildren();
-  for(const id of catalog[tool.value]||[]) model.add(new Option(id,id));
-  if(tool.value===data.initializer.harness && catalog[tool.value]?.includes(data.initializer.model)) model.value=data.initializer.model;
-  showCommand();
-}
-tool.onchange=selectModels;
-model.onchange=showCommand;
-selectModels();
-if(live){
-  el('mode').textContent='Локальный запуск';
-  start.hidden=false;
-  try{feedback.textContent=sessionStorage.getItem('result')||feedback.textContent;sessionStorage.removeItem('result')}catch{}
-  start.onclick=async()=>{
-    start.disabled=tool.disabled=model.disabled=true;
-    feedback.textContent='Проверяю проект и запускаю модель. Это может занять несколько минут…';
-    try{
-      const response=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({harness:tool.value,model:model.value})});
-      if(!response.ok) throw Error();
-      const message='Модель ответила, настройки сохранены. '+await response.text();
-      feedback.textContent=message;
-      try{sessionStorage.setItem('result',message)}catch{}
-      location.reload();
-    }catch{
-      feedback.textContent='Настройка не завершена. Проверь терминал и вход в CLI. Если панель закрыта, повтори openpipeline panel.';
-      start.disabled=tool.disabled=model.disabled=false;
-    }
   };
 }
 add(el('updates'),'h3','Узнать, что изменилось');

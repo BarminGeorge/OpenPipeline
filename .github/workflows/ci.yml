@@ -30,7 +30,7 @@ jobs:
 
       - name: pipeline syntax
         run: |
-          files=(OpenPipeline/trace.sh OpenPipeline/lib.sh OpenPipeline/pipeline OpenPipeline/update.sh)
+          files=(OpenPipeline/trace.sh OpenPipeline/lib.sh OpenPipeline/pipeline OpenPipeline/update.sh OpenPipeline/lint/run.sh)
           for f in OpenPipeline/sandbox/run.sh OpenPipeline/shared/scripts/capture.sh; do
             [[ -f "$f" ]] && files+=("$f")
           done
@@ -43,6 +43,9 @@ jobs:
           bash OpenPipeline/pipeline check-rules
           bash OpenPipeline/pipeline rules --check
           bash OpenPipeline/pipeline lessons --check
+
+      - name: project lint
+        run: bash OpenPipeline/pipeline lint
 
       # Placeholder for the project's own stack. The template repository has
       # install.sh and runs its full suite in template-ci.yml.

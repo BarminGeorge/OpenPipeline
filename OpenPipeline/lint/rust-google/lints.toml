@@ -1,0 +1,10 @@
+# Merge into the Cargo manifest. See README.md for Cargo workspaces.
+[lints.clippy]
+borrowed_box = "deny"
+disallowed_types = "deny"
+len_without_is_empty = "deny"
+new_without_default = "deny"
+ptr_arg = "deny"
+should_implement_trait = "deny"
+wildcard_imports = "deny"
+wrong_self_convention = "deny"

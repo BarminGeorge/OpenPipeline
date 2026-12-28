@@ -2,11 +2,38 @@
 # OpenPipeline launcher. Only init may install missing dependencies.
 set -eo pipefail
 fail() { printf '%s\n' "$*" >&2; exit 1; }
+init_help() {
+  cat <<'EOF'
+p init [--no-install] [--non-interactive | --configure]
+
+Запусти из папки проекта. Выбери параметры в терминале.
+После подтверждения Codex Desktop откроет чат с чек-листом.
+
+  --no-install        Проверить зависимости без установки пакетов
+  --configure         Открыть мастер заново перед первым шагом
+  --non-interactive   Установить файлы шаблона без мастера
+  -h, --help          Показать эту справку
+EOF
+}
+
 action=${1:-help}
+[[ "$action" != 'init\' ]] || action=init
 case "$action" in
   help|-h|--help)
-    echo 'openpipeline init | status | update | setup | config | <команда CLI>'
-    echo 'init установит недостающие Git, jq и gh. Для запуска без установки пакетов: init --no-install'
+    if [[ "${2:-}" == init ]]; then init_help; exit 0; fi
+    cat <<'EOF'
+p <команда>    Короткое имя для openpipeline
+
+  init         Установить OpenPipeline и открыть мастер
+  status       Проверить версию и состояние проекта
+  update       Обновить шаблон в проекте
+  setup        Настроить адаптеры и диагностику
+  lint         Запустить проверки стиля проекта
+  config       Посмотреть или изменить настройки
+  -h, --help   Показать эту справку
+
+p init -h    Показать параметры инициализации
+EOF
     exit 0 ;;
 esac
 shift
@@ -14,6 +41,7 @@ install=0
 if [[ "$action" == init ]]; then
   install=1
   if [[ "${1:-}" == --no-install ]]; then install=0; shift; fi
+  if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then init_help; exit 0; fi
 fi
 require_tool() {
   local name=$1 package=$2
@@ -22,11 +50,13 @@ require_tool() {
   printf 'Устанавливаю %s…\n' "$name"
   if command -v winget.exe >/dev/null && [[ -n "${MSYSTEM:-}" ]]; then
     winget.exe install --id "$package" --exact --source winget --accept-package-agreements --accept-source-agreements
-    PATH="$PATH:/c/Program Files/Git/cmd:/c/Program Files/GitHub CLI:$(cygpath -u "$LOCALAPPDATA")/Microsoft/WinGet/Links"
+    PATH="$PATH:/c/Program Files/Git/cmd:/c/Program Files/GitHub CLI:/c/Program Files/nodejs:$(cygpath -u "$LOCALAPPDATA")/Microsoft/WinGet/Links"
   elif command -v brew >/dev/null; then
     brew install "$name"
   elif command -v apt-get >/dev/null; then
+    [[ "$name" != node ]] || name=nodejs
     if [[ "$EUID" == 0 ]]; then apt-get install -y "$name"; else sudo apt-get install -y "$name"; fi
+    [[ "$name" != nodejs ]] || name=node
   else
     fail "Нужен $name. Доступны автоматические установки через winget, brew и apt-get."
   fi
@@ -34,26 +64,62 @@ require_tool() {
 }
 ((BASH_VERSINFO[0]>=4)) || fail "Нужен Bash 4+."
 require_tool git Git.Git
-root=$(git rev-parse --show-toplevel 2>/dev/null) || fail "Открой папку Git-проекта. Для нового проекта выполни git init."
+root=$(git rev-parse --show-toplevel 2>/dev/null) || {
+  [[ "$action" == init || -f OpenPipeline/pipeline ]] || fail "Открой папку проекта."
+  root=$(pwd -P)
+}
 cd "$root"
 if [[ "$action" == init || "$action" == update ]]; then
   [[ ! -f .github/workflows/template-ci.yml || ! -f install.sh ]] || fail "Запусти команду в целевом проекте."
   require_tool jq jqlang.jq
   if [[ "$action" == init ]]; then
     require_tool gh GitHub.cli
+    panel=1
+    configure=0
+    install_args=()
+    for arg in "$@"; do
+      case "$arg" in
+        --no-open) ;;
+        --configure) configure=1 ;;
+        --non-interactive|-h|--help) panel=0; install_args+=("$arg") ;;
+        *) install_args+=("$arg") ;;
+      esac
+    done
     if [[ -f OpenPipeline/pipeline ]]; then
+      if [[ "$panel" == 1 && "$configure" == 0 && -f OpenPipeline/.initialization.json ]] &&
+        bash OpenPipeline/pipeline initialize --pending; then
+        exec bash OpenPipeline/pipeline initialize --resume
+      fi
       echo "OpenPipeline уже установлен. Для обновления: openpipeline update"
+      if [[ "$panel" == 1 ]]; then exec bash OpenPipeline/pipeline initialize --configure; fi
       exec bash OpenPipeline/pipeline setup --html --detect
     fi
   fi
-  work=$(mktemp -d)
-  trap 'rm -rf "$work"' EXIT
-  source_url=${OPENPIPELINE_SOURCE:-https://github.com/BarminGeorge/OpenPipeline.git}
-  git -c core.autocrlf=false clone --quiet --depth 1 --branch main -- "$source_url" "$work/template"
-  if [[ "$action" == update ]]; then
-    bash "$work/template/install.sh" --target "$root" --update "$@"
-  else
-    bash "$work/template/install.sh" --target "$root" "$@"
+  (
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    local_template=""
+    launcher_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+    if [[ -z "${OPENPIPELINE_SOURCE:-}" && -f "$launcher_dir/openpipeline.template" ]]; then
+      local_template=$(<"$launcher_dir/openpipeline.template")
+      local_template=${local_template%$'\r'}
+      [[ -f "$local_template/install.sh" ]] || fail "Локальный шаблон OpenPipeline недоступен: $local_template"
+    fi
+    if [[ -z "$local_template" ]]; then
+      source_url=${OPENPIPELINE_SOURCE:-https://github.com/BarminGeorge/OpenPipeline.git}
+      git -c core.autocrlf=false clone --quiet --depth 1 --branch main -- "$source_url" "$work/template"
+      local_template="$work/template"
+    fi
+    if [[ "$action" == update ]]; then
+      bash "$local_template/install.sh" --target "$root" --update "$@"
+    elif [[ "$panel" == 1 ]]; then
+      bash "$local_template/install.sh" --target "$root" --bootstrap --non-interactive --no-orca "${install_args[@]}"
+    else
+      bash "$local_template/install.sh" --target "$root" "${install_args[@]}"
+    fi
+  )
+  if [[ "$action" == init && "$panel" == 1 ]]; then
+    exec bash OpenPipeline/pipeline initialize --configure
   fi
   exit 0
 fi

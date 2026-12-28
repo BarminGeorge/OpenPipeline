@@ -1,0 +1,5 @@
+# https://google.github.io/styleguide/rustguide.html#avoid-rc-and-arc
+disallowed-types = [
+    { path = "std::rc::Rc", reason = "Prefer unique ownership and borrowing" },
+    { path = "std::sync::Arc", reason = "Prefer unique ownership and borrowing" },
+]

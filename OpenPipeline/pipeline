@@ -91,9 +91,13 @@ Orca:
                                   загрузить скриншот/видео/trace и получить URL
   roadmap [--sync|--check]        карта эпиков
   check-docs                      проверить относительные ссылки
-  panel [--no-open]               открыть локальную панель с выбором модели
-  initialize --harness NAME --model ID  завершить настройку с моделью
+  initialize --configure          открыть меню инициализации в терминале
+  initialize --harness NAME --model ID [--github-project]  завершить настройку с моделью
+  initialize --resume             открыть чат с оставшимися шагами инициализации
+  initialize --next               выполнить следующий подтверждённый шаг
+  initialize --step NAME          выполнить указанный шаг, если он следующий
   initialize --catalog            доступные среды и модели
+  lint [plan]                      проверка стиля или инструкция настройки
   setup [--checks github|self-hosted|local] [--harness NAME] [--orca|--no-orca]
   setup --check [--json]          проверить готовность проекта
   setup --html [--detect] [--out FILE] [--force]  собрать офлайн-панель
@@ -826,6 +830,15 @@ cmd_brief() {
   [[ "$role" == merge ]] && read=()
   [[ -n "$pr" ]] && read+=("PR #$pr")
   [[ -n "$playbook" ]] && read+=("$playbook")
+  case "$role" in
+    author|fixer|reviewer)
+      if grep -Eiq '\.rs$|(^|/)(Cargo\.(toml|lock)|\.?rustfmt\.toml|\.?clippy\.toml|rust-toolchain(\.toml)?)$' <<<"$T_SCOPE_PATHS"; then
+        read+=("OpenPipeline/shared/skills/rust-style/SKILL.md")
+      fi
+      if [[ "${issue_type,,}" == docs ]] || grep -Eiq '\.(md|mdx|rst|adoc)$|(^|/)docs(/|$)' <<<"$T_SCOPE_PATHS"; then
+        read+=("OpenPipeline/shared/skills/write-docs/SKILL.md")
+      fi ;;
+  esac
   local read_text; read_text=$(printf '%s\n' "${read[@]}" | awk 'NF')
 
   if [[ "$json" == 1 ]]; then
@@ -3273,12 +3286,15 @@ sweep_cli_args() {
 
 role_route_instruction() {
   local agent="$1" spec harness model prompt_role
+  local runtime_config=OpenPipeline/harness/runtime/opencode.jsonc
   spec=$(role_model_spec "$agent")
   harness="${spec%%/*}"
   model="${spec#*/}"
   if [[ "$agent" == optimizer ]]; then
     if [[ "$harness" == codex ]]; then
       printf 'codex exec --model %q --sandbox read-only --color never "Прочитай OpenPipeline/optimizer/role.md и верни анализ, COUNT и CODE. Отчёт сохранит вызывающая роль."' "$model"
+    elif [[ -f "$PIPELINE_ROOT/$runtime_config" ]]; then
+      printf 'Выполни OPENCODE_CONFIG=%s opencode run --standalone --agent optimizer "Прочитай OpenPipeline/optimizer/role.md и верни анализ, COUNT и CODE."' "$runtime_config"
     else
       printf 'Вызови субагента OpenCode с agent ID optimizer. Попроси вернуть анализ, COUNT и CODE по OpenPipeline/optimizer/role.md. Отчёт сохранит вызывающая роль.'
     fi
@@ -3288,6 +3304,8 @@ role_route_instruction() {
   [[ "$agent" == author-visual || "$agent" == author-docs ]] && prompt_role="author"
   if [[ "$harness" == codex ]]; then
     printf 'Codex CLI: выполни bash-командой: codex exec --model %s --sandbox workspace-write -c approval_policy=never -c sandbox_workspace_write.network_access=true --color never "issue: #<N>. Выполни bash OpenPipeline/pipeline brief <N> --role %s. Прочитай указанные файлы и сделай один переход." (модель %s)' "$model" "$prompt_role" "$model"
+  elif [[ -f "$PIPELINE_ROOT/$runtime_config" ]]; then
+    printf 'OpenCode CLI: выполни OPENCODE_CONFIG=%s opencode run --standalone --agent %s "issue: #<N>. Выполни bash OpenPipeline/pipeline brief <N> --role %s. Прочитай указанные файлы и сделай один переход."' "$runtime_config" "$agent" "$prompt_role"
   else
     printf 'субагент OpenCode: вызови инструмент subagent с agent ID %s и промптом "issue: #<N>. Выполни bash OpenPipeline/pipeline brief <N> --role %s. Прочитай указанные файлы и сделай один переход." (модель %s из opencode.jsonc)' "$agent" "$prompt_role" "${model:-по умолчанию}"
   fi
@@ -3684,6 +3702,7 @@ main() {
     protect) cmd_protect "$@" ;;
     panel|initialize) source "$SCRIPT_DIR/harness/setup.sh" && "cmd_$command_name" "$@" ;;
     setup) source "$SCRIPT_DIR/harness/setup.sh" && cmd_setup "$@" ;;
+    lint) source "$SCRIPT_DIR/lint/run.sh" && cmd_lint "$@" ;;
     config) cmd_config "$@" ;;
     orca) cmd_orca "$@" ;;
     help) usage ;;

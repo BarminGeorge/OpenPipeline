@@ -2,7 +2,7 @@
 
 OpenPipeline не знает, какой harness исполняет роль. Роль запускается событием GitHub: метка `state:*` на issue или PR. Harness может быть любым: Orca Bots, Claude Code, Antigravity, Codex, OpenCode или свой watcher.
 
-`install.sh` создаёт кросс-харнес слой `.agents/skills/`, тонкие `AGENTS.md`/`GEMINI.md` и адаптеры. По умолчанию генерируется `opencode.jsonc`; `--claude`, `--codex`, `--antigravity` добавляют свои каталоги, `--all-harnesses` включает всё.
+Настройки адаптеров хранятся в `OpenPipeline/harness/runtime/`. Роль читает исходные скиллы по путям из `OpenPipeline/pipeline brief`.
 
 ## Контракт запуска
 
@@ -50,9 +50,9 @@ pr: #34
 ## Примеры
 
 - [orca.md](orca.md) — Orca Bots и Orca CLI.
-- [claude-code.md](claude-code.md) — Claude Code: `.claude/agents`, скиллы, PreToolUse.
-- [antigravity.md](antigravity.md) — Google Antigravity: `.agents/`, rules, hooks, run_workflow.
-- [codex.md](codex.md) — Codex: профили sandbox и `.agents/skills`.
+- [claude-code.md](claude-code.md) — Claude Code и PreToolUse.
+- [antigravity.md](antigravity.md) — Google Antigravity.
+- [codex.md](codex.md) — Codex и профили sandbox.
 - [opencode.md](opencode.md) — OpenCode: `opencode.jsonc` и per-agent permissions.
 - [github-actions.md](github-actions.md) — Actions как триггер.
 - [sandbox.md](sandbox.md) — контейнер и worktree без домашней папки, `.env` и ключей.

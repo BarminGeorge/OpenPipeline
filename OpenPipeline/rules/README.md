@@ -30,6 +30,8 @@
 - [author](../author/skills/author/SKILL.md) — как выполнять issue до PR.
 - [review](../reviewer/skills/review/SKILL.md) — как ревьюить PR.
 - [fix](../fixer/skills/fix/SKILL.md) — как фиксить замечания.
+- [rust-style](../shared/skills/rust-style/SKILL.md) — как применять гайд Rust до правок и на ревью.
+- [write-docs](../shared/skills/write-docs/SKILL.md) — как писать и проверять техническую документацию.
 - [finalize-epic](../finalizer/skills/finalize-epic/SKILL.md) — финальный PR и пруф эпика.
 - [escalate](../escalator/skills/escalate/SKILL.md) — объяснение человеку после трёх раундов.
 - [visual-proof](../shared/skills/visual-proof/SKILL.md) — что считается визуальной приёмкой.
