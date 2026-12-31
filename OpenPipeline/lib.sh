@@ -822,8 +822,10 @@ skill_lint() {
     || { printf '%s: description без «Используй, когда»\n' "$file"; errors=1; }
   [[ "$desc" == *"Не используй, когда"* ]] \
     || { printf '%s: description без «Не используй, когда»\n' "$file"; errors=1; }
-  grep -q '^## Когда не использовать' "$file" \
-    || { printf '%s: нет раздела «Когда не использовать»\n' "$file"; errors=1; }
+  if grep -Eq '^#{1,6}[[:space:]]+Когда не использовать([[:space:]#:]|$)' "$file"; then
+    printf '%s: перенеси условия выбора скилла из заголовка в description\n' "$file"
+    errors=1
+  fi
   if grep -q '\$env:' "$file"; then
     printf '%s: PowerShell-путь `$env:` в скилле; используй ${TMPDIR:-/tmp}\n' "$file"
     errors=1

@@ -1,6 +1,6 @@
 ---
 name: author
-description: "Используй когда нужно выполнить Github Issue и сделать PR"
+description: "Используй, когда нужно выполнить issue в state:ready и открыть PR. Не используй, когда нужно ревью (review), исправление (fix) или планирование (plan-epic)."
 ---
 
 ## Подготовка
