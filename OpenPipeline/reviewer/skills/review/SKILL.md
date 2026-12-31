@@ -12,6 +12,12 @@ description: "Используй, когда задача в state:review и н�
 ## Вердикт
 
 1. Опубликуй один GitHub Review через `POST repos/{owner}/{repo}/pulls/<PR>/reviews`: `commit_id` = проверенный SHA, первая строка `body` — `review: approve` или `review: changes <причина>`. Для другого аккаунта используй `APPROVE` или `REQUEST_CHANGES`; под аккаунтом автора — `COMMENT`.
-2. В `comments` укажи путь и строку изменённого хунка (`RIGHT` для добавления, `LEFT` для удаления). Формат текста: «**Проблема:** …» и «**Предлагаемое исправление:** …». Если строку нельзя привязать, помести замечание в `body`. Для чистого ревью передай `comments: []`.
-3. На повторе прочитай `pullRequest.reviewThreads` и закрой только проверенные исправления или принятые `fix: rejected` через GraphQL `resolveReviewThread`. Остальные треды оставь открытыми.
-4. После публикации выполни `OpenPipeline/pipeline stage <N> approved` при approve, `stage <N> fix` при changes до третьего раунда или `stage <N> escalated` с третьего. Переход снимает claim.
+2. В `comments` укажи путь и строку изменённого хунка (`RIGHT` для добавления, `LEFT` для удаления). Формат текста:
+```
+**Проблема:** ...
+
+**Предлагаемое исправление:** ...
+```
+Если строку нельзя привязать, помести замечание в `body`. Для чистого ревью передай `comments: []`.
+4. На повторе прочитай `pullRequest.reviewThreads` и закрой только проверенные исправления или принятые `fix: rejected` через GraphQL `resolveReviewThread`. Остальные треды оставь открытыми.
+5. После публикации выполни `OpenPipeline/pipeline stage <N> approved` при approve, `stage <N> fix` при changes до третьего раунда или `stage <N> escalated` с третьего. Переход снимает claim.
