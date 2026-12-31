@@ -950,10 +950,10 @@ PC="$SMOKE/plan-check"; mkdir -p "$PC"
 printf '{"nameWithOwner":"o/r"}\n' >"$PC/repo.json"
 printf '[]\n' >"$PC/prs.json"
 plan_issue() {
-  local number="$1" title="$2" parent="$3" blocked="$4" scope="$5"
+  local number="$1" title="$2" parent="$3" blocked="$4" scope="$5" scope_heading="${6:-Scope}"
   jq -n --argjson number "$number" --arg title "$title" --arg parent "$parent" \
-    --argjson blocked "$blocked" --arg scope "$scope" '
-    def body($s): "### Goal\n\nx\n\n### Context\n\nx\n\n### Scope\n\n- `" + $s + "`\n\n### Acceptance criteria\n\n- [ ] x\n\n### Visual proof\n\nnone — test\n\n### Verify\n\nbash tests/run.sh";
+    --argjson blocked "$blocked" --arg scope "$scope" --arg scope_heading "$scope_heading" '
+    def body($s): "### Goal\n\nx\n\n### Context\n\nx\n\n### " + $scope_heading + "\n\n- `" + $s + "`\n\n### Acceptance criteria\n\n- [ ] x\n\n### Visual proof\n\nnone — test\n\n### Verify\n\nbash tests/run.sh";
     {number:$number, title:$title, body:body($scope),
      url:("https://x/" + ($number|tostring)), state:"OPEN",
      updatedAt:"2026-01-01T00:00:00Z",
@@ -979,7 +979,7 @@ done
 plan_issue 307 "join" 83 '[302,303,304,305,306]' 'src/join'
 # Epic 84: two independent parallel tasks share Scope — must fail.
 plan_issue 84 "epic parallel overlap" "" '[]' 'src/epic'
-plan_issue 401 "parallel a" 84 '[]' 'src/shared'
+plan_issue 401 "parallel a" 84 '[]' 'src/shared' 'Ожидаемый Scope'
 plan_issue 402 "parallel b" 84 '[]' 'src/shared'
 # Epic 85: sequential tasks share Scope — warning only, plan passes.
 plan_issue 85 "epic serial overlap" "" '[]' 'src/epic'

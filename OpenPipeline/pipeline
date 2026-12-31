@@ -1730,14 +1730,18 @@ cmd_plan_check() {
   children=$(jq -c --argjson epic "$epic" \
     '[.[] | select((.parent.number // 0) == $epic)]' <<<"$issues")
   report=$(jq -n --argjson epic "$epic" --argjson min_tasks "$min_tasks" \
-    --argjson max_ratio "$max_ratio" --argjson nodes "$children" '
+    --argjson max_ratio "$max_ratio" --argjson nodes "$children" \
+    --argjson contract "$CONTRACT_JSON" '
+    ($contract.sections.scope | map(ascii_downcase)) as $scope_headings
+    |
     def scope_paths:
       ((.body // "") | split("\n")) as $lines
       | reduce $lines[] as $raw (
           {in_scope:false, paths:[]};
           ($raw | gsub("\r"; "")) as $line
-          | if ($line | test("^[[:space:]]*###[[:space:]]+Scope[[:space:]]*$"; "i")) then .in_scope = true
-            elif ($line | test("^[[:space:]]*###[[:space:]]+")) then .in_scope = false
+          | if ($line | test("^[[:space:]]*###[[:space:]]+")) then
+              ($line | sub("^[[:space:]]*###[[:space:]]+"; "") | sub("[[:space:]]+$"; "") | ascii_downcase) as $heading
+              | .in_scope = ($scope_headings | index($heading) != null)
             elif .in_scope then
               ($line
                 | sub("^[[:space:]]+"; "")
