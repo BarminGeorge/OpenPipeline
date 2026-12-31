@@ -2,7 +2,6 @@
 
 ## Правила
 
-- [agent-pipeline.md](agent-pipeline.md) — этапы, роли, claim-протокол, эпики и Definition of Done.
 - [events.md](events.md) — состояния, переходы, триггеры и лимиты. Блок таблиц генерируется из `state-machine.json`.
 - [state-machine.json](state-machine.json) — канон состояний, переходов и триггеров; `OpenPipeline/pipeline rules --check` ловит расхождения.
 - [lessons.md](lessons.md) — журнал уроков: повторяющееся замечание, правило и тест.
