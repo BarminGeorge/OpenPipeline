@@ -1,6 +1,6 @@
 # Orca
 
-Orca запускает роли OpenPipeline тремя способами: webhook на события GitHub, расписание для `sweep` и ручной запуск через CLI. Все три работают на локальной Orca; удалённые paired host не поддерживаются.
+Orca запускает роли OpenPipeline тремя способами: webhook на события GitHub, расписание для `sweep` и ручной запуск через CLI. Все три входа передают задачи одному локальному диспетчеру. Запускай их под одним пользователем в одной среде (например, все в WSL). Для диспетчера нужен Python 3.8+ с модулем `sqlite3`.
 
 ## Почему webhook, а не `github.labeled`
 
@@ -43,34 +43,16 @@ headers.x-github-event = issues
 body.action in labeled,closed
 ```
 
-`pick` передаёт в промпт `body.action`, `body.label.name`, `body.issue.number`, `body.issue.title` и `body.repository.full_name`. Роутер сначала выполняет детерминированные команды, не открывая LLM-сессию:
+Роутер передаёт в CLI только номер issue и проверенную метку:
 
-```text
-state:approved -> bash OpenPipeline/pipeline merge --issue <N>
-closed         -> bash OpenPipeline/pipeline epic-watch --issue <N>; bash OpenPipeline/pipeline sweep --apply
+```bash
+bash OpenPipeline/pipeline dispatch <N> --state state:ready
+bash OpenPipeline/pipeline dispatch <N> --closed
 ```
 
-Если в `pipeline.config.json` задан `max_writers`, `orca setup` добавляет к `sweep --apply` и `sweep --check` флаг `--max-writers N`: после закрытия блокера следующий ребёнок стартует сразу, но число одновременных авторов не превышает лимит.
+Диспетчер читает актуальное состояние GitHub и запускает роль по нему. `state:approved` выполняет merge, `--closed` проверяет эпик и запускает sweep. Для остальных этапов диспетчер выбирает модель из `models` и запускает Codex или OpenCode как дочерний процесс. Документацию может вести `author-docs`. Для OpenCode нужен сгенерированный адаптер `OpenPipeline/harness/runtime/opencode.jsonc` либо проектный `opencode.jsonc`. [Настройки моделей](opencode.md#модели-по-ролям)
 
-LLM-роль выбирается только для остальных меток (файлы `OpenPipeline/merge/role.md` и
-`OpenPipeline/epic-watch/role.md` не существуют и не нужны):
-
-```text
-state:ready -> author; docs: -> author-docs
-state:review -> reviewer
-state:fix -> fixer
-state:epic-final -> finalizer
-state:rework -> planner
-state:escalated -> escalator
-```
-
-Роутер запускает роль через её CLI и ждёт результата. Для OpenCode он передаёт
-`OpenPipeline/harness/runtime/opencode.jsonc` через `OPENCODE_CONFIG`. Проекты
-со старым расположением адаптера продолжают использовать инструмент `subagent`.
-Для Codex модель передаётся в `codex exec --model <model>`. Маршруты задаёт
-раздел `models` в `OpenPipeline/pipeline.config.json`. [Настройки моделей](opencode.md#модели-по-ролям)
-
-Бот работает под аккаунтом человека. GitHub webhook добавляется через `gh api` на `issues`; повторный setup обновляет тот же hook, а не создаёт второй.
+После обновления проекта повтори `OpenPipeline/pipeline orca setup --bot pipeline --skip-test` с URL существующего webhook. Setup обновит промпт действующего роутера. Выключи старые роутеры, которые запускали роль напрямую, чтобы все запуски проходили через один захват.
 
 ### `pipeline: optimizer`
 
@@ -92,15 +74,26 @@ orca automations create \
   --results-to none
 ```
 
-`--check` возвращает 0 только когда есть задачи без claim. `--apply` переставляет `state:*` и запускает нужную роль через webhook. `--min-age` (5 минут) не даёт расписанию зациклиться на одной задаче. `--max-launch N` ограничивает пачку новых запусков за проход, `--max-writers N` (по умолчанию из `pipeline.config.json` → `max_writers`) не даёт превысить число одновременных `claim:author`.
+`--check` проверяет наличие кандидатов. `--apply` передаёт их диспетчеру напрямую. `--min-age` (5 минут), `--max-launch` и `--max-writers` ограничивают выборку. Если webhook нового этапа пришёл до выхода предыдущего агента, следующий sweep подберёт этап по текущему состоянию.
 
-Это schedule-автоматизация, а не webhook: она работает, даже если приложение было закрыто. Пропущенные запуски Orca выполняет по `missedRunPolicy`.
+## Захват и восстановление
+
+Локальная SQLite-база резервирует пару «репозиторий + issue» до запуска агента. Один checkout тоже занят одной сессией, чтобы роли не переключали друг другу ветки. Для параллельной работы над разными issue используй отдельные worktree. База по умолчанию — `~/.openpipeline/dispatch.sqlite3`. Все запуски должны использовать одну базу на одном хосте. Для другого пути задай `OPENPIPELINE_DISPATCH_DB` одинаково во всех входах.
+
+Для author, reviewer и fixer диспетчер ставит метку claim перед запуском. Метка видна в GitHub, а локальный резерв действует до выхода агента, даже если этап уже сменился. Просроченная метка GitHub сама по себе резерв не снимает.
+
+```bash
+bash OpenPipeline/pipeline dispatch --list
+bash OpenPipeline/pipeline dispatch <N> --recover <token>
+```
+
+`--list` показывает issue, путь к checkout, PID диспетчера и процесса запуска, время и token. После аварии используй `--recover` только после того, как убедишься, что предыдущая сессия и её процессы остановлены. Команда снимает резерв по точному token, не меняет состояние issue. Если осталась метка claim, сними её через `pipeline release <N>` после остановки сессии.
 
 ## Проверка цепочки
 
 В интерактивном режиме setup предлагает создать тестовый issue. Enter подтверждает запуск, `n` пропускает. При `--no-input` тест выполняется только с явным `--test-chain` или `--test-issue N`. Флаг `--skip-test` отключает и вопрос, и тест.
 
-- `--test-chain` создаёт временный issue и отдельным действием ставит `state:ready`, чтобы GitHub отправил событие `labeled`. Для этого заголовка роутер поручает author только взять задачу. Успех требует именно `claim:author`. После проверки команда снимает тестовые метки и закрывает созданный issue. Тайм-аут задаёт `--timeout` в секундах, по умолчанию 180.
+- `--test-chain` создаёт временный issue и отдельным действием ставит `state:ready`, чтобы GitHub отправил событие `labeled`. Для этого заголовка диспетчер выставляет claim без запуска агента. Успех требует именно `claim:author`. После проверки команда снимает тестовые метки и закрывает созданный issue. Тайм-аут задаёт `--timeout` в секундах, по умолчанию 180.
 - `--test-issue N` используй только для специально подготовленного открытого issue без состояния или в `state:triage`, без claim и `needs-human`. С обычным заголовком author может реально начать работу. После проверки команда восстанавливает исходное состояние, не закрывает issue и не удаляет прежние назначения.
 
 Для протокола сохрани вывод установки с версией, именем бота, операциями над автоматизациями, номером webhook и строкой `claim:author`. Не прикладывай полные ответы CLI и GitHub с адресами и ключами.
@@ -108,7 +101,7 @@ orca automations create \
 ## Ручной запуск
 
 ```bash
-orca run --prompt "Ты author в OpenPipeline. issue: #12. Прочитай OpenPipeline/author/role.md и сделай переход."
+bash OpenPipeline/pipeline dispatch 12
 ```
 
 `SOUL.md` бота может быть коротким: роль, проект, где читать правила. `MEMORY.md` Orca ведёт сам.

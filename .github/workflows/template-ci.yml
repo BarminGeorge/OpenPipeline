@@ -33,6 +33,8 @@ jobs:
 
       - name: tests
         run: bash tests/run.sh
+      - name: dispatch
+        run: python3 tests/dispatch.py
 
       - name: install and update
         run: bash tests/update.sh

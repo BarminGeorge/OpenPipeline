@@ -38,12 +38,9 @@ opencode run --standalone --agent reviewer "Выполни OpenPipeline/pipeline
 
 `docs` задаёт модель агента `author-docs` для задач документации. Если ключ не задан, используется `author`, затем
 `default`. Остальные типы задач идут в `author`.
-Роль с `"harness": "codex"` Orca router запускает командой `codex exec` с
-моделью из конфига (например, `gpt-6.3-astra` доступна в Codex, а не через
-провайдера OpenCode). Роль с `harness: opencode` router запускает субагентом
-OpenCode через инструмент `subagent`, и модель берётся из `opencode.jsonc`, а не
-из модели самого роутера. Если в `models` есть Codex-роли, установщик также
-создаёт `.codex/`.
+Диспетчер после захвата запускает `codex exec` или `opencode run --standalone` с
+моделью из конфига. OpenCode получает проектный конфиг с инструкциями и разрешениями
+роли. Если в `models` есть Codex-роли, установщик также создаёт `.codex/`.
 
 Открой исходный `SKILL.md` по пути из брифа роли.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# OpenPipeline test suite.  No bats, no Python: plain bash assertions.
+# OpenPipeline test suite. Plain bash assertions with fake GitHub and agent CLIs.
 
 set -o pipefail
 export OPENPIPELINE_TRACE=false OPENPIPELINE_PUBLISH=false
@@ -857,19 +857,60 @@ else ok; fi
 
 out=$(run_sweep stale)
 assert_contains "$out" "claim:reviewer" "stale reviewer detected"
-out=$(run_sweep sweep --apply)
+DISPATCH_CONFIG="$SMOKE/dispatch-config.json"
+jq '.overlap_policy = "warn" | .models = {default:{harness:"codex",model:"offline"}}' \
+  pipeline.config.json >"$DISPATCH_CONFIG"
+cat >"$SMOKE/bin/codex" <<'EOF'
+#!/usr/bin/env bash
+prompt="${!#}"
+if [[ "$prompt" =~ Issue\ #([0-9]+) ]]; then number="${BASH_REMATCH[1]}"; else exit 1; fi
+if [[ "$number" == 31 ]]; then
+  grep -Fq 'issue edit 31 --add-label claim:author' "$FAKE_GH_DIR/actions" || exit 1
+fi
+printf 'agent %s\n' "$number" >>"$FAKE_GH_DIR/actions"
+if [[ -n "${FAKE_DISPATCH_GATE:-}" ]]; then
+  touch "$FAKE_DISPATCH_GATE.started"
+  for ((i=0; i<200; i++)); do
+    [[ -e "$FAKE_DISPATCH_GATE.finish" ]] && exit 0
+    sleep .05
+  done
+  exit 1
+fi
+EOF
+chmod +x "$SMOKE/bin/codex"
+run_dispatch_sweep() {
+  PIPELINE_CONFIG="$DISPATCH_CONFIG" OPENPIPELINE_DISPATCH_DB="$SMOKE/dispatch.sqlite3" run_sweep "$@"
+}
+gate="$SMOKE/webhook-run"
+FAKE_DISPATCH_GATE="$gate" run_dispatch_sweep dispatch 31 --state state:ready --repo o/r >"$SMOKE/webhook.log" 2>&1 &
+webhook_pid=$!
+for ((i=0; i<100; i++)); do
+  [[ -f "$gate.started" ]] && break
+  sleep .05
+done
+if [[ ! -f "$gate.started" ]]; then bad "webhook agent did not start: $(cat "$SMOKE/webhook.log")"; fi
+out=$(run_dispatch_sweep sweep --apply --max-launch 1)
+touch "$gate.finish"
+if wait "$webhook_pid"; then ok; else bad "webhook dispatch failed"; fi
+assert_contains "$out" "#31 или этот checkout уже занят" "sweep shares the webhook reservation"
+assert_eq "1" "$(grep -c '^agent 31$' "$SFIX/actions")" "webhook and sweep start a single agent"
+: >"$SFIX/actions"
+out=$(run_dispatch_sweep sweep --apply)
 assert_contains "$out" "#36: state:epic-final" "sweep apply epic watch"
 assert_contains "$out" "Перезапущено" "sweep apply summary"
 ACTIONS=$(cat "$SFIX/actions")
-assert_contains "$ACTIONS" "issue edit 31 --remove-label state:ready" "sweep apply removes label"
-assert_contains "$ACTIONS" "issue edit 31 --add-label state:ready" "sweep apply adds label"
+assert_contains "$ACTIONS" "issue edit 31 --add-label claim:author" "sweep claims before direct launch"
+assert_contains "$ACTIONS" "agent 31" "sweep dispatch launches directly"
+if [[ "$ACTIONS" == *"issue edit 31 --remove-label state:ready"* ]]; then
+  bad "sweep still relabels issues"
+else ok; fi
 assert_contains "$ACTIONS" "issue edit 36 --add-label state:epic-final --remove-label state:triage" "sweep apply sets epic final"
 if [[ "$ACTIONS" == *"issue edit 32"* || "$ACTIONS" == *"issue edit 33"* \
       || "$ACTIONS" == *"issue edit 34"* || "$ACTIONS" == *"issue edit 35"* \
       || "$ACTIONS" == *"issue edit 51"* ]]; then
   bad "sweep apply touched skipped task"
 else ok; fi
-assert_eq "2" "$(grep -c 'issue edit 31 ' "$SFIX/actions")" "sweep apply one pass per task"
+assert_eq "1" "$(grep -c '^agent 31$' "$SFIX/actions")" "sweep apply launches once per task"
 
 # sweep WIP limits: max_writers (option and config) and max_launch.
 WFIX="$SMOKE/sweep-wip"; mkdir -p "$WFIX"
@@ -1030,16 +1071,11 @@ assert_contains "$ROUTER" "headers.x-github-event = issues" "orca router filter 
 assert_contains "$ROUTER" "body.action in labeled,closed" "orca router filter action"
 assert_contains "$ROUTER" "pick=body.action,body.label.name" "orca router pick"
 ROUTER_PROMPT=$(jq -r '.[] | select(.name=="pipeline: router") | .prompt' "$ODIR/automations.json")
-assert_contains "$ROUTER_PROMPT" "инструмент subagent" "orca router delegates to opencode subagent"
-assert_contains "$ROUTER_PROMPT" "codex exec --model gpt-6.3-astra" "orca router runs codex roles with Astra"
-assert_contains "$ROUTER_PROMPT" "agent ID reviewer" "orca router runs reviewer in opencode"
-assert_contains "$ROUTER_PROMPT" "opencode-go/deepseek-v4.1-flash" "orca router uses DeepSeek for review/fix"
-if [[ "$ROUTER_PROMPT" == *author-visual* ]]; then bad "orca router still includes author-visual"; else ok; fi
-assert_contains "$ROUTER_PROMPT" "author-docs" "orca router docs agent"
-assert_contains "$ROUTER_PROMPT" "OpenPipeline/pipeline brief <N> --role author" "orca router starts with author brief"
-assert_contains "$ROUTER_PROMPT" "gh api repos/o/r/issues/<N>" "orca router issue type check"
-assert_contains "$ROUTER_PROMPT" "префикс docs:" "orca router docs route"
-assert_contains "$ROUTER_PROMPT" "epic-watch --issue <N>; bash OpenPipeline/pipeline sweep --apply --max-writers 4" "orca router close starts next task"
+assert_contains "$ROUTER_PROMPT" "pipeline dispatch <N> --state <метка> --repo o/r" "orca router delegates state events to dispatch"
+assert_contains "$ROUTER_PROMPT" "pipeline dispatch <N> --closed --repo o/r" "orca router delegates close events to dispatch"
+if [[ "$ROUTER_PROMPT" == *subagent* || "$ROUTER_PROMPT" == *"codex exec"* || "$ROUTER" == *body.issue.title* ]]; then
+  bad "orca router starts agents or ingests the issue title"
+else ok; fi
 SWEEP=$(jq -c '.[] | select(.name=="pipeline: sweep")' "$ODIR/automations.json")
 assert_eq "*/5 * * * *" "$(jq -r '.trigger' <<<"$SWEEP")" "orca sweep schedule"
 assert_eq "bash OpenPipeline/pipeline sweep --check --max-writers 4" "$(jq -r '.precheck' <<<"$SWEEP")" "orca sweep precheck"
@@ -1091,7 +1127,6 @@ assert_contains "$(cat "$SMOKE/orca-old.out")" "старше" "orca old version"
 
 assert_contains "$(cat "$SFIX/actions")" "issue edit 700 --add-label state:ready" "dedicated labeled event"
 assert_contains "$(cat "$SFIX/actions")" "issue edit 700 --remove-label state:ready --remove-label claim:author" "chain cleaned"
-assert_contains "$ROUTER_PROMPT" "claim <N> --role author" "smoke author only claims"
 
 if FAKE_ORCA_OFFLINE=1 run_orca orca check >"$SMOKE/offline"; then bad "check accepts disconnected Cloud"; else ok; fi
 assert_contains "$(cat "$SMOKE/offline")" "Orca Cloud" "offline cloud diagnostic"

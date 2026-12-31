@@ -53,7 +53,7 @@ state:rework --planner--> ожидание детей
 | расписание `*/5` | sweep | перезапуск текущих `state:*` без claim |
 <!-- pipeline:rules:end -->
 
-Claim — отдельная метка поверх состояния: `claim:author`, `claim:reviewer`, `claim:fixer`. Она защищает от параллельного запуска и снимается на выходе.
+Claim — отдельная метка поверх состояния: `claim:author`, `claim:reviewer`, `claim:fixer`. Она показывает захват в GitHub. Эксклюзивный резерв ставит [диспетчер](../harness/orca.md#захват-и-восстановление) перед запуском роли и держит до её выхода.
 
 Переход делает роль командой:
 
@@ -69,11 +69,11 @@ OpenPipeline/pipeline stage <эпик> rework
 
 ## Sweep после простоя
 
-Webhook и `github.labeled` видят только новое событие. Пока Orca выключена, события по уже стоящим `state:*` не приходят. `OpenPipeline/pipeline sweep` догоняет текущее состояние GitHub.
+Webhook видит только новое событие. Пока Orca выключена, события по уже стоящим `state:*` не приходят. `OpenPipeline/pipeline sweep` догоняет текущее состояние GitHub.
 
 - `OpenPipeline/pipeline sweep` — dry-run: перечисляет задачи в `state:ready`, `state:review`, `state:fix`, `state:approved`, `state:epic-final`, `state:rework` и `state:escalated` без claim.
 - `OpenPipeline/pipeline sweep --check` — молчит и возвращает 0, если работа есть, и 1, если её нет. Команда подходит для precheck расписания.
-- `OpenPipeline/pipeline sweep --apply` — снимает и заново ставит `state:*`. Harness получает событие `labeled` и запускает роль.
+- `OpenPipeline/pipeline sweep --apply` передаёт кандидатов напрямую в `dispatch`. Диспетчер повторно сверяет этап и пропускает занятые задачи.
 - `OpenPipeline/pipeline sweep --json` — список задач с номером, состоянием, ролью, действием и причиной пропуска.
 - `--min-age <минуты>` (по умолчанию 5) пропускает задачи со свежим `updatedAt`. Это защищает от петли: после `--apply` метка обновляет issue, и следующий проход ждёт.
 - `--max-launch <N>` — не запускать больше N задач за один проход (по умолчанию 0 — без лимита). Лишние кандидаты получают причину `max-launch`.

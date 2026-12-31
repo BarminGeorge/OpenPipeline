@@ -14,6 +14,7 @@ fi
 # shellcheck source=lib.sh
 source "$SCRIPT_DIR/lib.sh"
 source "$SCRIPT_DIR/trace.sh"
+source "$SCRIPT_DIR/dispatch.sh"
 
 ISSUE_FIELDS_BASE="number,title,labels,body,assignees,url,updatedAt"
 ISSUE_FIELDS_STATE="number,title,body,labels,assignees,url,state,updatedAt"
@@ -37,6 +38,9 @@ OpenPipeline
 
 Задачи:
   ready [--json]                  задачи, которые можно брать
+  dispatch <N> [--state STATE]     занять issue и запустить текущий этап
+  dispatch --list                 резервы диспетчера
+  dispatch <N> --recover TOKEN     снять резерв после остановки сессии
   sweep [--check|--apply] [--json] [--min-age MINUTES]
         [--max-launch N] [--max-writers N]
                                   переиграть текущие state:* без claim
@@ -499,8 +503,7 @@ role_for_state() {
 # sweep [--check|--apply] [--json] [--min-age MINUTES] [--max-launch N]
 #       [--max-writers N]
 #
-# Переигрывает текущее состояние: метка state:* без claim получает событие
-# labeled ещё раз. Старые события не переигрываются, смотрится только GitHub.
+# Читает текущее состояние GitHub и передаёт готовые задачи диспетчеру.
 # --max-launch ограничивает число новых запусков за один проход, --max-writers
 # не даёт превысить число одновременных claim:author (по умолчанию из
 # pipeline.config.json max_writers, 0 = без лимита).
@@ -585,7 +588,7 @@ cmd_sweep() {
     [[ -z "$number" ]] && continue
     [[ "$state_value" == OPEN ]] || continue
     role=$(role_for_state "$state")
-    action="relabel"; reason=""
+    action="dispatch"; reason=""
     if [[ "$is_epic" != 1 && "$SWEEP_STATES" != *" $state "* ]]; then
       continue
     fi
@@ -682,7 +685,7 @@ cmd_sweep() {
     rm -rf "$td"; return 0
   fi
 
-  local ok=0
+  local ok=0 dispatch_rc
   while IFS='|' read -r number state role action reason; do
     [[ -z "$number" || -n "$reason" ]] && continue
     if [[ "$action" == "epic-watch" ]]; then
@@ -695,16 +698,13 @@ cmd_sweep() {
       fi
       continue
     fi
-    if ! gh issue edit "$number" --remove-label "$state" "${REPO_ARGS[@]}" >/dev/null; then
-      warn "sweep: не удалось снять $state с #$number"
-      continue
+    if cmd_dispatch "$number" --state "$state" "${REPO_ARGS[@]}"; then
+      printf '#%s: перезапуск %s (%s)\n' "$number" "$state" "$role"
+      ok=$((ok + 1))
+    else
+      dispatch_rc=$?
+      [[ "$dispatch_rc" == 75 ]] || warn "sweep: диспетчер #$number завершился с кодом $dispatch_rc"
     fi
-    if ! gh issue edit "$number" --add-label "$state" "${REPO_ARGS[@]}" >/dev/null; then
-      warn "sweep: не удалось вернуть $state на #$number"
-      continue
-    fi
-    printf '#%s: перезапуск %s (%s)\n' "$number" "$state" "$role"
-    ok=$((ok + 1))
   done <"$findings"
   printf 'Перезапущено: %s\n' "$ok"
   rm -rf "$td"
@@ -826,8 +826,14 @@ cmd_brief() {
     *) next="OpenPipeline/pipeline show $T_NUMBER" ;;
   esac
 
-  if [[ "$T_NEEDS_HUMAN" == 1 || -n "$T_CLAIM" || -n "$T_BLOCKED_BY" ]]; then
+  if [[ "$T_NEEDS_HUMAN" == 1 || -n "$T_BLOCKED_BY" ]]; then
     next="Остановись: проверь needs-human, claim и зависимости. Не жди в сессии."
+  elif [[ -n "$T_CLAIM" ]]; then
+    if [[ "$T_CLAIM" == "$role" ]] && dispatch_owns_claim "$number" "$role"; then
+      next="Захват уже выставлен диспетчером. Выполни переход по скиллу роли."
+    else
+      next="Остановись: задача уже взята. Не жди в сессии."
+    fi
   fi
   local -a read=(
     "OpenPipeline/${role}/role.md"
@@ -1047,7 +1053,20 @@ cmd_claim() {
   case "$role" in author|fixer|reviewer) ;; *) die "--role: author, fixer или reviewer." ;; esac
   local obj; obj=$(gh_issue_view "$number") || die "issue #$number не найден"
   load_task "$obj"
+  if [[ -n "${OPENPIPELINE_DISPATCH_EXPECTED:-}" && "$T_STATE" != "$OPENPIPELINE_DISPATCH_EXPECTED" ]]; then
+    printf 'dispatch: этап #%s уже сменился (%s).\n' "$number" "$T_STATE"
+    return 75
+  fi
   require_contract "$number"
+  if [[ "$T_CLAIM" == "$role" && "$T_NEEDS_HUMAN" == 0 ]] && dispatch_owns_claim "$number" "$role"; then
+    if [[ "$json" == 1 ]]; then
+      jq -n --argjson number "$number" --arg role "$role" --arg branch "${branch:-$T_BRANCH}" \
+        '{number:$number, role:$role, branch:$branch}'
+    else
+      printf '#%s уже закреплена диспетчером за этой сессией (%s).\n' "$number" "$role"
+    fi
+    return
+  fi
   [[ "$T_STATE_CONFLICT" != 1 ]] \
     || die "Несколько state-меток: $(lines_of "$T_STATES" | paste -sd, -). Сними лишние перед claim."
   if [[ -n "$T_CLAIM" && "$force" != 1 ]]; then
@@ -3187,7 +3206,7 @@ cmd_config() {
 ORCA_MIN_VERSION="1.4.304"
 ORCA_ROUTER="pipeline: router"
 ORCA_SWEEP="pipeline: sweep"
-ORCA_ROUTER_ON='webhook.call where="headers.x-github-event = issues" where="body.action in labeled,closed" pick=body.action,body.label.name,body.issue.number,body.issue.title,body.repository.full_name'
+ORCA_ROUTER_ON='webhook.call where="headers.x-github-event = issues" where="body.action in labeled,closed" pick=body.action,body.label.name,body.issue.number,body.repository.full_name'
 
 orca_cli() {
   local candidate
@@ -3313,62 +3332,28 @@ sweep_cli_args() {
   if [[ "$writers" -gt 0 ]]; then printf ' --max-writers %s' "$writers"; fi
 }
 
-role_route_instruction() {
-  local agent="$1" spec harness model prompt_role
-  local runtime_config=OpenPipeline/harness/runtime/opencode.jsonc
-  spec=$(role_model_spec "$agent")
-  harness="${spec%%/*}"
-  model="${spec#*/}"
-  if [[ "$agent" == optimizer ]]; then
-    if [[ "$harness" == codex ]]; then
-      printf 'codex exec --model %q --sandbox read-only --color never "Прочитай OpenPipeline/optimizer/role.md и верни анализ, COUNT и CODE. Отчёт сохранит вызывающая роль."' "$model"
-    elif [[ -f "$PIPELINE_ROOT/$runtime_config" ]]; then
-      printf 'Выполни OPENCODE_CONFIG=%s opencode run --standalone --agent optimizer "Прочитай OpenPipeline/optimizer/role.md и верни анализ, COUNT и CODE."' "$runtime_config"
-    else
-      printf 'Вызови субагента OpenCode с agent ID optimizer. Попроси вернуть анализ, COUNT и CODE по OpenPipeline/optimizer/role.md. Отчёт сохранит вызывающая роль.'
-    fi
-    return
-  fi
-  prompt_role="$agent"
-  [[ "$agent" == author-docs ]] && prompt_role="author"
+optimizer_route_instruction() {
+  local spec harness model runtime_config=OpenPipeline/harness/runtime/opencode.jsonc
+  spec=$(role_model_spec optimizer)
+  harness="\${spec%%/*}"
+  model="\${spec#*/}"
   if [[ "$harness" == codex ]]; then
-    printf 'Codex CLI: выполни bash-командой: codex exec --model %s --sandbox workspace-write -c approval_policy=never -c sandbox_workspace_write.network_access=true --color never "issue: #<N>. Выполни bash OpenPipeline/pipeline brief <N> --role %s. Прочитай указанные файлы и сделай один переход." (модель %s)' "$model" "$prompt_role" "$model"
+    printf 'codex exec --model %q --sandbox read-only --color never "Прочитай OpenPipeline/optimizer/role.md и верни анализ, COUNT и CODE. Отчёт сохранит вызывающая роль."' "$model"
   elif [[ -f "$PIPELINE_ROOT/$runtime_config" ]]; then
-    printf 'OpenCode CLI: выполни OPENCODE_CONFIG=%s opencode run --standalone --agent %s "issue: #<N>. Выполни bash OpenPipeline/pipeline brief <N> --role %s. Прочитай указанные файлы и сделай один переход."' "$runtime_config" "$agent" "$prompt_role"
+    printf 'Выполни OPENCODE_CONFIG=%s opencode run --standalone --agent optimizer "Прочитай OpenPipeline/optimizer/role.md и верни анализ, COUNT и CODE."' "$runtime_config"
   else
-    printf 'субагент OpenCode: вызови инструмент subagent с agent ID %s и промптом "issue: #<N>. Выполни bash OpenPipeline/pipeline brief <N> --role %s. Прочитай указанные файлы и сделай один переход." (модель %s из opencode.jsonc)' "$agent" "$prompt_role" "${model:-по умолчанию}"
+    printf 'Вызови субагента OpenCode с agent ID optimizer. Попроси вернуть анализ, COUNT и CODE по OpenPipeline/optimizer/role.md. Отчёт сохранит вызывающая роль.'
   fi
 }
 
 router_prompt() {
-  local slug="$1" root="$2" sweep_args
-  local p_author p_docs p_reviewer p_fixer p_finalizer p_planner p_escalator
-  sweep_args=$(sweep_cli_args)
-  p_author=$(role_route_instruction author)
-  p_docs=$(role_route_instruction author-docs)
-  p_reviewer=$(role_route_instruction reviewer)
-  p_fixer=$(role_route_instruction fixer)
-  p_finalizer=$(role_route_instruction finalizer)
-  p_planner=$(role_route_instruction planner)
-  p_escalator=$(role_route_instruction escalator)
+  local slug="$1" root="$2"
   printf '%s\n' \
-    "Ты pipeline router OpenPipeline. Событие GitHub issues: action, label и номер issue возьми из события (body.action, body.label.name, body.issue.number). Репозиторий: $slug, рабочая папка $root." \
-    "Проверь репозиторий до любых действий. Если он не $slug или событие не closed и не labeled со state:*, сразу выйди." \
-    "Для тестового issue с заголовком, начинающимся на chore: проверка цепочки Orca, при state:ready запусти author только для bash OpenPipeline/pipeline claim <N> --role author и остановись. Не создавай ветку, PR или коммит. При закрытии такого теста ничего не запускай." \
-    "Для следующих событий выполни указанные команды и заверши сессию:" \
-    "- label=state:approved -> bash OpenPipeline/pipeline merge --issue <N>" \
-    "- action=closed -> bash OpenPipeline/pipeline epic-watch --issue <N>; bash OpenPipeline/pipeline sweep --apply$sweep_args" \
-    "Только для остальных событий выбери ровно одну роль и выполни её указанным способом:" \
-    "- action=labeled, label=state:ready: прочитай заголовок, тело и тип через gh api repos/$slug/issues/<N>" \
-    "- state:ready, префикс docs: или тип Docs у старого issue с Visual proof -> author-docs: $p_docs" \
-    "- state:ready, остальные типы -> author: $p_author" \
-    "- label=state:review -> reviewer: $p_reviewer" \
-    "- label=state:fix -> fixer: $p_fixer" \
-    "- label=state:epic-final -> finalizer: $p_finalizer" \
-    "- label=state:rework -> planner: $p_planner" \
-    "- label=state:escalated -> escalator: $p_escalator" \
-    "Сам не выполняй роль, не читай OpenPipeline/<role>/role.md и не запускай другие роли. Если роль запускается субагентом OpenCode, дождись его отчёта; если командой Codex CLI, дождись её завершения. Если событие не про state:* или это не $slug — выйди без изменений." \
-    "Если роль не может завершить переход (ошибка, нет данных, тупик), выполни OpenPipeline/pipeline fail <N> --note \"<причина>\" и заверши сессию. Не оставляй claim."
+    "Репозиторий: $slug, рабочая папка: $root. Маршрутизируй события GitHub issues." \
+    "Из данных события возьми body.repository.full_name, body.action, body.label.name и body.issue.number. Продолжай, только если репозиторий ровно $slug и номер состоит из цифр." \
+    "action=closed: выполни bash OpenPipeline/pipeline dispatch <N> --closed --repo $slug и закончи." \
+    "action=labeled: если метка одна из state:ready, state:review, state:fix, state:approved, state:epic-final, state:rework, state:escalated, выполни bash OpenPipeline/pipeline dispatch <N> --state <метка> --repo $slug. Иначе выйди." \
+    "Номер и метку подставь только после этих проверок. Диспетчер сам выбирает и запускает роль. Код 75 означает, что запуск пропущен. При другом сбое сообщи ошибку; не повторяй запуск и не выполняй роль сам."
 }
 
 orca_upsert_automation() {
@@ -3531,6 +3516,7 @@ orca_chain_test() (
 
 cmd_orca_check() {
   orca_probe || return 1
+  dispatch_python || return 1
   local bot=pipeline
   if [[ "$1" == --bot ]]; then bot=$2; fi
   orca_select_bot "$bot" || { say "Orca: проверь бота $bot."; return 1; }
@@ -3575,6 +3561,7 @@ cmd_orca_setup() {
   [[ "$timeout" =~ ^(0|[1-9][0-9]{0,5})$ ]] || die "--timeout: нужно целое число секунд."
   ORCA_BOT="$bot"
   orca_probe || return 1
+  dispatch_python || return 1
 
   local selected=0
   orca_select_bot "$bot" || selected=$?
@@ -3648,7 +3635,7 @@ cmd_orca_setup() {
   trace_settings || return 1
   if [[ "$OPT_ENABLED" == true && "$TRACE_ON" == true ]]; then
     orca_upsert_automation "pipeline: optimizer" \
-      "В проекте $root проверь bash OpenPipeline/pipeline optimize --check. При ненулевом коде выйди. $(role_route_instruction optimizer) Только после успешного анализа сохрани отчёт через stdin в bash OpenPipeline/pipeline optimize --ack COUNT --finding CODE согласно OpenPipeline/optimizer/role.md. Не меняй задачи и код." "" \
+      "В проекте $root проверь bash OpenPipeline/pipeline optimize --check. При ненулевом коде выйди. $(optimizer_route_instruction) Только после успешного анализа сохрани отчёт через stdin в bash OpenPipeline/pipeline optimize --ack COUNT --finding CODE согласно OpenPipeline/optimizer/role.md. Не меняй задачи и код." "" \
       "15 3 * * *" "bash OpenPipeline/pipeline optimize --check" || return 1
   fi
 
@@ -3692,6 +3679,8 @@ main() {
     update) exec bash "$SCRIPT_DIR/update.sh" "$@" ;;
     ready) cmd_ready "$@" ;;
     sweep) cmd_sweep "$@" ;;
+    dispatch) cmd_dispatch "$@" ;;
+    _dispatch-worker) dispatch_worker "$@" ;;
     plan-check) cmd_plan_check "$@" ;;
     show) cmd_show "$@" ;;
     contract) cmd_contract "$@" ;;
