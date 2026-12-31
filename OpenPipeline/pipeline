@@ -2364,6 +2364,10 @@ cmd_check_skills() {
   printf 'skills: ok, проверено %s.\n' "${#files[@]}"
 }
 
+cmd_check_rules() {
+  cmd_rules --check
+}
+
 # ---------------------------------------------------------------------------
 # docs
 # ---------------------------------------------------------------------------
@@ -3689,7 +3693,7 @@ main() {
     labels) cmd_labels "$@" ;;
     check-docs|check_docs) cmd_check_docs "$@" ;;
     check-skills|check_skills) cmd_check_skills "$@" ;;
-    check-rules|check_rules) cmd_rules --check ;;
+    check-rules|check_rules) cmd_check_rules ;;
     rules) cmd_rules "$@" ;;
     lessons) cmd_lessons "$@" ;;
     proof) cmd_proof "$@" ;;
