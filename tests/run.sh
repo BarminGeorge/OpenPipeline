@@ -87,6 +87,8 @@ P1
 '
 
 assert_eq "На экране видна легенда." "$(section "$BODY" Goal)" "section goal"
+assert_eq "Current problem" "$(section $'### Проблема\n\nCurrent problem' "Проблема")" "section preserves the same case rules for Cyrillic headings"
+assert_eq "Result" "$(section_any $'## Доказательство\n\nResult' "Доказательство" Evidence)" "section_any matches Cyrillic PR headings"
 assert_eq "Не менять API." "$(section "$BODY" "Non-goals")" "section non-goals"
 assert_eq "ui" "$(section "$BODY" Area)" "section area"
 assert_eq "Легенда видна" "$(section_key $'### Acceptance\n\nЛегенда видна' acceptance)" "section alias"

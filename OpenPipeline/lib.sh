@@ -170,11 +170,11 @@ strip_html_comments() {
 section() {
   local body="$1"; shift
   local names
-  names=$(printf '%s\n' "$@" | tr '[:upper:]' '[:lower:]')
+  names=$(printf '%s\n' "$@")
   printf '%s\n' "$body" | NAMES="$names" awk '
     BEGIN {
       n = split(ENVIRON["NAMES"], a, "\n")
-      for (i = 1; i <= n; i++) want[a[i]] = 1
+      for (i = 1; i <= n; i++) want[tolower(a[i])] = 1
       cur = ""; out = 0; buf = ""
     }
     /^###[ \t]+/ {
@@ -219,11 +219,11 @@ verify_lines() {
 section_any() {
   local body="$1"; shift
   local names
-  names=$(printf '%s\n' "$@" | tr '[:upper:]' '[:lower:]')
+  names=$(printf '%s\n' "$@")
   printf '%s\n' "$body" | NAMES="$names" awk '
     BEGIN {
       n = split(ENVIRON["NAMES"], a, "\n")
-      for (i = 1; i <= n; i++) want[a[i]] = 1
+      for (i = 1; i <= n; i++) want[tolower(a[i])] = 1
       cur = ""; out = 0; buf = ""
     }
     /^#{2,3}[ \t]+/ {
