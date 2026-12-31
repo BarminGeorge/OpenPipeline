@@ -43,7 +43,7 @@ OpenPipeline/pipeline fail <N> --note "<что случилось и что ну
 
 Роль делает один переход, затем ставит следующий `state:*`. Полная машина состояний, переходы и триггеры — [events.md](events.md#переходы); вход и выход каждой роли — `OpenPipeline/<роль>/role.md`. Здесь не дублируется таблица: расхождение ловит `OpenPipeline/pipeline rules --check`.
 
-Очередь — задачи в `state:ready` без `needs-human`, без claim и без открытых blocked-by. GitHub Project — отображение (`Ready`/`In Progress`/`Review`/`Done`), а не источник истины: его догоняет `OpenPipeline/pipeline project-sync`.
+Очередь — задачи в `state:ready` без `needs-human`, без claim и без открытых blocked-by. Webhook, sweep и ручной `pipeline dispatch <N>` используют [один локальный диспетчер](../harness/orca.md#захват-и-восстановление), чтобы зарезервировать задачу до запуска агента. GitHub Project — отображение (`Ready`/`In Progress`/`Review`/`Done`), а не источник истины: его догоняет `OpenPipeline/pipeline project-sync`.
 
 ## Эпики и приёмка
 
