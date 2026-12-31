@@ -186,14 +186,15 @@ name: sample
 description: Делает X. Используй, когда нужен X. Не используй, когда нужен Y.
 ---
 
-## Когда не использовать
 
 - Нужен Y — `other`.
 EOF
 assert_eq "" "$(skill_lint "$LINT_TMP/SKILL.md")" "skill lint valid"
-printf '%s\n' '---' 'name: sample' 'description: Делает X.' '---' '' '## Когда не использовать' >"$LINT_TMP/BAD.md"
+printf '%s\n' '---' 'name: sample' 'description: Делает X.' '---' '' 'Проверь результат.' >"$LINT_TMP/BAD.md"
 assert_contains "$(skill_lint "$LINT_TMP/BAD.md")" "Не используй" "skill lint refusal"
-printf '%s\n' '---' 'name: sample' 'description: Делает X. Используй, когда X. Не используй, когда Y.' '---' '' '## Когда не использовать' '' 'Путь — $env:TEMP.' >"$LINT_TMP/WIN.md"
+printf '%s\n' '---' 'name: sample' 'description: Используй, когда X. Не используй, когда Y.' '---' '' '## Когда не использовать' >"$LINT_TMP/BODY.md"
+assert_contains "$(skill_lint "$LINT_TMP/BODY.md")" "перенеси условия выбора скилла" "skill lint rejects body opt-out heading"
+printf '%s\n' '---' 'name: sample' 'description: Делает X. Используй, когда X. Не используй, когда Y.' '---' '' 'Путь — $env:TEMP.' >"$LINT_TMP/WIN.md"
 assert_contains "$(skill_lint "$LINT_TMP/WIN.md")" '$env:' "skill lint windows path"
 cat >"$LINT_TMP/role.md" <<'EOF'
 # Роль
