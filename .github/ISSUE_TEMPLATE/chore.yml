@@ -1,0 +1,35 @@
+name: Chore
+description: Обслуживание проекта
+title: "chore: "
+labels: ["state:triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Проблема
+      description: Что сейчас мешает и кому нужна эта задача.
+    validations:
+      required: true
+  - type: textarea
+    id: task
+    attributes:
+      label: Задача
+      description: Что нужно сделать.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Ожидаемый Scope
+      description: Файлы или папки, которые ожидаем изменить. По одному пути на строку.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: |
+        Укажи затронутый процесс и ожидаемый результат. В PR приложи ссылку на успешный запуск.
+        Точные команды, если нужны, укажи в блоке с пометкой bash verify.
+    validations:
+      required: true

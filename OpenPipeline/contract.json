@@ -1,9 +1,12 @@
 {
-  "version": 1,
+  "version": 3,
   "sections": {
-    "goal": ["Goal", "Цель"],
-    "context": ["Context", "Контекст"],
-    "scope": ["Scope", "Границы"],
+    "goal": ["Задача", "Goal", "Цель"],
+    "task": ["Задача"],
+    "context": ["Проблема", "Context", "Контекст"],
+    "problem": ["Проблема"],
+    "scope": ["Ожидаемый Scope", "Scope", "Границы"],
+    "expected_scope": ["Ожидаемый Scope"],
     "non_goals": ["Non-goals", "Non goals", "Вне объёма"],
     "acceptance": ["Acceptance criteria", "Acceptance", "Критерии готовности"],
     "visual_proof": ["Visual proof", "Визуальная приёмка"],
@@ -11,10 +14,79 @@
     "agent_notes": ["Agent notes", "Заметки агента"],
     "area": ["Area", "Область"],
     "size": ["Size", "Размер"],
-    "priority": ["Priority", "Приоритет"]
+    "priority": ["Priority", "Приоритет"],
+    "evidence": ["Evidence"]
   },
   "required": {
-    "task": ["goal", "context", "scope", "acceptance", "visual_proof", "verify"],
-    "epic": ["goal", "context", "scope", "acceptance", "visual_proof"]
+    "compact": ["problem", "task", "expected_scope", "acceptance"],
+    "task": ["goal", "context", "scope", "acceptance", "evidence", "verify"],
+    "epic": ["goal", "context", "scope", "acceptance", "evidence"]
+  },
+  "task_types": {
+    "feature": {
+      "pr_prefix": "feat",
+      "issue_field": "User scenario",
+      "compact_pr_fields": ["Video"],
+      "pr_evidence": {
+        "Video": "url",
+        "Scenario": "text"
+      }
+    },
+    "bug": {
+      "pr_prefix": "fix",
+      "issue_field": "Reproduction",
+      "pr_evidence": {
+        "Before": "text",
+        "After": "text",
+        "Regression": "text"
+      }
+    },
+    "perf": {
+      "pr_prefix": "perf",
+      "issue_field": "Load profile",
+      "compact_pr_fields": ["Load report", "Load status"],
+      "pr_evidence": {
+        "Load report": "url",
+        "Baseline": "text",
+        "Result": "text",
+        "Thresholds": "text",
+        "Load status": "pass"
+      }
+    },
+    "refactor": {
+      "pr_prefix": "refactor",
+      "issue_field": "Behavior invariants",
+      "compact_pr_fields": ["Before", "After"],
+      "pr_evidence": {
+        "Before": "text",
+        "After": "text",
+        "Structure": "text"
+      }
+    },
+    "docs": {
+      "pr_prefix": "docs",
+      "issue_field": "Reader task",
+      "pr_evidence": {
+        "Preview": "url",
+        "Validation": "text"
+      }
+    },
+    "test": {
+      "pr_prefix": "test",
+      "issue_field": "Coverage gap",
+      "pr_evidence": {
+        "Negative control": "text",
+        "Passing run": "text"
+      }
+    },
+    "chore": {
+      "pr_prefix": "chore",
+      "issue_field": "Operational check",
+      "compact_pr_fields": ["Run"],
+      "pr_evidence": {
+        "Run": "url",
+        "Result": "text"
+      }
+    }
   }
 }

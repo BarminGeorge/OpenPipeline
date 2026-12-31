@@ -1,48 +1,35 @@
-name: Bug report
+name: Bug
 description: Воспроизводимый дефект
 title: "bug: "
 labels: ["state:triage"]
 body:
-  - type: markdown
-    attributes:
-      value: |
-        После создания выставь тип: `gh api -X PATCH repos/{owner}/{repo}/issues/<N> -f type=Bug`
-        (или `gh issue edit <N> --type Bug` в gh 2.94+) — тип выбирает
-        плейбук автора (`OpenPipeline/author/skills/author/playbooks/bug.md`).
-
   - type: textarea
-    id: what
+    id: problem
     attributes:
-      label: Что происходит
-      description: Фактическое поведение и ожидаемое.
+      label: Проблема
+      description: Что сейчас мешает и кому нужна эта задача.
     validations:
       required: true
-
   - type: textarea
-    id: steps
+    id: task
     attributes:
-      label: Как воспроизвести
-      description: Команды, переменные окружения, входные данные и шаг.
-      placeholder: |
-        python app.py
+      label: Задача
+      description: Что нужно сделать.
     validations:
       required: true
-
   - type: textarea
-    id: evidence
+    id: scope
     attributes:
-      label: Логи и скриншоты
-      description: Вывод паники/логов. Скриншоты прикладывай вложением, не коммить.
-
-  - type: dropdown
-    id: area
+      label: Ожидаемый Scope
+      description: Файлы или папки, которые ожидаем изменить. По одному пути на строку.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
     attributes:
-      label: Area
-      options:
-        - ui
-        - api
-        - data
-        - docs
-        - infra
+      label: Acceptance criteria
+      description: |
+        Укажи шаги воспроизведения и исправленный результат. В PR покажи тот же сценарий до и после и приложи результат регрессионного теста.
+        Точные команды, если нужны, укажи в блоке с пометкой bash verify.
     validations:
       required: true

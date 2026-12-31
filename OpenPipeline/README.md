@@ -75,7 +75,8 @@ OpenPipeline/
 
 - [rust-style](shared/skills/rust-style/SKILL.md) — правила Rust для проектирования, реализации и ревью.
 - [write-docs](shared/skills/write-docs/SKILL.md) — инструкции, справка API, примеры и их проверка.
-- [visual-proof](shared/skills/visual-proof/SKILL.md) — визуальная приёмка.
+- [Типы задач и доказательства](rules/task-evidence.md) — формы issue, заголовки PR и критерии приёмки.
+- [visual-proof](shared/skills/visual-proof/SKILL.md) — сборка markdown и запись артефактов.
 - [pr-review](shared/skills/pr-review/SKILL.md) — diff, inline-треды и вердикты.
 - [pr-fix](shared/skills/pr-fix/SKILL.md) — реакции на замечания и исправления.
 

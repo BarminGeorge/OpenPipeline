@@ -22,7 +22,7 @@
 ```text
 state:triage --promote--> state:ready
 state:ready --author--> state:review
-state:ready --author visual--> direction draft
+state:ready --согласовать направление--> direction draft
 direction draft --человек ok/changes--> state:ready
 state:review --reviewer approve--> state:approved
 state:review --reviewer changes--> state:fix
@@ -120,7 +120,7 @@ OpenPipeline/pipeline stage <N> escalated
 
 ### Направление
 
-`Visual`-задача идёт циклом: автор публикует `direction: draft` с черновиком и зовёт человека, человек отвечает `direction: ok` или `direction: changes`. Комментарий человека с этими сигналами `human-resume` считает возвратом: снимает `needs-human` и ставит `state:ready`. Отдельного `state:*` нет. Раундов сколько нужно, лимита нет — это не `review: changes`. `direction: ok` нужен для `OpenPipeline/pipeline stage <N> review`; без него переход падает.
+Согласование направления запускается при необходимости через `direction: draft`. Ответ человека `direction: ok` или `direction: changes` снимает `needs-human` и возвращает задачу в `state:ready` через `human-resume`.
 
 ### Финальный PR эпика
 
@@ -140,10 +140,10 @@ Finalizer собирает PR и пруф, передаёт человеку и 
 `OpenPipeline/pipeline merge` мержит только `state:approved` + `MERGEABLE` + зелёные проверки. Не мержит:
 
 - финальный PR эпика;
-- `visual`-задачу;
+- старую задачу с ручной приёмкой;
 - PR с `needs-human` или красными проверками.
 
-`visual` и финальный PR уходят человеку через `OpenPipeline/pipeline pr-human`.
+Старые задачи с ручной приёмкой и финальный PR уходят человеку через `OpenPipeline/pipeline pr-human`.
 
 PR в `state:approved` с `CONFLICTING` merge bot переводит в `state:fix` с заметкой о конфликте: fixer перебазирует ветку на базовую, разрешает конфликт в `Scope`, прогоняет `Verify` и возвращает `state:review`. Конфликт вне `Scope` — `pr-human`. `UNKNOWN` ждёт следующего запуска merge.
 

@@ -86,7 +86,7 @@ Orca:
                                   правила защиты ветки (PR + checks)
   labels [--check|--apply [--prune]]  синхронизировать метки
   proof --issue <N> [--base REF] [--root DIR] [--out FILE]
-                                  собрать visual proof
+                                  собрать markdown с доказательствами
   attach --file FILE [--file FILE...] [--branch B] [--json]
                                   загрузить скриншот/видео/trace и получить URL
   roadmap [--sync|--check]        карта эпиков
@@ -733,8 +733,12 @@ cmd_show() {
   printf 'branch=%s\n' "$T_BRANCH"
   [[ -n "$T_DIRECTION" ]] && printf 'direction=%s rounds=%s\n' "$T_DIRECTION" "$T_DIRECTION_ROUNDS"
   local pair name value
-  for pair in "Goal:goal" "Context:context" "Scope:scope" "Non-goals:non_goals" \
-              "Acceptance:acceptance" "Visual proof:visual_proof" "Verify:verify" "Agent notes:notes"; do
+  local -a fields=("Goal:goal" "Context:context" "Scope:scope" "Non-goals:non_goals"
+                  "Acceptance:acceptance" "Evidence:evidence" "Visual proof:visual_proof" "Verify:verify" "Agent notes:notes")
+  if [[ "$T_COMPACT" == 1 ]]; then
+    fields=("Проблема:context" "Задача:goal" "Ожидаемый Scope:scope" "Acceptance criteria:acceptance")
+  fi
+  for pair in "${fields[@]}"; do
     name="${pair%%:*}"; value="${pair##*:}"
     case "$value" in
       goal) value="$T_GOAL" ;;
@@ -742,6 +746,7 @@ cmd_show() {
       scope) value="$T_SCOPE" ;;
       non_goals) value="$T_NON_GOALS" ;;
       acceptance) value="$T_ACCEPTANCE" ;;
+      evidence) value="$T_EVIDENCE" ;;
       visual_proof) value="$T_VISUAL_PROOF" ;;
       verify) value="$T_VERIFY" ;;
       notes) value="$T_NOTES" ;;
@@ -792,14 +797,16 @@ cmd_brief() {
   local acc_count; acc_count=$(grep -c '^- \[[ xX]\]' <<<"$T_ACCEPTANCE" || true)
   local scope_lines; scope_lines=$(lines_of "$T_SCOPE_PATHS" | head -5)
   local verify_text; verify_text=$(lines_of "$T_VERIFY" | head -5)
-  local visual; visual=$(visual_mode "$(printf '%s' "$T_VISUAL_PROOF")")
-
-  local issue_type="${T_ISSUE_TYPE:-Task}" playbook=""
-  if [[ "$role" == author ]]; then
-    case "${issue_type,,}" in
-      bug|chore|docs|feature|perf|refactor|test|visual)
-        playbook="OpenPipeline/author/skills/author/playbooks/${issue_type,,}.md" ;;
-    esac
+  local issue_type=Task playbook=""
+  if [[ "$T_IS_EPIC" == 1 ]]; then
+    issue_type=Epic
+  elif [[ -n "$(task_type_spec "$T_TASK_TYPE")" ]]; then
+    issue_type="${T_TASK_TYPE^}"
+    if [[ "$role" == author || "$role" == fixer || "$role" == reviewer ]]; then
+      playbook="OpenPipeline/author/skills/author/playbooks/$T_TASK_TYPE.md"
+    fi
+  elif [[ "$T_LEGACY_PROOF" == 1 && "$T_TASK_TYPE" == visual && "$role" == author ]]; then
+    playbook="OpenPipeline/author/skills/author/playbooks/design-direction.md"
   fi
   local next=""
   case "$T_STATE" in
@@ -849,13 +856,13 @@ cmd_brief() {
       --arg direction "$T_DIRECTION" --argjson rounds "$T_VERDICT_ROUNDS" \
       --arg goal "$T_GOAL" --argjson scope "$(json_lines_array "$T_SCOPE_PATHS")" \
       --argjson acceptance_count "$acc_count" --argjson verify "$(json_lines_array "$T_VERIFY")" \
-      --arg visual "$visual" --arg pr "$pr" --arg next "$next" --argjson read "$(json_lines_array "$read_text")" \
+      --arg evidence "$T_EVIDENCE" --arg visual "$( [[ "$T_LEGACY_PROOF" == 1 ]] && visual_mode "$T_VISUAL_PROOF" )" --arg pr "$pr" --arg next "$next" --argjson read "$(json_lines_array "$read_text")" \
       '{number:$number,title:$title,role:$role,state:$state,issue_type:$issue_type,acceptance:$acceptance,
         claim:(if $claim=="" then null else $claim end),branch:$branch,
         epic:(if $epic=="" then null else ($epic|tonumber) end),
         blocked_by:$blocked,direction:(if $direction=="" then null else $direction end),
         review_rounds:$rounds,goal:$goal,scope:$scope,acceptance_count:$acceptance_count,
-        verify:$verify,visual_proof:$visual,pr:(if $pr=="" then null else ($pr|tonumber) end),
+        verify:$verify,evidence:$evidence,visual_proof:$visual,pr:(if $pr=="" then null else ($pr|tonumber) end),
         next:$next,read:$read}'
     return 0
   fi
@@ -870,25 +877,36 @@ cmd_brief() {
   printf 'direction: %s\n' "${T_DIRECTION:--}"
   printf 'review rounds: %s\n' "$T_VERDICT_ROUNDS"
   [[ -n "$pr" ]] && printf 'pr: #%s\n' "$pr"
-  printf '\nGoal: %s\n' "$(short "$T_GOAL" 240)"
-  printf 'Scope: %s\n' "${scope_lines:--}"
-  printf 'Acceptance:\n%s\n' "${T_ACCEPTANCE:--}"
-  printf 'Verify:\n%s\n' "$(lines_of "$verify_text" | sed 's/^/  /')"
-  printf 'Visual proof: %s\n' "$visual"
+  if [[ "$T_COMPACT" == 1 ]]; then
+    printf '\nПроблема: %s\n' "${T_CONTEXT:--}"
+    printf 'Задача: %s\n' "${T_GOAL:--}"
+    printf 'Ожидаемый Scope:\n%s\n' "${scope_lines:--}"
+    printf 'Acceptance criteria:\n%s\n' "${T_ACCEPTANCE:--}"
+  else
+    printf '\nGoal: %s\n' "$(short "$T_GOAL" 240)"
+    printf 'Scope: %s\n' "${scope_lines:--}"
+    printf 'Acceptance:\n%s\n' "${T_ACCEPTANCE:--}"
+    printf 'Verify:\n%s\n' "$(lines_of "$verify_text" | sed 's/^/  /')"
+    if [[ "$T_LEGACY_PROOF" == 1 ]]; then
+      printf 'Visual proof: %s\n' "$(visual_mode "$T_VISUAL_PROOF")"
+    elif [[ -n "$T_EVIDENCE" ]]; then
+      printf 'Evidence:\n%s\n' "$T_EVIDENCE"
+    fi
+  fi
   printf '\nNext:\n%s\n' "$(lines_of "$next" | sed 's/^/  /')"
   printf '\nRead:\n%s\n' "$(lines_of "$read_text" | sed 's/^/  /')"
 }
 
 require_contract() {
   local number="$1" errors line
-  errors=$(contract_errors "$T_BODY" "$T_IS_EPIC")
+  errors=$(contract_errors "$T_BODY" "$T_IS_EPIC" "$T_TITLE" "$T_ISSUE_TYPE")
   [[ -z "$errors" ]] && return 0
   local list=""
   while IFS= read -r line; do
     [[ -z "$line" ]] && continue
     list+="${list:+, }$line"
   done <<<"$errors"
-  die "Контракт #$number неполный: нет полей $list. Заполни issue до claim/promote."
+  die "Контракт #$number неполный: $list. Заполни issue до claim/promote."
 }
 
 cmd_contract() {
@@ -906,7 +924,7 @@ cmd_contract() {
     || die "contract: не удалось прочитать issue #$number"
   load_task "$obj"
   local errors missing=()
-  errors=$(contract_errors "$T_BODY" "$T_IS_EPIC")
+  errors=$(contract_errors "$T_BODY" "$T_IS_EPIC" "$T_TITLE" "$T_ISSUE_TYPE")
   mapfile -t missing < <(printf '%s\n' "$errors" | awk 'NF')
   if [[ "$json" == 1 ]]; then
     jq -n --argjson number "$T_NUMBER" --argjson version "$(jq -r '.version // 0' <<<"$CONTRACT_JSON")" \
@@ -1137,7 +1155,7 @@ cmd_stage() {
     die "state:escalated ставится после трёх раундов review: changes."
   fi
   if [[ "$stage" == review && "$force" != 1 ]]; then
-    if [[ "${T_ISSUE_TYPE,,}" == visual && "$T_DIRECTION" != ok ]]; then
+    if [[ "$T_LEGACY_PROOF" == 1 && "$T_TASK_TYPE" == visual && "$T_DIRECTION" != ok ]]; then
       die "Visual #$number: направление не утверждено (последний direction: ${T_DIRECTION:-нет}). Опубликуй черновик и дождись «direction: ok» от человека. Обойти: --force."
     fi
   fi
@@ -2070,7 +2088,9 @@ cmd_merge() {
   local final_pr=0
   [[ "$(jq -r '.headRefName' <<<"$pr_json")" == epic/* ]] && final_pr=1
   local decision action reason
-  decision=$(merge_decision "$T_STATE" "$T_NEEDS_HUMAN" "$(visual_mode "$T_VISUAL_PROOF")" \
+  local proof_mode=typed
+  if [[ "$T_LEGACY_PROOF" == 1 ]]; then proof_mode=$(visual_mode "$T_VISUAL_PROOF"); fi
+  decision=$(merge_decision "$T_STATE" "$T_NEEDS_HUMAN" "$proof_mode" \
     "$final_pr" "$(jq -r '.mergeable // "UNKNOWN"' <<<"$pr_json")" "$checks" \
     "$(jq -r 'if .isDraft then 1 else 0 end' <<<"$pr_json")")
   action="${decision%%$'\t'*}"; reason="${decision#*$'\t'}"
@@ -2553,7 +2573,7 @@ cmd_proof() {
     printf '\n\n'
 
     local name
-    for pair in "Goal:$(section "$body" Goal)" \
+    for pair in "Goal:$(section_key "$body" goal)" \
                 "Acceptance criteria:$(section "$body" "Acceptance criteria" Acceptance)" \
                 "Scope:$(section "$body" Scope)" \
                 "Agent notes:$(section "$body" "Agent notes")"; do
@@ -2741,8 +2761,8 @@ cmd_roadmap() {
       EPIC_AREA[$number]=$(label_value "$labels" area: || choice_from_sections "$body" "$AREAS" "?" Area Область)
       EPIC_MILESTONE[$number]=$(jq -r '.milestone.title // ""' <<<"$obj")
       EPIC_DEMO[$number]=$(one_line "$(section "$body" Demo Демо)")
-      [[ -z "${EPIC_DEMO[$number]}" ]] && EPIC_DEMO[$number]=$(one_line "$(section "$body" Goal Цель)")
-      EPIC_SCOPE[$number]=$(section "$body" Scope Границы | parse_scope)
+      [[ -z "${EPIC_DEMO[$number]}" ]] && EPIC_DEMO[$number]=$(one_line "$(section_key "$body" goal)")
+      EPIC_SCOPE[$number]=$(section_key "$body" scope | parse_scope)
       EPIC_DEPS[$number]=$(jq -r '[.blockedBy.nodes[]? | .number] | sort | .[]' <<<"$obj" | paste -sd' ' -)
     else
       local parent; parent=$(jq -r '.parent.number // empty' <<<"$obj")
@@ -2751,7 +2771,7 @@ cmd_roadmap() {
       closed=$(jq -r 'if .state == "CLOSED" then 1 else 0 end' <<<"$obj")
       state=$(state_of "$labels")
       claimed=0; [[ -n "$(claim_label "$labels")" ]] && claimed=1
-      scope=$(section "$body" Scope Границы | parse_scope | paste -sd$'\n' -)
+      scope=$(section_key "$body" scope | parse_scope | paste -sd$'\n' -)
       CHILDREN[$parent]+="$number|$closed|$state|$claimed|$scope"$'\n'
     fi
   done < <(GH_ISSUE_FIELDS="$ISSUE_FIELDS_STATE,milestone" GH_ISSUE_LIMIT=1000 \
@@ -2958,7 +2978,7 @@ cmd_pr_guard() {
     || { echo "::error::Не удалось прочитать issue #$issue_number"; return 1; }
   load_task_with_prs "$issue"
   local labels="$T_LABELS" is_epic="$T_IS_EPIC"
-  local issue_body="$T_BODY" issue_type="$T_ISSUE_TYPE"
+  local issue_body="$T_BODY" title="${PR_TITLE:-}"
 
   if [[ "$is_epic" == 1 ]]; then
     warnings+=("PR эпика: проверены ветка, поля, защищённые пути, ассеты и секреты; Scope детей проверяется в их PR.")
@@ -2970,24 +2990,32 @@ cmd_pr_guard() {
       || failures+=("Ветка \`$branch\` не соответствует issue #$issue_number: нужна \`$issue_number/<slug>\`.")
   fi
 
-  local -a required=()
-  local name
-  mapfile -t required < <(contract_required "$( [[ "$is_epic" == 1 ]] && echo epic || echo task )")
-  for name in "${required[@]}"; do
-    [[ -n "$(section_key "$issue_body" "$name")" ]] || failures+=("В issue #$issue_number пустое поле \`$name\`.")
-  done
+  local problem
+  while IFS= read -r problem; do
+    [[ -n "$problem" ]] && failures+=("Контракт #$issue_number: $problem.")
+  done < <(contract_errors "$issue_body" "$is_epic" "$T_TITLE" "$T_ISSUE_TYPE")
+  if [[ "$T_LEGACY_PROOF" != 1 ]]; then
+    if [[ -z "$title" && -n "$number" && "$is_epic" != 1 ]]; then
+      title=$(gh pr view "$number" --json title --jq .title "${REPO_ARGS[@]}" 2>/dev/null || true)
+    fi
+    while IFS= read -r problem; do
+      [[ -n "$problem" ]] && failures+=("$problem")
+    done < <(task_pr_errors "$body" "$title" "$T_TASK_TYPE" "$T_COMPACT")
+  fi
   if [[ "$is_epic" != 1 ]] && ! grep -Eq '^state:(ready|review|fix|approved)$' <<<"$labels"; then
     failures+=("Issue #$issue_number не в работе: нет state:ready/review/fix/approved (сейчас $(sort <<<"$labels" | paste -sd, -)).")
   fi
   grep -Fxq needs-human <<<"$labels" && warnings+=("Issue #$issue_number помечен needs-human.")
-  local verify_problem; verify_problem=$(verify_evidence "$body")
-  [[ -z "$verify_problem" ]] || failures+=("$verify_problem")
-  if [[ "${issue_type,,}" == visual && "$T_DIRECTION" != ok ]]; then
+  if [[ "$T_COMPACT" == 0 || -n "$T_VERIFY" ]]; then
+    local verify_problem; verify_problem=$(verify_evidence "$body" "$T_COMPACT")
+    [[ -z "$verify_problem" ]] || failures+=("$verify_problem")
+  fi
+  if [[ "$T_LEGACY_PROOF" == 1 && "$T_TASK_TYPE" == visual && "$T_DIRECTION" != ok ]]; then
     warnings+=("Visual #$issue_number: направление не утверждено (последний direction: ${T_DIRECTION:-нет}); stage review заблокирован.")
   fi
 
   local scope=""
-  [[ "$is_epic" != 1 ]] && scope=$(parse_scope <<<"$(section "$issue_body" scope)")
+  [[ "$is_epic" != 1 ]] && scope="$T_SCOPE_PATHS"
   if [[ "$is_epic" != 1 && -z "$scope" ]]; then
     failures+=("В issue #$issue_number не удалось разобрать Scope.")
   fi
@@ -3019,7 +3047,9 @@ cmd_pr_guard() {
   diff_text=$(git diff "origin/$base...HEAD" 2>/dev/null || true)
   local -a secret_failures=() proof_failures=()
   while IFS= read -r l; do [[ -n "$l" ]] && secret_failures+=("$l"); done < <(scan_secrets "$diff_text")
-  while IFS= read -r l; do [[ -n "$l" ]] && proof_failures+=("$l"); done < <(none_violations "$(section "$issue_body" "visual proof")" "$entries")
+  if [[ "$T_LEGACY_PROOF" == 1 ]]; then
+    while IFS= read -r l; do [[ -n "$l" ]] && proof_failures+=("$l"); done < <(none_violations "$T_VISUAL_PROOF" "$entries")
+  fi
 
   local override=0
   if [[ -n "$number" ]]; then
@@ -3269,8 +3299,7 @@ role_model_spec() {
       elif type == "object" then { harness: (.harness // "opencode"), model: (.model // "") }
       else { harness: "opencode", model: "" } end;
     (.models // {}) as $m
-    | (if $role == "author-visual" then ($m.visual // $m.author // $m.default)
-       elif $role == "author-docs" then ($m.docs // $m.author // $m.default)
+    | (if $role == "author-docs" then ($m.docs // $m.author // $m.default)
        else ($m[$role] // $m.default) end) as $e
     | if $e == null then "opencode/" else ($e | spec | "\(.harness)/\(.model)") end
   ' <<<"$CONFIG_JSON"
@@ -3301,7 +3330,7 @@ role_route_instruction() {
     return
   fi
   prompt_role="$agent"
-  [[ "$agent" == author-visual || "$agent" == author-docs ]] && prompt_role="author"
+  [[ "$agent" == author-docs ]] && prompt_role="author"
   if [[ "$harness" == codex ]]; then
     printf 'Codex CLI: выполни bash-командой: codex exec --model %s --sandbox workspace-write -c approval_policy=never -c sandbox_workspace_write.network_access=true --color never "issue: #<N>. Выполни bash OpenPipeline/pipeline brief <N> --role %s. Прочитай указанные файлы и сделай один переход." (модель %s)' "$model" "$prompt_role" "$model"
   elif [[ -f "$PIPELINE_ROOT/$runtime_config" ]]; then
@@ -3313,11 +3342,10 @@ role_route_instruction() {
 
 router_prompt() {
   local slug="$1" root="$2" sweep_args
-  local p_author p_docs p_visual p_reviewer p_fixer p_finalizer p_planner p_escalator
+  local p_author p_docs p_reviewer p_fixer p_finalizer p_planner p_escalator
   sweep_args=$(sweep_cli_args)
   p_author=$(role_route_instruction author)
   p_docs=$(role_route_instruction author-docs)
-  p_visual=$(role_route_instruction author-visual)
   p_reviewer=$(role_route_instruction reviewer)
   p_fixer=$(role_route_instruction fixer)
   p_finalizer=$(role_route_instruction finalizer)
@@ -3331,9 +3359,8 @@ router_prompt() {
     "- label=state:approved -> bash OpenPipeline/pipeline merge --issue <N>" \
     "- action=closed -> bash OpenPipeline/pipeline epic-watch --issue <N>; bash OpenPipeline/pipeline sweep --apply$sweep_args" \
     "Только для остальных событий выбери ровно одну роль и выполни её указанным способом:" \
-    "- action=labeled, label=state:ready: проверь тип issue командой gh api repos/$slug/issues/<N> --jq '.type.name // empty'" \
-    "- state:ready, тип Docs -> author-docs: $p_docs" \
-    "- state:ready, тип Visual -> author-visual: $p_visual" \
+    "- action=labeled, label=state:ready: прочитай заголовок, тело и тип через gh api repos/$slug/issues/<N>" \
+    "- state:ready, префикс docs: или тип Docs у старого issue с Visual proof -> author-docs: $p_docs" \
     "- state:ready, остальные типы -> author: $p_author" \
     "- label=state:review -> reviewer: $p_reviewer" \
     "- label=state:fix -> fixer: $p_fixer" \

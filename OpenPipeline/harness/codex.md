@@ -23,7 +23,6 @@ codex exec --sandbox workspace-write --json \
 
 Бриф указывает пути к исходным инструкциям и скиллам роли. Профиль получает
 `model` из `OpenPipeline/pipeline.config.json` → `models`, если
-роль использует `"harness": "codex"` (например, `planner`, `author-docs` и
-`author-visual` на `gpt-6.3-astra`). В Orca router такие роли запускаются через
-`codex exec --model <model>`. Секреты и домашний каталог —
+роль использует `"harness": "codex"` (например, `planner` и `author-docs` на `gpt-6.3-astra`).
+Orca router запускает эти роли через `codex exec --model <model>`. Секреты и домашний каталог —
 [sandbox.md](sandbox.md).

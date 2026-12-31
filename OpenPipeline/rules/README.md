@@ -34,6 +34,6 @@
 - [write-docs](../shared/skills/write-docs/SKILL.md) — как писать и проверять техническую документацию.
 - [finalize-epic](../finalizer/skills/finalize-epic/SKILL.md) — финальный PR и пруф эпика.
 - [escalate](../escalator/skills/escalate/SKILL.md) — объяснение человеку после трёх раундов.
-- [visual-proof](../shared/skills/visual-proof/SKILL.md) — что считается визуальной приёмкой.
+- [Типы задач и доказательства](task-evidence.md) — формы issue, заголовки PR и критерии приёмки.
 - [pr-review](../shared/skills/pr-review/SKILL.md) — diff, inline-треды и вердикты.
 - [pr-fix](../shared/skills/pr-fix/SKILL.md) — реакции на замечания и исправления.

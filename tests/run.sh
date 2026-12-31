@@ -97,6 +97,10 @@ assert_eq "bash tests/run.sh" "$(verify_lines "$BODY")" "verify lines"
 assert_eq $'src/app/map.py\nDockerfile\ndocs' "$(parse_scope <<<"$(section "$BODY" Scope)")" "parse scope"
 assert_eq $'12\n15' "$(parse_depends 'blocked by #12, #15 and #12')" "parse depends"
 
+PERF_EVIDENCE=$'## Evidence\n\nLoad report: https://example.test/load\nBaseline: 140 ms p95\nResult: 92 ms p95\nThresholds: p95 under 100 ms\nLoad status: '
+assert_eq "" "$(task_pr_errors "${PERF_EVIDENCE}PASS" "perf(api): reduce search latency" perf)" "perf accepts a complete passing report"
+assert_contains "$(task_pr_errors "${PERF_EVIDENCE}FAIL" "perf(api): reduce search latency" perf)" "Load status: PASS" "perf rejects a failing load test"
+
 LABELS=$'state:ready\nclaim:author\npriority:P1\nsize:L\narea:ui'
 assert_eq "state:ready" "$(state_of "$LABELS")" "state ready"
 assert_eq "state:review" "$(state_of $'state:ready\nstate:review')" "state priority"
@@ -451,8 +455,7 @@ assert_eq "bash tests/run.sh" "$(jq -r '.verify[0]' <<<"$out")" "brief json veri
 assert_contains "$(jq -r '.next' <<<"$out")" "OpenPipeline/pipeline claim 13 --role author" "brief json next"
 
 out=$(run_pipeline brief 14 --role author --json)
-assert_eq "Visual" "$(jq -r '.issue_type' <<<"$out")" "brief returns issue type"
-assert_contains "$out" "playbooks/visual.md" "brief selects visual playbook"
+assert_contains "$out" "playbooks/design-direction.md" "brief preserves legacy direction handoff"
 assert_contains "$(jq -r '.acceptance' <<<"$out")" "- [ ]" "brief contains acceptance text"
 
 jq '.number=604 | .body="### Scope\r\n\r\n- crates/app/src/lib.rs\r\n- guide.mdx"' \
@@ -650,8 +653,7 @@ out=$(FAKE_GH_DIR="$LABELS_PRUNE" PATH="$SMOKE/bin:$PATH" OpenPipeline/pipeline 
 assert_contains "$out" "удалена: bug" "labels --prune deletes extras"
 
 # PR guard accepts every working state of an open PR (issue #55 is state:fix).
-PG="$REPO_ROOT/.tmp-prguard"
-rm -rf "$PG"
+PG=$(mktemp -d)
 mkdir -p "$PG/src/app"
 (cd "$PG" && "$GIT_BIN" init -q -b main \
   && "$GIT_BIN" config user.name test \
@@ -674,6 +676,51 @@ PG_OUT=$(cd "$PG" && PR_BODY=$'Closes #55\n\n## Verify\n\n```text\n$ bash tests/
   PR_BRANCH=55/prguard BASE=main PR_NUMBER=36 FAKE_GH_DIR="$FIX" PATH="$SMOKE/bin:$PATH" \
   bash "$REPO_ROOT/OpenPipeline/pipeline" pr-guard 2>&1)
 assert_contains "$PG_OUT" "PR guard: ok" "pr-guard accepts state:fix"
+
+jq '
+  .title = "feature: show the legend" |
+  .body |= (sub("### Visual proof"; "### Evidence") + "\n### User scenario\n\nOpen the layers panel.\n")
+' "$FIX/issue-55.json" >"$FIX/issue-55-feature.json"
+mv "$FIX/issue-55-feature.json" "$FIX/issue-55.json"
+out=$(run_pipeline brief 55 --role author --json)
+assert_eq "Feature" "$(jq -r '.issue_type' <<<"$out")" "brief resolves type from the issue title"
+assert_contains "$out" "playbooks/feature.md" "brief selects feature playbook"
+out=$(run_pipeline contract 55)
+assert_contains "$out" "contract: ok" "typed issue contract"
+PG_VERIFY=$'Closes #55\n\n## Verify\n\n```text\n$ bash tests/run.sh\nexit: 0\n```'
+guard_feature() (
+  cd "$PG"
+  PR_BODY="$1" PR_TITLE="$2" PR_BRANCH=55/prguard BASE=main PR_NUMBER=36 \
+    FAKE_GH_DIR="$FIX" PATH="$SMOKE/bin:$PATH" bash "$REPO_ROOT/OpenPipeline/pipeline" pr-guard
+)
+PG_OUT=$(guard_feature "$PG_VERIFY" "fix(ui): show the legend")
+assert_contains "$PG_OUT" "feat(<area>)" "guard rejects wrong PR prefix"
+assert_contains "$PG_OUT" "Video" "guard requires feature video"
+PG_OUT=$(guard_feature "$PG_VERIFY"$'\n\n## Evidence\n\nVideo: https://example.test/legend.webm\nScenario: Open the layers panel.' "feat(ui): show the legend")
+assert_contains "$PG_OUT" "PR guard: ok" "guard accepts typed title and evidence"
+
+COMPACT_ISSUE=$'### Проблема\n\nNo export.\n\n### Задача\n\nExport the visible rows.\n\n### Ожидаемый Scope\n\n`src/app/map.py`\n\n### Acceptance criteria\n\n- [ ] The export contains only visible rows.'
+jq --arg body "$COMPACT_ISSUE" '.body = $body | .issueType.name = "Task"' "$FIX/issue-55.json" >"$FIX/issue-55-compact.json"
+mv "$FIX/issue-55-compact.json" "$FIX/issue-55.json"
+out=$(run_pipeline brief 55 --role author --json)
+assert_eq "Feature" "$(jq -r '.issue_type' <<<"$out")" "compact issue uses its title even with the native Task type"
+assert_eq "src/app/map.py" "$(jq -r '.scope[0]' <<<"$out")" "compact scope is available to the guard and brief"
+out=$(run_pipeline contract 55)
+assert_contains "$out" "contract: ok" "compact issue needs only four sections"
+COMPACT_PR=$'Closes #55\n\n## Что сделано\n\nДобавлен экспорт.\n\n## Доказательство\n\nVideo: https://example.test/legend.webm'
+PG_OUT=$(guard_feature "$COMPACT_PR" "feat(ui): show the legend")
+assert_contains "$PG_OUT" "PR guard: ok" "guard accepts compact PR evidence without a duplicate scenario or verify section"
+PG_OUT=$(guard_feature $'Closes #55\n\n## Что сделано\n\n<!-- Скрытая подсказка -->\n\n## Доказательство\n\nVideo: https://example.test/legend.webm' "feat(ui): show the legend")
+assert_contains "$PG_OUT" "заполни раздел «Что сделано»" "guard rejects a placeholder-only change summary"
+
+COMPACT_COMMANDS=$'\n\n```bash\necho example-only\n```\n\n```bash verify\nprintf checked\n```'
+assert_eq "printf checked" "$(verify_lines "$COMPACT_ISSUE$COMPACT_COMMANDS")" "only explicitly marked acceptance commands are used"
+jq --arg commands "$COMPACT_COMMANDS" '.body += $commands' "$FIX/issue-55.json" >"$FIX/issue-55-commands.json"
+mv "$FIX/issue-55-commands.json" "$FIX/issue-55.json"
+PG_OUT=$(guard_feature "$COMPACT_PR" "feat(ui): show the legend")
+assert_contains "$PG_OUT" "успешный лог" "guard requires a log for explicit acceptance commands"
+PG_OUT=$(guard_feature "$COMPACT_PR"$'\n\n```text\ncommit: 123abc\n$ printf checked\nexit: 0\n```' "feat(ui): show the legend")
+assert_contains "$PG_OUT" "PR guard: ok" "guard accepts the verification log in Evidence"
 
 if run_pipeline labels --check >"$SMOKE/labels.out" 2>&1; then
   bad "smoke labels check should fail on empty remote"
@@ -984,12 +1031,11 @@ assert_contains "$ROUTER_PROMPT" "инструмент subagent" "orca router de
 assert_contains "$ROUTER_PROMPT" "codex exec --model gpt-6.3-astra" "orca router runs codex roles with Astra"
 assert_contains "$ROUTER_PROMPT" "agent ID reviewer" "orca router runs reviewer in opencode"
 assert_contains "$ROUTER_PROMPT" "opencode-go/deepseek-v4.1-flash" "orca router uses DeepSeek for review/fix"
-assert_contains "$ROUTER_PROMPT" "author-visual" "orca router visual agent"
+if [[ "$ROUTER_PROMPT" == *author-visual* ]]; then bad "orca router still includes author-visual"; else ok; fi
 assert_contains "$ROUTER_PROMPT" "author-docs" "orca router docs agent"
 assert_contains "$ROUTER_PROMPT" "OpenPipeline/pipeline brief <N> --role author" "orca router starts with author brief"
-assert_contains "$ROUTER_PROMPT" "gh api repos/o/r/issues/<N> --jq '.type.name // empty'" "orca router issue type check"
-assert_contains "$ROUTER_PROMPT" "тип Docs -> author-docs" "orca router docs route"
-assert_contains "$ROUTER_PROMPT" "тип Visual -> author-visual" "orca router visual route"
+assert_contains "$ROUTER_PROMPT" "gh api repos/o/r/issues/<N>" "orca router issue type check"
+assert_contains "$ROUTER_PROMPT" "префикс docs:" "orca router docs route"
 assert_contains "$ROUTER_PROMPT" "epic-watch --issue <N>; bash OpenPipeline/pipeline sweep --apply --max-writers 4" "orca router close starts next task"
 SWEEP=$(jq -c '.[] | select(.name=="pipeline: sweep")' "$ODIR/automations.json")
 assert_eq "*/5 * * * *" "$(jq -r '.trigger' <<<"$SWEEP")" "orca sweep schedule"
@@ -1084,17 +1130,23 @@ assert_eq "opencode-go/deepseek-v4.1-flash" "$(jq -r '.model' "$INST/OpenPipelin
 assert_eq "null" "$(jq -r '.skills // "null"' "$INST/OpenPipeline/harness/runtime/opencode.jsonc")" "install opencode leaves skills unset"
 assert_eq "null" "$(jq -r '.agents.planner.model' "$INST/OpenPipeline/harness/runtime/opencode.jsonc")" "install leaves codex planner model unset in opencode"
 assert_eq "null" "$(jq -r '.agents["author-docs"].model' "$INST/OpenPipeline/harness/runtime/opencode.jsonc")" "install leaves codex docs model unset in opencode"
-assert_eq "null" "$(jq -r '.agents["author-visual"].model' "$INST/OpenPipeline/harness/runtime/opencode.jsonc")" "install leaves codex visual model unset in opencode"
 assert_eq "opencode-go/deepseek-v4.1-flash" "$(jq -r '.agents.reviewer.model' "$INST/OpenPipeline/harness/runtime/opencode.jsonc")" "install opencode reviewer model"
 assert_eq "opencode-go/deepseek-v4.1-flash" "$(jq -r '.agents.fixer.model' "$INST/OpenPipeline/harness/runtime/opencode.jsonc")" "install opencode fixer model"
-assert_true "install opencode author-visual uses author role" \
-  test "$(jq -r '.agents["author-visual"].system' "$INST/OpenPipeline/harness/runtime/opencode.jsonc")" = "{file:../../author/role.md}"
 assert_true "install opencode keeps read-only roles" \
   test "$(jq -r '.agents.reviewer.permissions[0].effect' "$INST/OpenPipeline/harness/runtime/opencode.jsonc")" = "deny"
 assert_contains "$(cat "$INST/OpenPipeline/harness/runtime/codex/planner.config.toml")" 'model = "gpt-6.3-astra"' "install codex planner model"
 assert_contains "$(cat "$INST/OpenPipeline/harness/runtime/codex/author-docs.config.toml")" 'model = "gpt-6.3-astra"' "install codex docs model"
-assert_contains "$(cat "$INST/OpenPipeline/harness/runtime/codex/author-visual.config.toml")" 'model = "gpt-6.3-astra"' "install codex visual model"
-assert_contains "$(cat "$INST/OpenPipeline/harness/runtime/codex/author-visual.config.toml")" 'sandbox_mode = "workspace-write"' "install codex visual sandbox"
+
+OLD_FORM=.github/ISSUE_TEMPLATE/agent-task.yml
+printf 'name: Agent task\n' >"$INST/$OLD_FORM"
+old_form_hash=$(git hash-object --no-filters "$INST/$OLD_FORM")
+printf '%s  %s\n' "$old_form_hash" "$OLD_FORM" >>"$INST/OpenPipeline/.managed"
+printf 'name: Local task\n' >"$INST/$OLD_FORM"
+bash install.sh --target "$INST" --update --bootstrap --no-orca >"$SMOKE/update.out" 2>&1 || bad "update with customized old form"
+assert_eq "name: Local task" "$(cat "$INST/$OLD_FORM")" "update preserves customized old form"
+printf 'name: Agent task\n' >"$INST/$OLD_FORM"
+bash install.sh --target "$INST" --update --bootstrap --no-orca >"$SMOKE/update.out" 2>&1 || bad "update with managed old form"
+if [[ -e "$INST/$OLD_FORM" ]]; then bad "update kept the obsolete managed form"; else ok; fi
 
 rm -rf "$SMOKE"
 rm -rf "$PG"

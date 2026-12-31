@@ -4,13 +4,13 @@ description: "Используй когда нужно выполнить Github
 ---
 
 ## Подготовка
-- Сначала нужно закрепить за собой issue чтобы другой агент её не взял одновременно с тобой, для этого запусти `OpenPipeline/pipeline claim <N> --role author`. 
+- Сначала нужно закрепить за собой issue чтобы другой агент её не взял одновременно с тобой, для этого запусти `OpenPipeline/pipeline claim <N> --role author`.
 - Затем прочитай правила использования git в этом репозитории: `OpenPipeline/rules/git.md` и подготовь репозиторий для работы с задачей
 
 ## Алгоритм
 
-Открой playbook который соответствует типу задачи. Например если тип у задачи `Bug` то открывать нужно playbook `bug.md` в разделе `OpenPipeline/author/skills/author/playbooks`. 
-Дальше действуй по алгоритму в playbook
+Открой playbook который соответствует типу задачи. Например если тип у задачи `Bug` то открывать нужно playbook `bug.md` в разделе `OpenPipeline/author/skills/author/playbooks`.
+Дальше действуй по алгоритму в playbook. Если нужно согласовать направление, открой [плейбук согласования](playbooks/design-direction.md).
 
 ## Вопросы
 
@@ -18,4 +18,4 @@ description: "Используй когда нужно выполнить Github
 
 ## PR
 
-На итоговом коммите один раз выполни `OpenPipeline/pipeline verify --issue <N>`. Вставь содержимое проверенного лога под `## Verify` как есть. Блок кода и SHA уже внутри. Укажи `Closes #<N>`, результат и пруф или причину `none`. Затем `OpenPipeline/pipeline stage <N> review` снимает claim.
+Укажи `Closes #N`, опиши, что сделано, и приложи [доказательство по типу задачи](../../../rules/task-evidence.md). Если в issue заданы команды, выполни на итоговом коммите `OpenPipeline/pipeline verify --issue <N>` и приложи лог. Для старого контракта используй его разделы `Verify` и `Visual proof`. Выполни `OpenPipeline/pipeline stage <N> review`, чтобы передать PR и снять claim.

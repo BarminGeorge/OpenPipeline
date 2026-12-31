@@ -19,7 +19,7 @@
   "transitions": [
     {"from": "state:triage", "to": "state:ready", "by": "promote", "event": "state:ready"},
     {"from": "state:ready", "to": "state:review", "by": "author", "event": "state:review"},
-    {"from": "state:ready", "to": "direction draft", "by": "author visual", "event": "needs-human"},
+    {"from": "state:ready", "to": "direction draft", "by": "согласовать направление", "event": "needs-human"},
     {"from": "direction draft", "to": "state:ready", "by": "человек ok/changes", "event": "state:ready"},
     {"from": "state:review", "to": "state:approved", "by": "reviewer approve", "event": "state:approved"},
     {"from": "state:review", "to": "state:fix", "by": "reviewer changes", "event": "state:fix"},

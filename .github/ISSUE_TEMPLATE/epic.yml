@@ -3,81 +3,35 @@ description: Видимый результат, который расклады�
 title: "[EPIC] "
 labels: ["kind:epic", "state:triage"]
 body:
-  - type: markdown
-    attributes:
-      value: |
-        Эпик — контейнер с одним видимым результатом. Подзадачи привязываются
-        нативной связью parent, блокеры — blocked-by. Эпик живёт в ветке `epic/<номер>-<slug>` и одном финальном
-        PR в `main`; merge этого PR закрывает эпик. В списках эпик виден по
-        префиксу `[EPIC]`; `Priority` ставится только эпику — порядок работы
-        задаёт карта, а не задачи.
-
-        Правила — `OpenPipeline/planner/skills/task-authoring/SKILL.md`, приёмка — `OpenPipeline/shared/skills/visual-proof/SKILL.md`.
-
-        Эпик — строка дорожной карты на GitHub: `Scope` и `Size` нужны Project и
-        `OpenPipeline/pipeline roadmap --sync`, чтобы видеть фронт работ и объём.
-        Волна — поле `Wave`, граница MVP — milestone `MVP`.
-
-        Тип issue выставь после создания:
-        `gh api -X PATCH repos/{owner}/{repo}/issues/<N> -f type=Feature`
-        (или `gh issue edit <N> --type Feature` в gh 2.94+) — тип задаёт плейбук автора.
-
   - type: textarea
-    id: goal
+    id: problem
     attributes:
-      label: Goal
-      description: Один видимый результат, который человек проверит после всех подзадач.
-      placeholder: "Например: пользователь может войти и увидеть свои проекты."
+      label: Проблема
+      description: Что сейчас мешает и кому нужна эта задача.
     validations:
       required: true
-
   - type: textarea
-    id: context
+    id: task
     attributes:
-      label: Context
-      description: Документы, issue и ключевые файлы. Как устроено сейчас и какой разрыв закрываем.
-      placeholder: "README.md, docs/architecture.md, src/..."
+      label: Задача
+      description: Что нужно сделать.
     validations:
       required: true
-
   - type: textarea
     id: scope
     attributes:
-      label: Scope
-      description: Модули и папки, которые эпик трогает. Грубо, для карты — не контракт PR guard.
-      placeholder: |
-        src/app/
-        src/core/
-
+      label: Ожидаемый Scope
+      description: Файлы или папки, которые ожидаем изменить. По одному пути на строку.
+    validations:
+      required: true
   - type: textarea
     id: acceptance
     attributes:
       label: Acceptance criteria
-      description: Что человек увидит на финальном состоянии и что не должно сломаться.
-      placeholder: |
-        - [ ] Основной сценарий проходит в интерфейсе
-        - [ ] Существующие тесты не сломаны
+      description: |
+        Опиши сценарий приёмки общего результата и что по нему проверит человек в финальном PR.
     validations:
       required: true
-
-  - type: textarea
-    id: visual_proof
-    attributes:
-      label: Visual proof
-      description: Markdown-пруф финального состояния для GitHub (mermaid для схем) и команда сборки.
-      placeholder: |
-        visual
-        OpenPipeline/pipeline proof --issue <эпик> --base origin/main --mermaid arch=docs/architecture.mmd
-        ${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/<эпик>.md: постится комментарием к финальному PR.
-    validations:
-      required: true
-
-  - type: textarea
-    id: non_goals
-    attributes:
-      label: Non-goals
-      description: Что в эпик не входит.
-
   - type: dropdown
     id: area
     attributes:
@@ -114,9 +68,3 @@ body:
         - L
     validations:
       required: true
-
-  - type: textarea
-    id: agent_notes
-    attributes:
-      label: Agent notes
-      description: Как раскладывать подзадачи, порядок и известные ловушки.

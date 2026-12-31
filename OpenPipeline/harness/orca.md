@@ -56,7 +56,7 @@ LLM-роль выбирается только для остальных мет�
 `OpenPipeline/epic-watch/role.md` не существуют и не нужны):
 
 ```text
-state:ready -> author; issue type Docs -> author-docs; issue type Visual -> author-visual
+state:ready -> author; docs: -> author-docs
 state:review -> reviewer
 state:fix -> fixer
 state:epic-final -> finalizer

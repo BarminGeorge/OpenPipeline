@@ -191,14 +191,28 @@ section() {
   ' | strip_html_comments | trim_blank
 }
 
+compact_issue() {
+  grep -Eq '^###[[:blank:]]+(Проблема|Задача|Ожидаемый Scope)[[:space:]]*$' <<<"$1"
+}
+
 verify_lines() {
-  section_key "$1" verify | while IFS= read -r line; do
+  local body="$1" commands
+  if compact_issue "$body"; then
+    commands=$(section_key "$body" acceptance | awk '
+      /^[[:blank:]]*```bash[[:blank:]]+verify[[:blank:]]*$/ && !fence { fence = 1; next }
+      /^[[:blank:]]*```[[:blank:]]*$/ && fence { fence = 0; print block; block = ""; next }
+      fence { block = block $0 "\n" }
+    ')
+  else
+    commands=$(section_key "$body" verify)
+  fi
+  while IFS= read -r line; do
     [[ "$line" == *'```'* ]] && continue
     line="${line#"${line%%[![:space:]]*}"}"
     line="${line%"${line##*[![:space:]]}"}"
     line="${line#\`}"; line="${line%\`}"
     [[ -n "$line" ]] && printf '%s\n' "$line"
-  done
+  done <<<"$commands"
 }
 
 # section between any H2/H3 heading, case-insensitive.
@@ -240,22 +254,112 @@ section_key() {
 
 contract_required() {
   local kind="${1:-task}"
-  jq -r --arg k "$kind" '.required[$k] // [] | .[]' <<<"$CONTRACT_JSON"
+  jq -r --arg k "$kind" '.required[$k] // [] | .[]' <<<"$CONTRACT_JSON" | sed $'s/\r*$//'
 }
 
-# contract_errors BODY IS_EPIC -> one line per missing field.
+# New issue forms identify the type through the title prefix.
+task_type_spec() {
+  jq -c --arg type "$1" '.task_types[$type] // empty' <<<"$CONTRACT_JSON"
+}
+
+# Existing issues with the old proof field keep their acceptance contract.
+legacy_proof_contract() {
+  ! compact_issue "$1" && [[ -z "$(section_key "$1" evidence)" && -n "$(section_key "$1" visual_proof)" ]]
+}
+
+# contract_errors BODY IS_EPIC [TITLE [NATIVE_TYPE]] -> one line per issue field.
 contract_errors() {
-  local body="$1" is_epic="$2" key
+  local body="$1" is_epic="$2" title="${3:-}" native="${4:-}" key kind=task spec field
+  [[ "$is_epic" == 1 ]] && kind=epic
+  local legacy=0
+  if compact_issue "$body"; then kind=compact; fi
+  legacy_proof_contract "$body" && legacy=1
   while IFS= read -r key; do
     [[ -z "$key" ]] && continue
+    if [[ "$key" == evidence && "$legacy" == 1 ]]; then continue; fi
     [[ -n "$(section_key "$body" "$key")" ]] || printf '%s\n' "$key"
-  done < <(contract_required "$( [[ "$is_epic" == 1 ]] && echo epic || echo task )")
+  done < <(contract_required "$kind")
+  if [[ "$is_epic" == 1 || "$legacy" == 1 ]]; then return 0; fi
+  local type="${title%%:*}"
+  spec=$(task_type_spec "$type")
+  if [[ -z "$spec" || ! "$title" =~ ^[a-z]+:[[:space:]]+[^[:space:]] ]]; then
+    printf '%s\n' 'заголовок <тип>: <результат> (feature, bug, perf, refactor, docs, test, chore)'
+    return 0
+  fi
+  if [[ -n "$(task_type_spec "${native,,}")" && "${native,,}" != "$type" ]]; then
+    printf '%s\n' 'тип GitHub совпадает с префиксом заголовка'
+  fi
+  [[ "$kind" == compact ]] && return 0
+  field=$(jq -r '.issue_field' <<<"$spec" | sed $'s/\r*$//')
+  [[ -n "$(section "$body" "$field")" ]] || printf '%s\n' "$field"
+}
+
+# The guard checks PR metadata. The reviewer verifies the artifacts and results.
+task_pr_errors() {
+  local body="$1" title="$2" type="$3" compact="${4:-0}" spec prefix text key rule value
+  body=${body//$'\r'/}
+  if [[ "$compact" == 1 && -z "$(section_any "$body" "Что сделано")" ]]; then
+    printf 'В PR заполни раздел «Что сделано».\n'
+  fi
+  text=$(section_any "$body" "Доказательство" Evidence)
+  if [[ "$type" == epic ]]; then
+    [[ -n "$text" ]] || printf '%s\n' 'Добавь итоговую приёмку в раздел «Доказательство».'
+    return 0
+  fi
+  spec=$(task_type_spec "$type")
+  [[ -n "$spec" ]] || return 0
+  prefix=$(jq -r '.pr_prefix' <<<"$spec" | sed $'s/\r*$//')
+  local pattern="^${prefix}"'\([[:alnum:]_./-]+\):[[:space:]]+[^[:space:]]'
+  [[ "$title" =~ $pattern ]] || printf 'Заголовок PR должен быть в формате %s(<area>): <результат>.\n' "$prefix"
+  while IFS=$'\t' read -r key rule; do
+    value=$(awk -v key="$key: " '
+      /^[[:space:]]*~~~|^[[:space:]]*```/ { fence = !fence; next }
+      !fence {
+        sub(/^[[:space:]]*(-[[:space:]]+)?/, "")
+        if (index($0, key) == 1) {
+          line = substr($0, length(key) + 1)
+          sub(/^[[:space:]]+/, "", line)
+          sub(/[[:space:]]+$/, "", line)
+          count++
+        }
+      }
+      END { if (count == 1) print line }
+    ' <<<"$text")
+    case "$rule" in
+      url)
+        local url_pattern='^https?://[[:alnum:]][^[:space:]<>]*$'
+        [[ "$value" =~ $url_pattern ]] && continue
+        printf 'В разделе «Доказательство» добавь %s: <URL артефакта>.\n' "$key" ;;
+      pass)
+        [[ "$value" == PASS ]] && continue
+        printf 'В разделе «Доказательство» требуется %s: PASS.\n' "$key" ;;
+      text)
+        [[ -n "$value" && "$value" != '<'* && "$value" != '-' ]] && continue
+        printf 'В разделе «Доказательство» заполни %s: <результат>.\n' "$key" ;;
+    esac
+  done < <(jq -r --arg compact "$compact" '
+    .compact_pr_fields as $fields
+    | .pr_evidence | to_entries[]
+    | select($compact != "1" or $fields == null or (.key as $key | $fields | index($key) != null))
+    | [.key,.value] | @tsv' <<<"$spec" | sed $'s/\r*$//')
 }
 
 # verify_evidence PR_BODY -> empty when evidence exists, otherwise a failure text.
 verify_evidence() {
-  local body="$1" text fenced
+  local body="$1" compact="${2:-0}" text fenced
+  body=${body//$'\r'/}
   text=$(section_any "$body" "Verify" "Проверка")
+  if [[ "$compact" == 1 ]]; then
+    [[ -n "$text" ]] || text=$(section_any "$body" "Доказательство" Evidence)
+    if grep -Eq '^commit:[[:space:]]+[[:xdigit:]]+' <<<"$text" &&
+       grep -Eq '^exit:[[:space:]]+0[[:space:]]*$' <<<"$text" &&
+       ! grep -Eq '^exit:[[:space:]]+[1-9][0-9]*' <<<"$text"; then
+      return 0
+    fi
+    if grep -qiE '^[[:space:]]*(-[[:space:]]+)?(лог|log):[[:space:]]*https?://' <<<"$text"; then return 0; fi
+    printf 'Приложи в раздел «Доказательство» успешный лог проверки с SHA или ссылку «Log: https://…».\n'
+    return 0
+  fi
   if [[ -z "$text" ]]; then
     printf 'В PR нет секции `Verify`: добавь команды, результат и ссылку на лог.\n'
     return 0
@@ -781,6 +885,17 @@ load_task() {
   T_NON_GOALS=$(section_key "$T_BODY" non_goals)
   T_ACCEPTANCE=$(section_key "$T_BODY" acceptance)
   T_VISUAL_PROOF=$(section_key "$T_BODY" visual_proof)
+  T_EVIDENCE=$(section_key "$T_BODY" evidence)
+  T_COMPACT=0
+  compact_issue "$T_BODY" && T_COMPACT=1
+  T_LEGACY_PROOF=0
+  [[ "$T_COMPACT" == 0 && -z "$T_EVIDENCE" && -n "$T_VISUAL_PROOF" ]] && T_LEGACY_PROOF=1
+  T_TASK_TYPE="${T_TITLE%%:*}"
+  if [[ "$T_IS_EPIC" == 1 ]]; then
+    T_TASK_TYPE=epic
+  elif [[ "$T_COMPACT" == 0 && -z "$T_EVIDENCE" && -n "$T_ISSUE_TYPE" ]]; then
+    T_TASK_TYPE="${T_ISSUE_TYPE,,}"
+  fi
   T_VERIFY=$(verify_lines "$T_BODY")
   T_NOTES=$(section_key "$T_BODY" agent_notes)
 
@@ -918,6 +1033,8 @@ task_json() {
     --argjson scope_paths "$(json_lines_array "$T_SCOPE_PATHS")" \
     --arg non_goals "$T_NON_GOALS" \
     --arg acceptance "$T_ACCEPTANCE" \
+    --arg evidence "$T_EVIDENCE" \
+    --arg issue_type "$T_TASK_TYPE" \
     --arg visual_proof "$T_VISUAL_PROOF" \
     --argjson verify "$(json_lines_array "$T_VERIFY")" \
     --argjson depends_on "$(json_lines_array "$T_DEPENDS")" \
@@ -939,7 +1056,7 @@ task_json() {
       priority: (if $priority == "" then null else $priority end),
       size: (if $size == "" then null else $size end), area: $area, autonomy: $autonomy, state: $state,
       goal: $goal, context: $context, scope: $scope, scope_paths: $scope_paths,
-      non_goals: $non_goals, acceptance: $acceptance, visual_proof: $visual_proof,
+      non_goals: $non_goals, acceptance: $acceptance, evidence: $evidence, issue_type: $issue_type, visual_proof: $visual_proof,
       verify: $verify, depends_on: $depends_on,
       epic: (if $epic == "" then null else ($epic | tonumber) end),
       notes: $notes, comments: $comments, claim: (if $claim == "" then null else $claim end),

@@ -54,14 +54,14 @@ chore(deps): bump dependency to 1.2.1
 
 ## Pull request
 
-- База — своя ветка из раздела «Ветки и main», заголовок в формате коммита.
-- Тело — `.github/pull_request_template.md`: `Closes #N`, что сделано, как проверить, `Verify`, `Visual proof`.
+- База — своя ветка из раздела «Ветки и main», заголовок по [типу задачи](task-evidence.md).
+- Тело — `.github/pull_request_template.md`: `Closes #N`, «Что сделано» и «Доказательство» по критериям приёмки.
 - CI запускает `bash -n OpenPipeline/lib.sh OpenPipeline/pipeline install.sh tests/run.sh`, `bash tests/run.sh` и `OpenPipeline/pipeline check-docs`: синтаксис bash, тесты `tests` и проверку относительных ссылок в документации. Добавь свои fmt/lint/test своего стека перед этими шагами — их и запустит CI.
 - `PR guard` проверяет `Closes #N`, поля контракта, diff в ожидаемом `Scope`, защищённые файлы, новые ассеты и секреты. Выход за `Scope` не блокер, если автор объяснил причину в `## Изменения Scope` PR. Для детей эпика guard должен браться из `main`, а не из ветки эпика.
 - Правка `OpenPipeline/pipeline`, `OpenPipeline/lib.sh`, `install.sh`, `pipeline.config.json` и `.github/workflows/**` требует метки `scope:override` (её ставит человек с write-доступом). Список задаётся в `pipeline.config.json`.
-- Merge — squash. Подзадачу эпика merge bot мержит в ветку эпика. Прямые `visual`-задачи и финальный PR эпика мержит человек. Прямые `none`-задачи мержит merge bot в `main`. `author`, `reviewer` и `fixer` не мержат.
+- Merge — squash. Подзадачу эпика merge bot мержит в ветку эпика. Прямую задачу merge bot мержит в `main` после приёмки. Финальный PR эпика и старые задачи с ручной приёмкой мержит человек. `author`, `reviewer` и `fixer` не мержат.
 - Merge команда: `gh pr merge <PR> --squash --delete-branch`; head-ветка удаляется, локальную копию удали.
-- Перед PR локально: `bash -n OpenPipeline/lib.sh OpenPipeline/pipeline`, тесты проекта и `OpenPipeline/pipeline check-docs`. `OpenPipeline/pipeline pr-guard` можно прогнать с `PR_BODY`/`PR_BRANCH`/`BASE`/`PR_NUMBER`.
+- Перед PR локально: `bash -n OpenPipeline/lib.sh OpenPipeline/pipeline`, тесты проекта и `OpenPipeline/pipeline check-docs`. `OpenPipeline/pipeline pr-guard` можно прогнать с `PR_TITLE`/`PR_BODY`/`PR_BRANCH`/`BASE`/`PR_NUMBER`.
 
 ## Теги и релизы
 

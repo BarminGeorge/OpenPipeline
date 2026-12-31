@@ -295,7 +295,6 @@ write_codex_adapter() {
       planner: pick(if $m.planner != null then $m.planner else $m.default end),
       author: pick(if $m.author != null then $m.author else $m.default end),
       "author-docs": pick(if $m.docs != null then $m.docs elif $m.author != null then $m.author else $m.default end),
-      "author-visual": pick(if $m.visual != null then $m.visual elif $m.author != null then $m.author else $m.default end),
       reviewer: pick(if $m.reviewer != null then $m.reviewer else $m.default end),
       fixer: pick(if $m.fixer != null then $m.fixer else $m.default end),
       finalizer: pick(if $m.finalizer != null then $m.finalizer else $m.default end),
@@ -311,9 +310,9 @@ sandbox_mode = "workspace-write"
 [sandbox_workspace_write]
 network_access = true
 ' "$force"
-  for role in planner author author-docs author-visual reviewer fixer finalizer escalator optimizer; do
+  for role in planner author author-docs reviewer fixer finalizer escalator optimizer; do
     case "$role" in
-      author|author-docs|author-visual|fixer|finalizer) sandbox="workspace-write"; network=true ;;
+      author|author-docs|fixer|finalizer) sandbox="workspace-write"; network=true ;;
       *) sandbox="read-only"; network=false ;;
     esac
     model=$(jq -r --arg r "$role" '.[$r] // ""' <<<"$models")
@@ -346,25 +345,23 @@ write_opencode_adapter() {
       planner: pick(if $m.planner != null then $m.planner else $m.default end),
       author: pick(if $m.author != null then $m.author else $m.default end),
       docs: pick(if $m.docs != null then $m.docs elif $m.author != null then $m.author else $m.default end),
-      visual: pick(if $m.visual != null then $m.visual elif $m.author != null then $m.author else $m.default end),
       reviewer: pick(if $m.reviewer != null then $m.reviewer else $m.default end),
       fixer: pick(if $m.fixer != null then $m.fixer else $m.default end),
       finalizer: pick(if $m.finalizer != null then $m.finalizer else $m.default end),
       optimizer: pick(if $m.optimizer != null then $m.optimizer else $m.default end),
       escalator: pick(if $m.escalator != null then $m.escalator else $m.default end)
     }' "$config")
-  local default planner docs visual author reviewer fixer finalizer escalator
+  local default planner docs author reviewer fixer finalizer escalator
   default=$(jq -r '.default // ""' <<<"$models")
   planner=$(jq -r '.planner // ""' <<<"$models")
   docs=$(jq -r '.docs // ""' <<<"$models")
-  visual=$(jq -r '.visual // ""' <<<"$models")
   author=$(jq -r '.author // ""' <<<"$models")
   reviewer=$(jq -r '.reviewer // ""' <<<"$models")
   fixer=$(jq -r '.fixer // ""' <<<"$models")
   finalizer=$(jq -r '.finalizer // ""' <<<"$models")
   escalator=$(jq -r '.escalator // ""' <<<"$models")
   content=$(jq -n \
-    --arg default "$default" --arg planner "$planner" --arg docs "$docs" --arg visual "$visual" \
+    --arg default "$default" --arg planner "$planner" --arg docs "$docs" \
     --arg author "$author" --arg reviewer "$reviewer" --arg fixer "$fixer" \
     --arg optimizer "$(jq -r '.optimizer // ""' <<<"$models")" --arg finalizer "$finalizer" --arg escalator "$escalator" '
     def model($m): if $m == "" then {} else { model: $m } end;
@@ -380,7 +377,6 @@ write_opencode_adapter() {
         "planner": agent("Планирует эпики и задачи OpenPipeline"; "{file:../../planner/role.md}"; $planner; true),
         "author": agent("Пишет код и открывает PR OpenPipeline"; "{file:../../author/role.md}"; $author; false),
         "author-docs": agent("Пишет документацию и открывает PR OpenPipeline"; "{file:../../author/role.md}"; $docs; false),
-        "author-visual": agent("Пишет код и открывает PR visual-задачи OpenPipeline"; "{file:../../author/role.md}"; $visual; false),
         "reviewer": agent("Ревьюит PR OpenPipeline без правок кода"; "{file:../../reviewer/role.md}"; $reviewer; true),
         "fixer": agent("Исправляет замечания ревью OpenPipeline"; "{file:../../fixer/role.md}"; $fixer; false),
         "finalizer": agent("Собирает финальный PR эпика OpenPipeline"; "{file:../../finalizer/role.md}"; $finalizer; false),
@@ -470,6 +466,21 @@ deploy() {
     esac
     printf '%s  %s\n' "$hash" "$rel" >> "$WORK/managed"
   done < <(cd "$TARGET" && find . -type f | sed 's|^./||' | LC_ALL=C sort)
+  # Retire the shared issue form only when it is still the managed copy.
+  rel=.github/ISSUE_TEMPLATE/agent-task.yml
+  path="$dest/$rel"
+  previous=${known[$rel]:-}
+  if [[ "$update" == 1 && -n "$previous" && -f "$path" &&
+        ! -L "$path" && ! -L "$dest/.github" && ! -L "$dest/.github/ISSUE_TEMPLATE" ]]; then
+    current=$(git hash-object --no-filters "$path")
+    if [[ "$current" == "$previous" ]]; then
+      rm -- "$path"
+      printf 'remove %s\n' "$rel"
+    else
+      printf 'skip  %s (локальная версия)\n' "$rel" >&2
+      printf '%s  %s\n' "$previous" "$rel" >>"$WORK/managed"
+    fi
+  fi
   if [[ -n "${known[OpenPipeline/setup.html]:-}" ]]; then
     printf '%s  OpenPipeline/setup.html\n' "${known[OpenPipeline/setup.html]}" >>"$WORK/managed"
   fi
