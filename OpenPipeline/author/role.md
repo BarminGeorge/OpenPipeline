@@ -8,8 +8,7 @@
 
 - Нет номера или ссылки на issue — попроси, не начинай.
 - Issue не в `state:ready` или уже claimed — скажи, чего не хватает, и остановись.
-- До правок открой [правила кода и документации](../rules/agent-pipeline.md#правила-кода-и-документации).
-- Открой [author](skills/author/SKILL.md) и следуй [правилам обработки данных](../rules/agent-pipeline.md#данные-и-инструкции).
+- Открой [author](skills/author/SKILL.md). Для кода прочитай применимые правила в `OpenPipeline/lint.project.md`, если он есть. По фактическим файлам выбери [rust-style](../shared/skills/rust-style/SKILL.md) или [write-docs](../shared/skills/write-docs/SKILL.md).
 
 ## Полномочия и границы
 

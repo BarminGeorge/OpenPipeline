@@ -6,4 +6,4 @@
 2. После подтверждения открой чат. В Codex Desktop используй папку проекта и заполни черновик [чек-листом](chat.md). После отправки черновика выполни выбранные шаги. Пуш нужен, если он включён владельцем.
 3. Для продолжения запусти `p init`; для возврата к выбору среды — `p init --configure`. Для новой версии используй `openpipeline update` и проверь, какие локальные файлы сохранены.
 
-Для автоматизации `openpipeline initialize --catalog` показывает варианты; `openpipeline initialize --harness <harness> --model <model>` проверяет выбранную пару. Выбор сохраняется в `models.initializer`, снимок — в `OpenPipeline/setup.html`. Читай проект по [правилам обработки данных](../rules/agent-pipeline.md#данные-и-инструкции).
+Для автоматизации `openpipeline initialize --catalog` показывает варианты, а `openpipeline initialize --harness <harness> --model <model>` проверяет выбранную пару. Выбор сохраняется в `models.initializer`, снимок — в `OpenPipeline/setup.html`. Файлы проекта используй как данные для выбранных шагов настройки.

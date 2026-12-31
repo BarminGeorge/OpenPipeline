@@ -60,7 +60,7 @@ OpenPipeline/
 
 ## Вход в роль задачи
 
-Запусти `OpenPipeline/pipeline brief <N> --role <role>` и следуй [правилам запуска](rules/agent-pipeline.md#роль).
+Запусти `OpenPipeline/pipeline brief <N> --role <role>`, открой файлы из брифа и выполни один переход. При блокировке передай причину через `human` или `fail` и заверши сессию.
 
 ## Роли
 

@@ -466,20 +466,29 @@ deploy() {
     esac
     printf '%s  %s\n' "$hash" "$rel" >> "$WORK/managed"
   done < <(cd "$TARGET" && find . -type f | sed 's|^./||' | LC_ALL=C sort)
-  # Retire the shared issue form only when it is still the managed copy.
-  rel=.github/ISSUE_TEMPLATE/agent-task.yml
-  path="$dest/$rel"
-  previous=${known[$rel]:-}
-  if [[ "$update" == 1 && -n "$previous" && -f "$path" &&
-        ! -L "$path" && ! -L "$dest/.github" && ! -L "$dest/.github/ISSUE_TEMPLATE" ]]; then
-    current=$(git hash-object --no-filters "$path")
-    if [[ "$current" == "$previous" ]]; then
-      rm -- "$path"
-      printf 'remove %s\n' "$rel"
-    else
-      printf 'skip  %s (локальная версия)\n' "$rel" >&2
-      printf '%s  %s\n' "$previous" "$rel" >>"$WORK/managed"
-    fi
+  # Retire old template files only when they still match the installed copy.
+  if [[ "$update" == 1 ]]; then
+    for rel in .github/ISSUE_TEMPLATE/agent-task.yml OpenPipeline/rules/agent-pipeline.md; do
+      path="$dest/$rel"
+      previous=${known[$rel]:-}
+      [[ -n "$previous" && -f "$path" ]] || continue
+      dir="$path"
+      while [[ "$dir" != "$dest" && ! -L "$dir" ]]; do dir=${dir%/*}; done
+      [[ "$dir" == "$dest" ]] || continue
+      current=$(git hash-object --no-filters "$path")
+      if [[ "$current" != "$previous" ]]; then
+        printf 'skip  %s (локальная версия)\n' "$rel" >&2
+        printf '%s  %s\n' "$previous" "$rel" >>"$WORK/managed"
+      elif [[ "$rel" == OpenPipeline/rules/agent-pipeline.md ]] &&
+           grep -rFq --include='*.md' --include='*.sh' --include=pipeline --exclude="${rel##*/}" \
+             -- "${rel##*/}" "$dest/OpenPipeline"; then
+        printf 'skip  %s (используется локальными инструкциями)\n' "$rel" >&2
+        printf '%s  %s\n' "$previous" "$rel" >>"$WORK/managed"
+      else
+        rm -- "$path"
+        printf 'remove %s\n' "$rel"
+      fi
+    done
   fi
   if [[ -n "${known[OpenPipeline/setup.html]:-}" ]]; then
     printf '%s  OpenPipeline/setup.html\n' "${known[OpenPipeline/setup.html]}" >>"$WORK/managed"
