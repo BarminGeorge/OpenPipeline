@@ -1,60 +1,16 @@
 ---
 name: finalize-epic
-description: "Собирает финальный PR ветки эпика и markdown-пруф для человека. Используй, когда все дети закрыты и эпик в `state:epic-final`. Не используй, когда нужен PR отдельной задачи (`author`) или merge (merge bot)."
+description: "Используй, когда эпик в state:epic-final. Не используй, когда нужен PR отдельной задачи или merge."
 ---
 
-# Финализация эпика
+## Итоговый PR
 
-## Вход
-
-Продолжай только при `state:epic-final` в `brief`.
-
-```bash
-OpenPipeline/pipeline children <эпик> --json
-```
-
-Все дети закрыты? Нет — сними `state:epic-final` и заверши сессию.
-
-## Ветка и PR
-
-```bash
-git fetch origin
-git switch epic/<N>-<slug>
-git merge --ff-only @{upstream}
-gh pr list --state open --head epic/<N>-<slug> --json number,labels
-```
-
-Если PR уже ждёт человека, заверши сессию. Иначе обнови существующий PR или создай один после проверки.
-
-## Пруф
-
-Выполни итоговые проверки один раз. Вставь лог под `## Доказательство`. Для старого контракта эпика используй `## Verify`. Укажи SHA, команды, вывод и код выхода.
-
-```bash
-OpenPipeline/pipeline proof --issue <эпик> --verify <лог> --out "${TMPDIR:-/tmp}/{{TEMP_SLUG}}/proof/<эпик>.md"
-```
-
-Покажи общий сценарий из `Acceptance criteria` issue, результаты по критериям приёмки, ссылки на артефакты и итоговый diff. Для сборки markdown можно использовать skill `visual-proof`. После создания PR опубликуй пруф один раз. При повторном запуске обнови существующий комментарий.
-
-## PR
-
-Тело: `Closes #<эпик>`, «Что сделано», «Доказательство» с результатами итоговой приёмки. Заголовок — в формате коммита.
-
-```bash
-gh pr create --base main --head epic/<N>-<slug> --title "..." --body-file <body.md>
-```
-
-## Передача
-
-```bash
-OpenPipeline/pipeline pr-human <PR> --issue <эпик>
-gh issue edit <эпик> --remove-label state:epic-final
-```
-
-PR не мержи, эпик не закрывай.
+1. Выполни `OpenPipeline/pipeline children <N> --json`. Если есть незакрытый ребёнок, сними `state:epic-final` и остановись.
+2. Обнови ветку `epic/<N>-<slug>` с её upstream через `git fetch origin` и `git merge --ff-only @{upstream}`. Найди итоговый PR по head-ветке. Если человек уже принимает его, заверши сессию.
+3. Проверь объединённый сценарий эпика, чтобы подтвердить общий результат. Запиши SHA, команды и результаты. Для markdown-отчёта используй [visual-proof](../../../shared/skills/visual-proof/SKILL.md).
+4. Обнови существующий PR или открой один в основную ветку. В теле укажи `Closes #<эпик>`, «Что сделано» и «Доказательство». Для старого контракта приложи отдельный `Verify`. Если отчёт опубликован комментарием, при повторе обнови его.
+5. Вызови `OpenPipeline/pipeline pr-human <PR> --issue <N>`, затем сними `state:epic-final`. Теперь PR может принять человек.
 
 ## Когда не использовать
 
-- Не все дети эпика закрыты — finalizer не запускается.
-- Нужен PR отдельной задачи — `author`.
-- Нужно смержить финальный PR — человек.
+Отдельную задачу ведёт `author`. Финальный PR мержит человек.
